@@ -47,10 +47,6 @@ void setRoot(ui::View* root) {
     ui::invalidateScreen();
 }
 
-ui::View* root() {
-    return loop().root;
-}
-
 gfx::Canvas& screenCanvas() {
     static gfx::Canvas canvas(hal::kScreenWidth, hal::kScreenHeight);
     return canvas;

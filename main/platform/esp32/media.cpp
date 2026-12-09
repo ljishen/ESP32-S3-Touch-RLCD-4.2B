@@ -55,6 +55,9 @@ constexpr int kReadTimeoutMs = 1000;
 constexpr int kStallMs = 8000;
 constexpr int kMaxRedirects = 3;
 constexpr int kStreamAttempts = 3;
+// Wi-Fi drops for a few seconds now and then (the access point roams or kicks
+// the station): wait this long for it before an attempt counts.
+constexpr uint32_t kOfflineWaitMs = 20000;
 constexpr size_t kMaxTagBytes = 256 * 1024;  // tags with cover art; larger ones are skipped unread
 
 struct Shared {
@@ -552,7 +555,13 @@ void playStream(const std::string& source, uint32_t generation, uint8_t* input) 
         // A paused station is left; live radio has nothing to resume from.
         while (paused() && current(generation)) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
         if (!current(generation)) return;
-        const char* error = hal::wifi::status().state == hal::wifi::State::Connected ? nullptr : "offline";
+        const auto online = [] { return hal::wifi::status().state == hal::wifi::State::Connected; };
+        for (const uint32_t since = hal::millis();
+             !online() && current(generation) && hal::millis() - since < kOfflineWaitMs;) {
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(250));
+        }
+        if (!current(generation)) return;
+        const char* error = online() ? nullptr : "offline";
         uint32_t playedMs = 0;
         if (!error) {
             hal::sys::holdAwake(true);  // between packets too: sleep would stall the stream
@@ -601,10 +610,8 @@ void playStream(const std::string& source, uint32_t generation, uint8_t* input) 
         // A station that played for a while and dropped gets a fresh set of attempts.
         if (playedMs > 30000) attempt = 1;
         if (attempt >= kStreamAttempts) return fail(generation, "the station cannot be played");
-        update(generation, [](Shared& s) {
-            s.started = false;
-            if (s.status.state == State::Playing) s.status.state = State::Loading;
-        });
+        // What is queued plays on while the station reconnects; status() reports
+        // Loading once it has run out.
         vTaskDelay(pdMS_TO_TICKS(500 * attempt));
     }
 }
@@ -720,9 +727,15 @@ void seek(uint32_t positionMs) {
 
 Status status() {
     Status status;
+    bool stream;
     {
         const std::lock_guard lock(shared.mutex);
         status = shared.status;
+        stream = isStream(shared.source);
+    }
+    // A station is heard only while sound is queued and the gate is open.
+    if (stream && status.state == State::Playing && (buffering || audioio::media().size() == 0)) {
+        status.state = State::Loading;
     }
     if (status.state == State::Stopped || status.state == State::Failed) return status;
     const uint64_t queued = queuedSamples;

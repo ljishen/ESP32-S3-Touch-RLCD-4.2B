@@ -47,6 +47,7 @@ void Stepper::touch(const TouchEvent& e) {
         held_ = e.pos.x < frame.w / 2 ? -1 : 1;
         press_.press();
         repeat_.start(motion::kLongPressMs);
+        feedback(Feedback::Tap);
         bump();
     } else if (e.phase == Phase::Up || e.phase == Phase::Cancel) {
         repeat_.stop();

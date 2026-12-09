@@ -31,10 +31,7 @@ std::string timeOfDayText(int minutes, bool use24h) {
     core::DateTime time;
     time.hour = minutes / 60;
     time.minute = minutes % 60;
-    std::string clock = core::formatTime(time, use24h);
-    if (use24h) return clock;
-    const char* period = core::periodName(time);
-    return core::language() == core::Language::Chinese ? period + clock : clock + " " + period;
+    return core::formatTimeOfDay(time, use24h);
 }
 
 std::string periodEndText(int fromMinutes, int toMinutes, bool use24h) {

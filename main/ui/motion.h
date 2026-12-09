@@ -26,7 +26,6 @@ inline constexpr Curve kAppOpenCurve = Curve::EaseOut;
 inline constexpr SpringParams kControlCenterSpring{0.30f, 0.90f};
 
 inline constexpr uint32_t kBannerMs = 300;
-inline constexpr uint32_t kBannerStayMs = 4000;
 
 // Switch, segmented control, tab selection.
 inline constexpr uint32_t kSelectMs = 180;

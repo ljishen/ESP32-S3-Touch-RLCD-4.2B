@@ -34,18 +34,6 @@ const char* faceName(int face) {
     }
 }
 
-// StandBy keeps its own position and stores it as the user swipes there; moving it
-// from here goes through the shell so the view follows at once. Without a shell
-// (tests of the screens alone) the stored values are all there is.
-void setStandBy(int page, int face) {
-    if (*sys::foregroundApp() != '\0') {
-        sys::shell::setStandByPage(page, face);
-    } else {
-        svc::settings::setInt(key::kStandbyPage, page);
-        svc::settings::setInt(key::kStandbyFace, face);
-    }
-}
-
 std::unique_ptr<ui::Screen> makePhotoChoices() {
     std::vector<Choice> options;
     int count = svc::photos::count();
@@ -115,6 +103,18 @@ public:
 };
 
 }  // namespace
+
+// StandBy keeps its own position and stores it as the user swipes there; moving it
+// from here goes through the shell so the view follows at once. Without a shell
+// (tests of the screens alone) the stored values are all there is.
+void setStandBy(int page, int face) {
+    if (*sys::foregroundApp() != '\0') {
+        sys::shell::setStandByPage(page, face);
+    } else {
+        svc::settings::setInt(svc::settings::key::kStandbyPage, page);
+        svc::settings::setInt(svc::settings::key::kStandbyFace, face);
+    }
+}
 
 std::unique_ptr<ui::Screen> makeDisplay() {
     return std::make_unique<DisplayPage>();

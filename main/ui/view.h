@@ -26,6 +26,12 @@ struct TouchEvent {
     core::Point delta() const { return pos - start; }
 };
 
+// A control acting on a touch, for the system to answer with a click (the touch
+// sounds setting). The shell installs the handler; ui knows nothing of sounds.
+enum class Feedback : uint8_t { Tap, Toggle };
+void setFeedbackHandler(void (*handler)(Feedback));
+void feedback(Feedback kind);
+
 // Whole-screen redraw request shared by every view. The UI loop draws when it is
 // set and clears it; a running animation sets it on every step.
 void invalidateScreen();

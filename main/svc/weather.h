@@ -36,7 +36,6 @@ struct Current {
     float windSpeedMs = 0;
     int windBeaufort = 0;
     int windDirectionDeg = 0;  // where the wind comes from
-    float pressureHpa = 0;     // at sea level
     float uvIndex = 0;
 };
 struct Hour {
@@ -68,10 +67,16 @@ inline constexpr size_t kDays = 7;
 
 struct Forecast {
     Current current;
-    std::array<Hour, kHours> hours;  // hours[0] is the current hour
-    std::array<Day, kDays> days;     // days[0] is today
+    std::array<Hour, kHours> hours;  // from the hour of the fetch
+    std::array<Day, kDays> days;     // from the day of the fetch
     int utcOffsetSeconds = 0;        // of the place, for showing its local times
 };
+
+// The hour and the day (at the place) that `now` falls in: a forecast ages
+// between refreshes, so the first entries may be past. The last entry once
+// they all are.
+size_t hourAt(const Forecast& forecast, int64_t now);
+size_t dayAt(const Forecast& forecast, int64_t now);
 
 struct Place {
     std::string name;

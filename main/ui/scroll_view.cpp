@@ -51,10 +51,6 @@ int ScrollView::offset() const {
     return static_cast<int>(std::lround(pos_.value()));
 }
 
-core::Point ScrollView::contentOffset() const {
-    return axis_ == Axis::Vertical ? core::Point{0, offset()} : core::Point{offset(), 0};
-}
-
 int ScrollView::maxOffset() const {
     return std::max(0, insetLead_ + length_ + insetTrail_ - viewLength());
 }

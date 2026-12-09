@@ -58,13 +58,18 @@ std::string placeTime(const wx::Forecast& forecast, int64_t utc, bool use24h) {
     return core::formatTime(core::toCivil(utc, forecast.utcOffsetSeconds), use24h);
 }
 
-std::vector<HourCell> hourCells(const wx::Forecast& forecast, bool use24h) {
+std::string placeTimeOfDay(const wx::Forecast& forecast, int64_t utc, bool use24h) {
+    return core::formatTimeOfDay(core::toCivil(utc, forecast.utcOffsetSeconds), use24h);
+}
+
+std::vector<HourCell> hourCells(const wx::Forecast& forecast, bool use24h, int64_t now) {
     std::vector<HourCell> cells;
-    for (size_t i = 0; i < wx::kHours; ++i) {
+    const size_t first = wx::hourAt(forecast, now);
+    for (size_t i = first; i < wx::kHours; ++i) {
         const wx::Hour& hour = forecast.hours[i];
         core::DateTime local = core::toCivil(hour.time, forecast.utcOffsetSeconds);
         HourCell cell;
-        if (i == 0) {
+        if (i == first) {
             cell.label = L("现在", "Now");
         } else if (use24h) {
             cell.label = count(local.hour) + L("时", ":00");
@@ -96,7 +101,8 @@ std::vector<HourCell> hourCells(const wx::Forecast& forecast, bool use24h) {
     return cells;
 }
 
-std::vector<DayRow> dayRows(const wx::Forecast& forecast) {
+std::vector<DayRow> dayRows(const wx::Forecast& forecast, int64_t now) {
+    const size_t first = wx::dayAt(forecast, now);
     float coldest = forecast.days[0].minC, warmest = forecast.days[0].maxC;
     for (const wx::Day& day : forecast.days) {
         coldest = std::min(coldest, day.minC);
@@ -106,11 +112,11 @@ std::vector<DayRow> dayRows(const wx::Forecast& forecast) {
     auto at = [&](float celsius) { return std::clamp((celsius - coldest) / span, 0.0f, 1.0f); };
 
     std::vector<DayRow> rows;
-    for (size_t i = 0; i < wx::kDays; ++i) {
+    for (size_t i = first; i < wx::kDays; ++i) {
         const wx::Day& day = forecast.days[i];
         DayRow row;
-        row.name = i == 0 ? L("今天", "Today")
-                          : core::weekdayShortName(core::toCivil(day.date, forecast.utcOffsetSeconds).weekday);
+        row.name = i == first ? L("今天", "Today")
+                              : core::weekdayShortName(core::toCivil(day.date, forecast.utcOffsetSeconds).weekday);
         row.condition = day.condition;
         row.low = wx::formatTemperature(day.minC);
         row.high = wx::formatTemperature(day.maxC);

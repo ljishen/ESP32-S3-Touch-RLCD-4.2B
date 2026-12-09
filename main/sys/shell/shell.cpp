@@ -13,6 +13,7 @@
 #include "svc/mcp.h"
 #include "svc/notify.h"
 #include "svc/settings.h"
+#include "svc/sounds.h"
 #include "svc/weather.h"
 #include "sys/app.h"
 #include "sys/shell/gestures.h"
@@ -184,6 +185,9 @@ Shell::Shell() : ui::View(kScreen), language_(core::language()) {
     };
     edges_.canBegin = [this](Edge edge) { return canBegin(edge); };
     edges_.onPan = [this](const EdgePan& pan) { onPan(pan); };
+    ui::setFeedbackHandler([](ui::Feedback kind) {
+        svc::sounds::play(kind == ui::Feedback::Toggle ? svc::sounds::Sound::Toggle : svc::sounds::Sound::Tap);
+    });
 
     if (!svc::settings::getBool(svc::settings::key::kSetupDone)) {
         setup_ = shell::makeSetupView();
@@ -644,6 +648,7 @@ void Shell::tick(uint32_t) {
             bannerDue_ = true;
         }
     }
+    if (assistant_.hidden) assistant_.follow();
     if (uint32_t seen = svc::notify::version(); seen != seenNotify_ || bannerDue_) {
         seenNotify_ = seen;
         showNextBanner();
@@ -707,10 +712,6 @@ void Shell::describe(console::Fields& f) {
 bool openApp(const char* id, const char* route) {
     const AppInfo* app = findApp(id);
     return gShell != nullptr && app != nullptr && gShell->open(*app, route);
-}
-
-void goHome() {
-    if (gShell != nullptr) gShell->goHome();
 }
 
 const char* foregroundApp() {

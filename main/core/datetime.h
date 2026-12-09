@@ -53,9 +53,11 @@ int utcOffsetSeconds(const Zone& zone, int64_t utc);
 // "UTC+8", "UTC-3:30".
 std::string offsetLabel(int offsetSeconds);
 
-// "09:05" in 24-hour form, "9:05" in 12-hour form (pair it with periodName()).
+// "09:05" in 24-hour form, "9:05" in 12-hour form (formatTimeOfDay adds the period).
 std::string formatTime(const DateTime& time, bool use24h);
 const char* periodName(const DateTime& time);  // "上午" / "AM"
+// formatTime with the period in 12-hour form: "下午7:05", "7:05 PM".
+std::string formatTimeOfDay(const DateTime& time, bool use24h);
 const char* weekdayName(int weekday);          // "星期二" / "Tuesday"
 const char* weekdayShortName(int weekday);     // "周二" / "Tue"
 const char* monthName(int month);              // "12月" / "December"
@@ -64,7 +66,5 @@ std::string formatLongDate(const DateTime& time);   // "2026年12月8日" / "Dec
 std::string formatMonthYear(int year, int month);   // "2026年12月" / "December 2026"
 // "1:05:09", "5:09", "0:09". Negative durations read as zero.
 std::string formatDuration(int64_t seconds);
-// "昨天" / "今天" / "明天", the weekday within the coming week, else the date.
-std::string relativeDayName(const DateTime& day, const DateTime& today);
 
 }  // namespace core

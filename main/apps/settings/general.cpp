@@ -253,7 +253,7 @@ public:
                    });
                }});
         b.row({.title = L("时间", "Time"),
-               .value = timeOfDayText(now.hour * 60 + now.minute, use24h()),
+               .value = core::formatTimeOfDay(now, use24h()),
                .accessory = ui::Accessory::chevron(),
                .onTap = [now] {
                    presentTimeSheet(L("设置时间", "Set the Time"), now.hour * 60 + now.minute, [](int minutes) {
@@ -431,6 +431,7 @@ private:
         svc::network::setEnabled(svc::settings::getBool(key::kWifiEnabled));
         svc::audio::setVolume(svc::settings::getInt(key::kVolume));
         svc::weather::useAutomatic();
+        setStandBy(svc::settings::getInt(key::kStandbyPage), svc::settings::getInt(key::kStandbyFace));
         if (svc::settings::getBool(key::kTimeAuto)) svc::clock::syncFromNetwork();
     }
 };

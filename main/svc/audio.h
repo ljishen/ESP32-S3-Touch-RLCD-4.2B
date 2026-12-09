@@ -44,6 +44,10 @@ NowPlaying snapshot();
 int volume();
 // Stores and applies the volume. Makes no sound of its own.
 void setVolume(int percent);
+// The speaker plays at least this loud, whatever the volume, until set back to
+// 0: there is one volume for everything, and music turned all the way down must
+// not leave an alarm silent.
+void setVolumeFloor(int percent);
 
 // Songs on the card in natural order: loose files first, then each album folder.
 std::vector<Track> library();

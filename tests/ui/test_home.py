@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the Home (indoor climate) app against the simulator.
 
-    python3 tests/ui/test_home.py
+    tools/env.sh python3 tests/ui/test_home.py
 
 A first simulator shows the app on a device that has just been switched on (no
 history yet). A second one lives through a week first: the console command

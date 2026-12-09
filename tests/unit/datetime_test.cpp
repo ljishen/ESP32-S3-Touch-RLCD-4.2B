@@ -162,11 +162,6 @@ TEST(datetime_text_in_both_languages) {
     CHECK_EQ(std::string(core::weekdayShortName(0)), std::string("周日"));
     CHECK_EQ(std::string(core::monthName(3)), std::string("3月"));
     CHECK_EQ(std::string(core::cityName(core::zoneById("Europe/London"))), std::string("伦敦"));
-    CHECK_EQ(core::relativeDayName(t, t), std::string("今天"));
-    CHECK_EQ(core::relativeDayName(core::toCivil(utcOf(2026, 12, 9)), t), std::string("明天"));
-    CHECK_EQ(core::relativeDayName(core::toCivil(utcOf(2026, 12, 7)), t), std::string("昨天"));
-    CHECK_EQ(core::relativeDayName(core::toCivil(utcOf(2026, 12, 11)), t), std::string("星期五"));
-    CHECK_EQ(core::relativeDayName(core::toCivil(utcOf(2026, 12, 25)), t), std::string("12月25日 星期五"));
 
     core::setLanguage(core::Language::English);
     CHECK_EQ(std::string(core::periodName(t)), std::string("PM"));
@@ -175,8 +170,6 @@ TEST(datetime_text_in_both_languages) {
     CHECK_EQ(core::formatMonthYear(2026, 12), std::string("December 2026"));
     CHECK_EQ(std::string(core::weekdayName(2)), std::string("Tuesday"));
     CHECK_EQ(std::string(core::cityName(core::zoneById("Europe/London"))), std::string("London"));
-    CHECK_EQ(core::relativeDayName(core::toCivil(utcOf(2026, 12, 9)), t), std::string("Tomorrow"));
-    CHECK_EQ(core::relativeDayName(core::toCivil(utcOf(2026, 12, 1)), t), std::string("Tue, Dec 1"));
     core::setLanguage(core::Language::Chinese);
 }
 

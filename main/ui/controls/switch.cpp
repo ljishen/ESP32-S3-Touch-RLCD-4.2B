@@ -58,6 +58,7 @@ void Switch::touch(const TouchEvent& e) {
             bool changed = target != on_;
             setOn(target, true);
             if (!changed) return;
+            feedback(Feedback::Toggle);
             if (auto changedFn = onChange) changedFn(target);
             return;
         }

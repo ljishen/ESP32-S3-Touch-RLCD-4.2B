@@ -170,6 +170,21 @@ TEST(alarms_ring_through_do_not_disturb) {
     CHECK_EQ(host::activePcmVoices(), 1);
 }
 
+TEST(alarms_ring_audibly_at_the_lowest_volume) {
+    boot(7, 29, 50);
+    svc::audio::setVolume(0);
+    addAlarm(7, 30);
+    run(11000);
+    CHECK(alarms::ringing().active);
+    CHECK_EQ(host::volume(), 40);
+    svc::audio::setVolume(10);  // turned down while it rings: still the floor
+    CHECK_EQ(host::volume(), 40);
+    svc::audio::setVolume(0);
+    alarms::stopRinging();
+    CHECK_EQ(host::volume(), 0);
+    CHECK_EQ(svc::audio::volume(), 0);
+}
+
 TEST(alarms_repeating_alarm_never_fires_twice_in_a_minute) {
     boot(7, 29, 50);
     addAlarm(7, 30, kEveryDay);
@@ -194,7 +209,7 @@ TEST(alarms_set_for_the_current_minute_waits_for_tomorrow) {
     addAlarm(7, 30);
     run(60000);
     CHECK(!alarms::ringing().active);
-    CHECK_EQ(alarms::nextAlarmSummary(), std::string("07:30 明天"));
+    CHECK_EQ(alarms::nextFire(alarms::snapshot().alarms[0], svc::clock::local()).day, 9);  // tomorrow
     run(24 * 3600 * 1000 - 60000);
     CHECK(alarms::ringing().active);
 }
@@ -214,7 +229,7 @@ TEST(alarms_clock_jumps) {
     run(60000);
     CHECK(!alarms::ringing().active);
     CHECK(alarms::snapshot().alarms[0].enabled);
-    CHECK_EQ(alarms::nextAlarmSummary(), std::string("07:30 明天"));
+    CHECK_EQ(alarms::nextFire(alarms::snapshot().alarms[0], svc::clock::local()).day, 9);  // tomorrow
 
     // Jumped backwards: the timer armed for the old time must not ring early.
     boot(7, 29, 0);
@@ -472,21 +487,6 @@ TEST(alarms_list_is_sorted_limited_and_persistent) {
     CHECK(!list[0].snooze);
     CHECK_EQ(list[1].hour, 8);
     CHECK_EQ(addAlarm(9, 0), late + static_cast<int>(alarms::kMaxAlarms));  // ids are not reused while in the list
-}
-
-TEST(alarms_next_alarm_summary) {
-    boot(8, 0, 0);
-    CHECK_EQ(alarms::nextAlarmSummary(), std::string(""));
-    const int evening = addAlarm(21, 0);
-    CHECK_EQ(alarms::nextAlarmSummary(), std::string("21:00 今天"));
-    addAlarm(7, 30);
-    alarms::setEnabled(evening, false);
-    CHECK_EQ(alarms::nextAlarmSummary(), std::string("07:30 明天"));
-    core::setLanguage(core::Language::English);
-    CHECK_EQ(alarms::nextAlarmSummary(), std::string("07:30 Tomorrow"));
-    svc::settings::setBool(key::kTime24h, false);
-    CHECK_EQ(alarms::nextAlarmSummary(), std::string("AM 7:30 Tomorrow"));
-    core::setLanguage(core::Language::Chinese);
 }
 
 TEST(alarms_timer_counts_down_pauses_and_ignores_the_wall_clock) {

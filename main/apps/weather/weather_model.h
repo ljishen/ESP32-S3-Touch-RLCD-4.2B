@@ -37,7 +37,9 @@ struct HourCell {
     bool isDay = true;
     int precipitationPercent = 0;  // 0 when not worth showing
 };
-std::vector<HourCell> hourCells(const wx::Forecast& forecast, bool use24h);
+// From the hour that `now` (UTC) is in: a forecast that has aged since it was
+// fetched does not show past hours, nor call one of them "Now".
+std::vector<HourCell> hourCells(const wx::Forecast& forecast, bool use24h, int64_t now);
 
 // A chance of rain below this is left out of the strip and the list.
 inline constexpr int kPrecipitationShown = 30;
@@ -54,7 +56,8 @@ struct DayRow {
     bool hasMarker = false;  // today: where the current temperature sits
     float markerAt = 0;
 };
-std::vector<DayRow> dayRows(const wx::Forecast& forecast);
+// From the day that `now` is in at the place; "Today" is that day.
+std::vector<DayRow> dayRows(const wx::Forecast& forecast, int64_t now);
 
 // Position 0..1 on the air quality scale, whose six categories are equally wide.
 float aqiFraction(int usAqi);
@@ -62,6 +65,8 @@ const char* uvCategoryName(float uvIndex);
 const char* humidityNote(int percent);
 // "06:59" at the forecast place, whatever zone the device is in.
 std::string placeTime(const wx::Forecast& forecast, int64_t utc, bool use24h);
+// The same with the period in 12-hour form ("下午5:39"), where there is room for it.
+std::string placeTimeOfDay(const wx::Forecast& forecast, int64_t utc, bool use24h);
 
 // size: 20, 32 or 56.
 const gfx::Bitmap& conditionIcon(wx::Condition condition, bool day, int size);

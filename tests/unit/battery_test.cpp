@@ -3,6 +3,7 @@
 #include "platform/host/host.h"
 #include "sim_run.h"
 #include "svc/battery.h"
+#include "svc/notify.h"
 #include "svc/settings.h"
 #include "test.h"
 
@@ -14,6 +15,7 @@ namespace {
 void boot(int millivolts) {
     host::reset();
     settings::begin();
+    svc::notify::begin();
     host::setBatteryMillivolts(millivolts);
     battery::begin();
 }
@@ -146,6 +148,10 @@ TEST(battery_low_flag_has_hysteresis) {
     CHECK(battery::snapshot().low);
     CHECK(battery::snapshot().lowPowerMode);
     CHECK(battery::lowPowerMode());
+    svc::notify::Banner banner;
+    CHECK(svc::notify::popBanner(banner));  // said once, also through Do Not Disturb
+    CHECK(banner.critical);
+    CHECK_EQ(banner.title, std::string("电量不足"));
     host::setBatteryMillivolts(3616);  // 12 %: not enough to leave
     runFor(60000);
     CHECK_EQ(battery::snapshot().percent, 12);
@@ -158,6 +164,7 @@ TEST(battery_low_flag_has_hysteresis) {
     host::setBatteryMillivolts(3610);  // 11 %: not low enough to enter
     runFor(60000);
     CHECK(!battery::snapshot().low);
+    CHECK(!svc::notify::popBanner(banner));
 }
 
 TEST(battery_low_power_mode_is_setting_or_low) {
@@ -167,26 +174,4 @@ TEST(battery_low_power_mode_is_setting_or_low) {
     CHECK(battery::lowPowerMode());
     CHECK(battery::snapshot().lowPowerMode);
     CHECK(!battery::snapshot().low);
-}
-
-TEST(battery_history_covers_a_day) {
-    boot(4000);  // 85 %
-    std::vector<int> history = battery::history();
-    CHECK_EQ(history.size(), size_t{battery::kHistorySamples});
-    CHECK_EQ(history.back(), -1);
-
-    runFor(600000);
-    host::setBatteryMillivolts(3970);  // 80 %
-    runFor(600000);
-    history = battery::history();
-    CHECK_EQ(history[battery::kHistorySamples - 3], -1);
-    CHECK_EQ(history[battery::kHistorySamples - 2], 85);
-    CHECK_EQ(history[battery::kHistorySamples - 1], 80);
-
-    // After more than 24 h the oldest samples have been overwritten.
-    host::setBatteryMillivolts(3900);  // 70 %
-    runFor(25u * 3600 * 1000);
-    history = battery::history();
-    CHECK_EQ(history.front(), 70);
-    CHECK_EQ(history.back(), 70);
 }

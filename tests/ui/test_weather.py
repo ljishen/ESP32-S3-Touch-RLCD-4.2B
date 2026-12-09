@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the Weather app against the simulator.
 
-    python3 tests/ui/test_weather.py
+    tools/env.sh python3 tests/ui/test_weather.py
 
 The simulator answers Open-Meteo's requests with the recorded replies in
 tests/fixtures (Shanghai by IP, taken 2026-12-08 21:00), and its `internet down|up`

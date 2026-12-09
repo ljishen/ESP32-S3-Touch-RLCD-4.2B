@@ -261,6 +261,7 @@ void ControlCenter::touch(const ui::TouchEvent& e) {
         int item = pressed_;
         pressed_ = kNone;
         press_.cancel();
+        ui::feedback(ui::Feedback::Toggle);
         activate(item);
     }
     invalidate();

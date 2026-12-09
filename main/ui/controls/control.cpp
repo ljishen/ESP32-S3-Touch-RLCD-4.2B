@@ -37,6 +37,7 @@ void Control::touch(const TouchEvent& e) {
             if (!inside_) return;
             press_.release();
             invalidate();
+            feedback(Feedback::Tap);
             if (auto tap = onTap) tap();
             return;
         case Phase::Cancel:

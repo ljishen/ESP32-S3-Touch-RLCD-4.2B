@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the Settings app against the simulator.
 
-    python3 tests/ui/test_settings.py
+    tools/env.sh python3 tests/ui/test_settings.py
 
 Rows are found by title with the app's console command `srow TITLE` (which scrolls
 the row into view and answers with its centre) and read back with `srows`; the

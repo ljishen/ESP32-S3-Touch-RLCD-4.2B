@@ -356,7 +356,7 @@ Model StandByView::build() const {
     model.date = svc::clock::dateText();
     model.hour = local.hour;
     model.minute = local.minute;
-    model.worldTime = "UTC  " + core::formatTime(core::toCivil(now), use24h);
+    model.worldTime = "UTC  " + core::formatTimeOfDay(core::toCivil(now), use24h);
 
     if (auto lunar = core::lunar::fromGregorian(local.year, local.month, local.day); lunar.valid) {
         const char* occasion = *lunar.festival != '\0' ? lunar.festival : lunar.solarTerm;
@@ -386,7 +386,7 @@ Model StandByView::build() const {
             if (wait < soonest) {
                 soonest = wait;
                 model.statusIcon = "alarm";
-                model.status = core::formatTime(next, use24h);
+                model.status = core::formatTimeOfDay(next, use24h);
                 if (!alarm.label.empty()) model.status += "  " + alarm.label;
             }
         }
@@ -399,8 +399,9 @@ Model StandByView::build() const {
         model.weatherIcon = svc::weather::conditionIconName(current.condition, current.isDay);
         model.temperature = svc::weather::formatTemperature(current.temperatureC);
         model.condition = svc::weather::conditionName(current.condition);
-        model.highLow = svc::weather::formatTemperature(weather.forecast.days[0].maxC) + " / " +
-                        svc::weather::formatTemperature(weather.forecast.days[0].minC);
+        const auto& today = weather.forecast.days[svc::weather::dayAt(weather.forecast, now)];
+        model.highLow = svc::weather::formatTemperature(today.maxC) + " / " +
+                        svc::weather::formatTemperature(today.minC);
     } else {
         model.temperature = "--";
         model.condition = L("暂无天气", "No Data");

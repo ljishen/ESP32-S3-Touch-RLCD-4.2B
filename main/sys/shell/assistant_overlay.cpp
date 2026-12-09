@@ -130,11 +130,15 @@ void AssistantOverlay::stepWave() {
     invalidate();
 }
 
-void AssistantOverlay::tick(uint32_t) {
+void AssistantOverlay::follow() {
     if (uint32_t seen = svc::assistant::version(); seen != seen_) {
         seen_ = seen;
         sync();
     }
+}
+
+void AssistantOverlay::tick(uint32_t) {
+    follow();
 }
 
 void AssistantOverlay::draw(gfx::Canvas& c) {

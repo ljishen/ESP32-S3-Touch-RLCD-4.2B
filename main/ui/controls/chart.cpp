@@ -80,7 +80,7 @@ void LineChart::draw(gfx::Canvas& c) {
         }
     }
 
-    if (!showsExtremes || minIndex_ < 0) return;
+    if (minIndex_ < 0) return;  // ring and value at the minimum and the maximum
     for (int index : {maxIndex_, minIndex_}) {
         bool isMax = index == maxIndex_;
         float x = xOf(index) + 0.5f, y = yOf(values_[index]) + 0.5f;

@@ -60,6 +60,7 @@ struct State {
     bool shuffle = false;
     std::vector<int> order;     // play order over tracks; a permutation when shuffling
     int interruptions = 0;
+    int volumeFloor = 0;
     hal::media::State seen = hal::media::State::Stopped;
     std::string seenTitle;
     std::string activity;       // title in the live activity, empty when there is none
@@ -436,9 +437,15 @@ int volume() { return std::clamp(settings::getInt(key::kVolume), 0, 100); }
 void setVolume(int percent) {
     percent = std::clamp(percent, 0, 100);
     settings::setInt(key::kVolume, percent);
-    hal::audio::setVolume(percent);
     std::lock_guard lock(gMutex);
+    hal::audio::setVolume(std::max(percent, g.volumeFloor));
     bumpLocked();
+}
+
+void setVolumeFloor(int percent) {
+    std::lock_guard lock(gMutex);
+    g.volumeFloor = percent;
+    hal::audio::setVolume(std::max(volume(), percent));
 }
 
 std::vector<Track> library() {

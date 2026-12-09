@@ -341,6 +341,12 @@ const char* periodName(const DateTime& time) {
     return time.hour < 12 ? L("上午", "AM") : L("下午", "PM");
 }
 
+std::string formatTimeOfDay(const DateTime& time, bool use24h) {
+    std::string clock = formatTime(time, use24h);
+    if (use24h) return clock;
+    return chinese() ? periodName(time) + clock : clock + " " + periodName(time);
+}
+
 const char* weekdayName(int weekday) {
     const int index = wrapIndex(weekday, 7);
     return chinese() ? kWeekdaysZh[index] : kWeekdaysEn[index];
@@ -378,18 +384,6 @@ std::string formatDuration(int64_t seconds) {
     const int rest = static_cast<int>(seconds % 60);
     if (hours > 0) return format("%lld:%02d:%02d", hours, minutes, rest);
     return format("%d:%02d", minutes, rest);
-}
-
-std::string relativeDayName(const DateTime& day, const DateTime& today) {
-    const int64_t delta = daysFromCivil(day.year, day.month, day.day) -
-                          daysFromCivil(today.year, today.month, today.day);
-    if (delta == 0) return L("今天", "Today");
-    if (delta == 1) return L("明天", "Tomorrow");
-    if (delta == -1) return L("昨天", "Yesterday");
-    DateTime dated = day;
-    dated.weekday = weekdayOf(day.year, day.month, day.day);
-    if (delta > 1 && delta < 7) return weekdayName(dated.weekday);
-    return formatDate(dated);
 }
 
 }  // namespace core

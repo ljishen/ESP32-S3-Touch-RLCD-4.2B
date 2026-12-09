@@ -271,7 +271,7 @@ bool readMillivolts(int& out) {
 namespace sys {
 
 Heap heap() {
-    return {200 * 1024, 100 * 1024, 6 * 1024 * 1024};
+    return {200 * 1024};
 }
 
 void reboot() {

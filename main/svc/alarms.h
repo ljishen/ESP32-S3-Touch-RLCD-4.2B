@@ -71,8 +71,6 @@ int add(const Alarm& alarm);
 bool update(const Alarm& alarm);  // matched by id
 bool remove(int id);
 bool setEnabled(int id, bool enabled);
-// "07:30 明天" / "07:30 tomorrow" for the next alarm due; empty when there is none.
-std::string nextAlarmSummary();
 
 Ringing ringing();
 void stopRinging();

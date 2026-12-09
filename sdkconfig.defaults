@@ -96,12 +96,15 @@ CONFIG_ESP_WIFI_NVS_ENABLED=n
 # Network memory: internal RAM is what runs out first (the old firmware could
 # not refresh the display during a TLS transfer), so everything that may live
 # in PSRAM does. Wi-Fi and lwIP allocate there first; the driver then needs
-# its transmit buffers preallocated in internal RAM, and those and the receive
-# buffers are sized for one stream of a few hundred KB/s (radio, update
-# download), not for throughput: 1.6 KB each.
+# its transmit buffers and the static receive buffers (DMA) in internal RAM,
+# sized for streams of a few hundred KB/s, not for throughput: 1.6 KB each.
+# A received segment stays in a dynamic receive buffer (in PSRAM) until the
+# application reads it, so these hold a full TCP window (below) for each of
+# the connections that can be open at once, a station, an update download
+# and the assistant's WebSocket, with some to spare: 3 x 16 + 16.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
-CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=64
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
 CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_RX_BA_WIN=6
@@ -112,8 +115,7 @@ CONFIG_ESP_WIFI_RX_BA_WIN=6
 # or lossy path; and one lost segment could not be told from the three that
 # follow it, so each loss cost a 1.5 s retransmission timeout. Selective
 # acknowledgements let the sender resend only what was lost. The mailbox holds
-# a window of segments, and the Wi-Fi receive buffers above (the queued
-# segments stay in them until read) are twice that.
+# a window of segments.
 CONFIG_LWIP_TCP_WND_DEFAULT=23040
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=20
 CONFIG_LWIP_TCP_SACK_OUT=y

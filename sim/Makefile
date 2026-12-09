@@ -1,14 +1,20 @@
-# Host build: unit tests and (later) the simulator. Run from anywhere: make -C sim test
+# Host build: unit tests and the simulator. Run it in the project's build
+# environment from anywhere: tools/env.sh make -C sim test
 comma := ,
 ROOT  := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))..)
 BUILD := $(ROOT)/build/host
 
 CXX      ?= g++
+# Objects from another compiler (this machine's own g++ against the container's)
+# do not link or run together: start the build over when the compiler changes.
+COMPILER := $(shell $(CXX) -dumpmachine) $(shell $(CXX) -dumpfullversion)
+ifneq ($(COMPILER),$(file < $(BUILD)/compiler))
+$(shell rm -rf $(BUILD) && mkdir -p $(BUILD) && echo '$(COMPILER)' > $(BUILD)/compiler)
+endif
 CXXFLAGS := -std=c++20 -O2 -g -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I$(ROOT)/main
 DEPFLAGS  = -MMD -MP
 
-# Portable source directories (relative to the repo root). Add main/ui, main/sys,
-# main/svc, main/apps/*, main/platform/host here as they appear.
+# Portable source directories (relative to the repo root).
 LIB_DIRS  := main/core main/gfx main/gfx/assets main/ui main/ui/controls main/sys main/svc main/platform/host
 # The shell, the app registry and one directory per app.
 LIB_DIRS  += main/sys/shell main/apps $(patsubst $(ROOT)/%/,%,$(wildcard $(ROOT)/main/apps/*/))

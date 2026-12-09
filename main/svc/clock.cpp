@@ -1,6 +1,7 @@
 #include "svc/clock.h"
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 
 #include "hal/device.h"
@@ -15,8 +16,11 @@ namespace svc::clock {
 namespace {
 
 constexpr int64_t kEarliestValidUtc = 1735689600;  // 2025-01-01T00:00:00Z
-constexpr uint32_t kSyncTimeoutMs = 5000;
+// For all three servers: the first query after joining a network also waits for DNS.
+constexpr uint32_t kSyncTimeoutMs = 15000;
 constexpr uint32_t kDailyMs = 24 * 60 * 60 * 1000;
+// After a failed sync: sooner than the daily one, or a clock that is off stays off all day.
+constexpr uint32_t kRetryMs = 5 * 60 * 1000;
 constexpr const char* kStore = "clock";
 constexpr const char* kRtcIsUtcKey = "rtc_utc";
 
@@ -24,6 +28,7 @@ std::mutex gMutex;
 Snapshot gState;
 std::atomic<uint32_t> gVersion{0};
 sys::TimerId gDailyTimer = 0;
+sys::TimerId gRetryTimer = 0;
 sys::TimerId gMinuteTimer = 0;
 // The earlier LVGL firmware (v2, v3) kept local time in the RTC. It holds UTC from the
 // first time this firmware writes it, which this flag (also in the store) records.
@@ -86,6 +91,8 @@ void begin() {
         gState = Snapshot{};
     }
     sys::cancel(gDailyTimer);
+    sys::cancel(gRetryTimer);
+    gRetryTimer = 0;
     gDailyTimer = sys::every(kDailyMs, onNetworkUp);
     armMinuteTimer();
     changed();
@@ -127,18 +134,24 @@ void syncFromNetwork() {
         gState.syncing = true;
     }
     changed();
-    sys::async([] {
-        int64_t utc = 0;
-        const bool ok = hal::sntp::query(utc, kSyncTimeoutMs);
-        if (ok) setClock(utc);
-        {
-            std::lock_guard lock(gMutex);
-            gState.syncing = false;
-            gState.lastSyncFailed = !ok;
-            if (ok) gState.lastSyncUtc = utc;
-        }
-        changed();
-    });
+    auto ok = std::make_shared<bool>(false);
+    sys::async(
+        [ok] {
+            int64_t utc = 0;
+            *ok = hal::sntp::query(utc, kSyncTimeoutMs);
+            if (*ok) setClock(utc);
+            {
+                std::lock_guard lock(gMutex);
+                gState.syncing = false;
+                gState.lastSyncFailed = !*ok;
+                if (*ok) gState.lastSyncUtc = utc;
+            }
+            changed();
+        },
+        [ok] {
+            sys::cancel(gRetryTimer);
+            gRetryTimer = *ok ? 0 : sys::after(kRetryMs, onNetworkUp);
+        });
 }
 
 void onNetworkUp() {
@@ -147,10 +160,6 @@ void onNetworkUp() {
 
 std::string timeText() {
     return core::formatTime(local(), settings::getBool(settings::key::kTime24h));
-}
-
-std::string periodText() {
-    return settings::getBool(settings::key::kTime24h) ? "" : core::periodName(local());
 }
 
 std::string dateText() {

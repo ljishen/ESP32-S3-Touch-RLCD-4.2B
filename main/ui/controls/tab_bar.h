@@ -15,7 +15,7 @@
 namespace ui {
 
 struct TabItem {
-    const gfx::Bitmap* icon;  // metrics::kTabIconSize
+    const gfx::Bitmap* icon;  // 20 px
     std::string label;
 };
 

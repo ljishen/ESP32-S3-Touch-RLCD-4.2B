@@ -12,6 +12,7 @@
 #include "core/l10n.h"
 #include "hal/hal.h"
 #include "hal/net.h"
+#include "svc/battery.h"
 #include "svc/clock.h"
 #include "svc/network.h"
 #include "svc/settings.h"
@@ -38,7 +39,7 @@ constexpr const char* kForecastUrl =
     "https://api.open-meteo.com/v1/forecast?timezone=auto&timeformat=unixtime&forecast_days=7"
     "&forecast_hours=24&wind_speed_unit=ms"
     "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,"
-    "wind_speed_10m,wind_direction_10m,pressure_msl,uv_index"
+    "wind_speed_10m,wind_direction_10m,uv_index"
     "&hourly=temperature_2m,weather_code,precipitation_probability,is_day"
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,"
     "precipitation_probability_max";
@@ -66,6 +67,7 @@ uint32_t searchSerial = 0;
 size_t failures = 0;      // consecutive failed refreshes
 sys::TimerId refreshTimer = 0;
 sys::TimerId staleTimer = 0;
+uint32_t attemptedAtMs = 0;  // when the last refresh started, whatever came of it
 
 void changed() {
     ++versionCounter;
@@ -123,6 +125,16 @@ Fetched fetch(Place place, bool locate) {
     return fetched;
 }
 
+// Due every half hour. In Low Power Mode only every fourth one fetches, so
+// turning the mode on or off takes effect within the half hour.
+void refreshDue() {
+    if (battery::lowPowerMode() && hal::millis() - attemptedAtMs < kLowPowerRefreshMs) {
+        refreshTimer = sys::after(kRefreshMs, refreshDue);
+        return;
+    }
+    refresh();
+}
+
 void finish(uint32_t fetchedGeneration, bool automatic, const Fetched& fetched) {
     loading = false;
     if (fetchedGeneration != generation) {
@@ -146,7 +158,8 @@ void finish(uint32_t fetchedGeneration, bool automatic, const Fetched& fetched) 
             data.updatedAt = clock::now();
         }
     }
-    uint32_t delay = settings::getBool(key::kLowPower) ? kLowPowerRefreshMs : kRefreshMs;
+    uint32_t delay = kRefreshMs;
+    void (*next)() = refreshDue;
     if (fetched.ok) {
         failures = 0;
         if (automatic) {
@@ -163,9 +176,10 @@ void finish(uint32_t fetchedGeneration, bool automatic, const Fetched& fetched) 
         });
     } else if (++failures <= std::size(kRetryMs)) {
         delay = kRetryMs[failures - 1];
+        next = refresh;
     }
     changed();
-    refreshTimer = sys::after(delay, refresh);
+    refreshTimer = sys::after(delay, next);
 }
 
 void setAutomatic(bool automatic) {
@@ -227,6 +241,7 @@ void refresh() {
     }
     bool locate = automatic && !located;
     loading = true;
+    attemptedAtMs = hal::millis();
     {
         std::lock_guard lock(mutex);
         data.state = State::Loading;
@@ -297,7 +312,6 @@ bool parseForecast(std::string_view body, Forecast& out) {
     c.windSpeedMs = r.real(current["wind_speed_10m"]);
     c.windBeaufort = beaufort(c.windSpeedMs);
     c.windDirectionDeg = r.integer(current["wind_direction_10m"]);
-    c.pressureHpa = r.real(current["pressure_msl"]);
     // Open-Meteo answers null where a model has no value; for these optional
     // figures that reads as 0. The current UV index falls back to today's maximum.
     const Json& uv = current["uv_index"].isNumber() ? current["uv_index"] : daily["uv_index_max"][0];
@@ -476,6 +490,18 @@ const char* aqiCategoryName(int usAqi) {
     if (usAqi <= 200) return L("不健康", "Unhealthy");
     if (usAqi <= 300) return L("非常不健康", "Very Unhealthy");
     return L("危险", "Hazardous");
+}
+
+size_t hourAt(const Forecast& forecast, int64_t now) {
+    size_t i = 0;
+    while (i + 1 < kHours && forecast.hours[i].time + 3600 <= now) ++i;
+    return i;
+}
+
+size_t dayAt(const Forecast& forecast, int64_t now) {
+    size_t i = 0;
+    while (i + 1 < kDays && forecast.days[i + 1].date <= now) ++i;
+    return i;
 }
 
 std::string formatTemperature(float celsius) {

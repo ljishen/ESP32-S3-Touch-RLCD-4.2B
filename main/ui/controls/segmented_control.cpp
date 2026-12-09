@@ -14,11 +14,6 @@ SegmentedControl::SegmentedControl(std::vector<std::string> segments)
     frame.h = metrics::kSegmentedHeight;
 }
 
-void SegmentedControl::setSegments(std::vector<std::string> segments) {
-    segments_ = std::move(segments);
-    select(std::clamp(selected_, 0, std::max(0, count() - 1)));
-}
-
 void SegmentedControl::select(int index, bool animated) {
     if (index < 0 || index >= count()) return;
     selected_ = index;
@@ -56,6 +51,7 @@ void SegmentedControl::touch(const TouchEvent& e) {
     int index = segmentAt(e.pos.x);
     if (index < 0 || index == selected_) return;
     select(index, true);
+    feedback(Feedback::Tap);
     if (auto changed = onChange) changed(index);
 }
 

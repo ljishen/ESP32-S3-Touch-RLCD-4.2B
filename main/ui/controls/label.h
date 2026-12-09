@@ -22,8 +22,6 @@ public:
 
     const std::string& text() const { return text_; }
     void setText(std::string text);
-    // Size the text needs when wrapped to maxWidth.
-    core::Size preferredSize(int maxWidth) const;
 
     void draw(gfx::Canvas& c) override;
 

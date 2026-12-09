@@ -103,19 +103,15 @@ struct Tap {
 
 // Weights are in units of the divisor; Atkinson's six taps sum to 6/8 by design.
 constexpr Tap kAtkinson[] = {{1, 0, 1}, {2, 0, 1}, {-1, 1, 1}, {0, 1, 1}, {1, 1, 1}, {0, 2, 1}};
-constexpr Tap kFloydSteinberg[] = {{1, 0, 7}, {-1, 1, 3}, {0, 1, 5}, {1, 1, 1}};
 
 }  // namespace
 
-void ditherGrey(const uint8_t* grey, int width, int height, uint8_t* out, Dither method) {
+void ditherGrey(const uint8_t* grey, int width, int height, uint8_t* out) {
     if (width <= 0 || height <= 0) return;
     const int stride = (width + 7) / 8;
     std::memset(out, 0, static_cast<size_t>(stride) * height);
 
-    const bool atkinson = method == Dither::Atkinson;
-    const Tap* taps = atkinson ? kAtkinson : kFloydSteinberg;
-    const int tapCount = atkinson ? 6 : 4;
-    const int divisor = atkinson ? 8 : 16;
+    constexpr int kDivisor = 8;
 
     // Error for this row and the two below, in sixteenths of a grey level. Two
     // cells of padding on each side absorb the taps that fall off the edges, so
@@ -139,10 +135,10 @@ void ditherGrey(const uint8_t* grey, int width, int height, uint8_t* out, Dither
             const bool white = value >= 128 * kScale;
             if (!white) bits[x >> 3] |= static_cast<uint8_t>(0x80 >> (x & 7));
             const int32_t error = value - (white ? 255 * kScale : 0);
-            for (int t = 0; t < tapCount; ++t) {
+            for (const Tap& tap : kAtkinson) {
                 // Division truncates toward zero for both signs, so the rounding
                 // has no bias toward black or white.
-                rows[taps[t].dy][x + kPad + taps[t].dx * direction] += error * taps[t].weight / divisor;
+                rows[tap.dy][x + kPad + tap.dx * direction] += error * tap.weight / kDivisor;
             }
         }
         int32_t* done = rows[0];

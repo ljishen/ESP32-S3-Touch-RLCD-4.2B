@@ -75,10 +75,10 @@ TEST(clock_repeat_summary) {
 TEST(clock_time_of_day_text) {
     CHECK_EQ(timeOfDayText(7, 5, true), "07:05");
     CHECK_EQ(timeOfDayText(0, 0, true), "00:00");
-    CHECK_EQ(timeOfDayText(7, 5, false), "上午 7:05");
-    CHECK_EQ(timeOfDayText(0, 30, false), "上午 12:30");
-    CHECK_EQ(timeOfDayText(12, 0, false), "下午 12:00");
-    CHECK_EQ(timeOfDayText(23, 59, false), "下午 11:59");
+    CHECK_EQ(timeOfDayText(7, 5, false), "上午7:05");
+    CHECK_EQ(timeOfDayText(0, 30, false), "上午12:30");
+    CHECK_EQ(timeOfDayText(12, 0, false), "下午12:00");
+    CHECK_EQ(timeOfDayText(23, 59, false), "下午11:59");
     English english;
     CHECK_EQ(timeOfDayText(19, 5, false), "7:05 PM");
     CHECK_EQ(timeOfDayText(19, 5, true), "19:05");

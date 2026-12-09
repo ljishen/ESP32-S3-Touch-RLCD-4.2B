@@ -9,6 +9,7 @@
 #include "core/l10n.h"
 #include "hal/hal.h"
 #include "hal/storage.h"
+#include "svc/battery.h"
 #include "svc/clock.h"
 #include "svc/settings.h"
 #include "sys/runtime.h"
@@ -140,7 +141,7 @@ void autoJoin();
 
 void scheduleRetry() {
     uint32_t delay = kRetryMs[std::min(attempt, std::size(kRetryMs) - 1)];
-    if (settings::getBool(settings::key::kLowPower)) delay *= kLowPowerRetryFactor;
+    if (battery::lowPowerMode()) delay *= kLowPowerRetryFactor;
     ++attempt;
     retryTimer = sys::after(delay, autoJoin);
 }

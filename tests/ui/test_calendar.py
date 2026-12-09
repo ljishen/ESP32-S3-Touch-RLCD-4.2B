@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the Calendar app against the simulator.
 
-    python3 tests/ui/test_calendar.py
+    tools/env.sh python3 tests/ui/test_calendar.py
 
 The simulator's date is Tuesday 2026-12-08. Each test drives the app with taps and
 swipes, asserts on its fields in `state` (prefix cal_), and writes captures to

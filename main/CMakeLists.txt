@@ -1,5 +1,4 @@
 # Sources are picked up by directory, so adding a file needs no edit here.
-# Directories that do not exist yet or are still empty contribute nothing.
 set(source_dirs core gfx gfx/assets ui ui/controls sys sys/shell svc platform/esp32)
 set(sources)
 # Re-run CMake when files come or go. IDF also evaluates this file in script
@@ -23,7 +22,6 @@ idf_component_register(
     INCLUDE_DIRS "."
     PRIV_REQUIRES
         app_update
-        esp-tls
         esp_adc
         esp_app_format
         esp_driver_gpio
@@ -37,17 +35,14 @@ idf_component_register(
         esp_hw_support
         esp_netif
         esp_pm
-        esp_psram
         esp_rom
         esp_timer
         esp_wifi
         fatfs
-        lwip
         mbedtls
         nvs_flash
         sdmmc
         tcp_transport
-        vfs
         wear_levelling
 )
 

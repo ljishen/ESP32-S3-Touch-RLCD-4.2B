@@ -129,7 +129,7 @@ void TimerTab::draw(gfx::Canvas& c) {
     }
     int64_t end = svc::clock::now() + (timer_.remainingMs + 999) / 1000;
     core::DateTime at = svc::clock::toLocal(end);
-    std::string when = timeOfDayText(at.hour, at.minute, svc::settings::getBool(svc::settings::key::kTime24h));
+    std::string when = core::formatTimeOfDay(at, svc::settings::getBool(svc::settings::key::kTime24h));
     const gfx::Bitmap& bell = gfx::icon::bell_fill_12;
     int width = bell.width + 4 + note.width(when);
     int x = (frame.w - width) / 2;

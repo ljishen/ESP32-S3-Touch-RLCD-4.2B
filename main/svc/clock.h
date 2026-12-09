@@ -38,7 +38,6 @@ void onNetworkUp();
 
 // Text honouring the 12/24-hour setting and the language.
 std::string timeText();    // "09:05" or "9:05"
-std::string periodText();  // "上午" / "AM"; empty in 24-hour mode
 std::string dateText();    // "12月8日 星期二" / "Tue, Dec 8"
 
 Snapshot snapshot();

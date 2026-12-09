@@ -407,3 +407,34 @@ TEST(ui_controls_tab_bar_items_grow_to_fit_the_longest_label) {
     CHECK_EQ(bar.itemWidth(), m::kTabItemMaxWidth);
     CHECK(4 * m::kTabItemMaxWidth + 2 * m::kTabBarPadding <= m::kScreenWidth);
 }
+
+namespace {
+std::string gFeedbackLog;
+void recordFeedback(ui::Feedback kind) { gFeedbackLog += kind == ui::Feedback::Toggle ? 'T' : 't'; }
+}  // namespace
+
+TEST(ui_controls_acting_controls_ask_for_feedback) {
+    Stage s;
+    gFeedbackLog.clear();
+    ui::setFeedbackHandler(recordFeedback);
+    ui::Button button("OK");
+    button.frame = {20, 20, 100, 44};
+    ui::Switch sw;
+    sw.frame.x = 200;
+    sw.frame.y = 100;
+    ui::SegmentedControl segments({"A", "B"});
+    segments.frame = {20, 200, 200, 32};
+    for (ui::View* v : std::initializer_list<ui::View*>{&button, &sw, &segments}) s.root.add(v);
+    s.layout();
+
+    s.tap(centre(button.frame));
+    s.finger.down(70, 42);  // pressed, then slid off: no tap, no click
+    s.finger.move(200, 0, 5);
+    s.finger.up();
+    s.tap(220, 112);
+    s.settle();
+    s.tap(170, 216);   // the second segment
+    s.tap(170, 216);   // already selected: nothing happens
+    CHECK_EQ(gFeedbackLog, std::string("tTt"));
+    ui::setFeedbackHandler(nullptr);
+}

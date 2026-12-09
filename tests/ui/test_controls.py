@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the toolkit's controls against the simulator's gallery.
 
-    python3 tests/ui/test_controls.py
+    tools/env.sh python3 tests/ui/test_controls.py
 
 Each test opens one gallery page with the console command `gallery <page>`, drives
 it with taps and drags, asserts on the gallery's fields in `state` (prefix g_), and

@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
 
 namespace svc::battery {
 
@@ -16,8 +15,6 @@ struct Snapshot {
     bool lowPowerMode = false;  // the user's setting, or forced by `low`
 };
 
-inline constexpr int kHistorySamples = 144;  // 24 h, one every 10 minutes
-
 // Takes the first reading and schedules the rest.
 void begin();
 
@@ -25,9 +22,6 @@ Snapshot snapshot();
 uint32_t version();
 // Shortcut for services that only throttle themselves.
 bool lowPowerMode();
-// Percent over the last 24 h, oldest first, kHistorySamples entries, -1 where
-// there is no reading (before boot: the history lives in RAM only).
-std::vector<int> history();
 
 // Resting-voltage discharge curve of the Li-ion cell, 0..100.
 int percentFromMillivolts(int millivolts);

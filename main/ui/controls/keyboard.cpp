@@ -143,6 +143,7 @@ void Keyboard::touch(const TouchEvent& e) {
             touched_ = true;
             int index = keyAt(e.pos);
             if (index < 0) return;
+            feedback(Feedback::Tap);
             Key key = keys_[index];
             bool doubleTap = shiftTapped_ && e.timeMs - shiftTapMs_ <= kDoubleTapMs;
             shiftTapped_ = false;

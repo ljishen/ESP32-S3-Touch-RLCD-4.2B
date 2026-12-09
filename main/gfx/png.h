@@ -1,5 +1,5 @@
-// Minimal PNG writer for 1-bit images: screenshots from the simulator and the
-// device. Uncompressed (stored deflate blocks), so it needs no working memory
+// Minimal PNG writer for 1-bit images: simulator screenshots and test renders.
+// Uncompressed (stored deflate blocks), so it needs no working memory
 // beyond the output; a 400 x 300 frame is about 15 KB.
 #pragma once
 

@@ -52,7 +52,7 @@ public:
 
     void set(const wx::Snapshot& snapshot, const std::string& notice) {
         const wx::Current& now = snapshot.forecast.current;
-        const wx::Day& today = snapshot.forecast.days[0];
+        const wx::Day& today = snapshot.forecast.days[wx::dayAt(snapshot.forecast, svc::clock::now())];
         icon_ = &conditionIcon(now.condition, now.isDay, 56);
         condition_ = wx::conditionName(now.condition);
         temperature_ = wx::formatTemperature(now.temperatureC);
@@ -191,6 +191,7 @@ public:
     void set(const wx::Snapshot& snapshot, bool use24h) {
         const wx::Forecast& forecast = snapshot.forecast;
         const wx::Current& now = forecast.current;
+        const wx::Day& today = forecast.days[wx::dayAt(forecast, svc::clock::now())];
         hasAir_ = snapshot.air.valid;
         aqi_ = std::to_string(snapshot.air.usAqi);
         aqiCategory_ = snapshot.air.category();
@@ -206,9 +207,9 @@ public:
         windFrom_ = now.windDirectionDeg;
         uv_ = rounded(now.uvIndex);
         uvNote_ = std::string(uvCategoryName(now.uvIndex)) + L(" · 今日最高 ", " · Max today ") +
-                  rounded(forecast.days[0].uvIndexMax);
-        sunrise_ = placeTime(forecast, forecast.days[0].sunrise, use24h);
-        sunset_ = placeTime(forecast, forecast.days[0].sunset, use24h);
+                  rounded(today.uvIndexMax);
+        sunrise_ = placeTimeOfDay(forecast, today.sunrise, use24h);
+        sunset_ = placeTimeOfDay(forecast, today.sunset, use24h);
     }
 
     int height() const { return (hasAir_ ? kAirHeight + kCardGap : 0) + 2 * kCardHeight + kCardGap; }
@@ -438,11 +439,12 @@ private:
         } else if (mode_ == Mode::Content) {
             bool use24h = svc::settings::getBool(key::kTime24h);
             hero_.set(snapshot, notice_);
-            strip_.set(hourCells(snapshot.forecast, use24h));
-            daily_.set(dayRows(snapshot.forecast));
+            const int64_t now = svc::clock::now();
+            strip_.set(hourCells(snapshot.forecast, use24h, now));
+            daily_.set(dayRows(snapshot.forecast, now));
             details_.set(snapshot, use24h);
             footer_.setText(std::string("Open-Meteo · ") + L("更新于 ", "Updated ") +
-                            core::formatTime(svc::clock::toLocal(snapshot.updatedAt), use24h));
+                            core::formatTimeOfDay(svc::clock::toLocal(snapshot.updatedAt), use24h));
         }
         empty_.setNeedsLayout();
         setNeedsLayout();

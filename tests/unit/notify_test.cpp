@@ -123,6 +123,13 @@ TEST(notify_do_not_disturb) {
     CHECK(!notify::quietNow());
     setLocalTime(13, 0);  // 14:00 in Tokyo
     CHECK(notify::quietNow());
+
+    // Ending when it starts: all day.
+    settings::setInt(key::kDndToMin, 13 * 60);
+    setLocalTime(11, 0);  // 12:00 in Tokyo
+    CHECK(notify::quietNow());
+    setLocalTime(12, 0);
+    CHECK(notify::quietNow());
 }
 
 TEST(notify_schedule_needs_a_valid_clock) {

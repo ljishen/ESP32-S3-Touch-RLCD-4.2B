@@ -181,7 +181,8 @@ TEST(app_weather_hour_cells_carry_sunrise_and_sunset) {
     host::reset();
     svc::settings::begin();
     wx::Forecast forecast = recordedForecast();
-    std::vector<HourCell> cells = hourCells(forecast, true);
+    const int64_t fetched = forecast.hours[0].time;
+    std::vector<HourCell> cells = hourCells(forecast, true, fetched);
     CHECK_EQ(cells.size(), size_t{26});
     CHECK_EQ(cells[0].label, std::string("现在"));
     CHECK_EQ(cells[0].value, std::string("24°"));
@@ -202,16 +203,21 @@ TEST(app_weather_hour_cells_carry_sunrise_and_sunset) {
     CHECK_EQ(cells[21].label, std::string("17时"));
     CHECK_EQ(cells[25].label, std::string("20时"));
 
-    cells = hourCells(forecast, false);
+    cells = hourCells(forecast, false, fetched);
     CHECK_EQ(cells[1].label, std::string("下午10"));
     CHECK_EQ(cells[3].label, std::string("上午12"));
     CHECK_EQ(cells[10].label, std::string("6:51"));
     core::setLanguage(core::Language::English);
-    CHECK_EQ(hourCells(forecast, false)[1].label, std::string("10PM"));
-    CHECK_EQ(hourCells(forecast, false)[3].label, std::string("12AM"));
-    CHECK_EQ(hourCells(forecast, true)[1].label, std::string("22:00"));
-    CHECK_EQ(hourCells(forecast, true)[10].value, std::string("Sunrise"));
+    CHECK_EQ(hourCells(forecast, false, fetched)[1].label, std::string("10PM"));
+    CHECK_EQ(hourCells(forecast, false, fetched)[3].label, std::string("12AM"));
+    CHECK_EQ(hourCells(forecast, true, fetched)[1].label, std::string("22:00"));
+    CHECK_EQ(hourCells(forecast, true, fetched)[10].value, std::string("Sunrise"));
     core::setLanguage(core::Language::Chinese);
+
+    // Three hours after the fetch the strip starts at the hour it is now.
+    cells = hourCells(forecast, true, forecast.hours[3].time + 600);
+    CHECK_EQ(cells[0].label, std::string("现在"));
+    CHECK_EQ(cells.size(), size_t{23});
 
     // The place's own time, not the device's.
     forecast.utcOffsetSeconds = 0;
@@ -224,7 +230,8 @@ TEST(app_weather_day_rows_place_ranges_on_the_week) {
     host::reset();
     svc::settings::begin();
     wx::Forecast forecast = recordedForecast();
-    std::vector<DayRow> rows = dayRows(forecast);
+    const int64_t fetched = forecast.hours[0].time;
+    std::vector<DayRow> rows = dayRows(forecast, fetched);
     CHECK_EQ(rows.size(), size_t{7});
     CHECK_EQ(rows[0].name, std::string("今天"));
     CHECK_EQ(rows[1].name, std::string("周三"));
@@ -241,19 +248,24 @@ TEST(app_weather_day_rows_place_ranges_on_the_week) {
     CHECK(!rows[1].hasMarker);
     CHECK_EQ(rows[0].precipitationPercent, 100);
     CHECK_EQ(rows[5].precipitationPercent, 0);  // 21 %
+    // A day later, yesterday's row is gone and so is the marker it carried.
+    rows = dayRows(forecast, forecast.days[1].date + 60);
+    CHECK_EQ(rows.size(), size_t{6});
+    CHECK_EQ(rows[0].name, std::string("今天"));
+    CHECK(!rows[0].hasMarker);
 
     // A current temperature outside the week's range stays on the bar.
     forecast.current.temperatureC = 40;
-    CHECK(near(dayRows(forecast)[0].markerAt, 1.0f));
+    CHECK(near(dayRows(forecast, fetched)[0].markerAt, 1.0f));
     // A week of one temperature does not divide by zero.
     for (wx::Day& day : forecast.days) day.minC = day.maxC = 20;
     forecast.current.temperatureC = 20;
-    rows = dayRows(forecast);
+    rows = dayRows(forecast, fetched);
     CHECK(near(rows[0].lowAt, 0.0f));
     CHECK(near(rows[0].highAt, 0.0f));
 
     svc::settings::setBool(key::kFahrenheit, true);
-    CHECK_EQ(dayRows(forecast)[0].high, std::string("68°"));
+    CHECK_EQ(dayRows(forecast, fetched)[0].high, std::string("68°"));
     svc::settings::setBool(key::kFahrenheit, false);
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Converts the built-in pictures to 1-bit and writes main/gfx/assets/photos.{h,cpp}.
 
-Requirements: Python 3.9+, Pillow >= 9, numpy >= 1.22.
+Requirements: tools/requirements.txt (Pillow, numpy).
 
     tools/gen_photos.py              # regenerate the assets and the preview PNGs
     tools/gen_photos.py --compare    # also write every dither for every picture, to choose

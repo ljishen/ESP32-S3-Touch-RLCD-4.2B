@@ -55,7 +55,6 @@ inline constexpr int kSegmentedInset = 2;
 inline constexpr int kTabBarHeight = 40;
 inline constexpr int kTabBarBottomInset = 14;
 inline constexpr int kTabItemWidth = 64;
-inline constexpr int kTabIconSize = 20;
 
 inline constexpr int kSheetRadius = 18;
 inline constexpr int kGrabberWidth = 36;
@@ -83,10 +82,8 @@ inline constexpr int kLivePillInset = 8;
 inline constexpr int kLivePillIcon = 12;
 
 inline constexpr int kAppIconSize = 54;
-inline constexpr int kAppGlyphSize = 30;
 inline constexpr int kAppLabelGap = 4;
 inline constexpr int kHomeColumns = 4;
-inline constexpr int kHomeRows = 2;
 inline constexpr int kHomeColumnPitch = 92;
 inline constexpr int kHomeRowPitch = 84;
 inline constexpr int kHomeFirstX = 35;

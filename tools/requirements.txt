@@ -1,4 +1,4 @@
-# For the asset generators (tools/gen_fonts.py, tools/gen_icons.py). A firmware or simulator
+# For the asset generators (tools/gen_fonts.py, gen_icons.py, gen_photos.py). A firmware or simulator
 # build does not need them: the generated sources are committed.
 # The font bitmaps depend on the FreeType build, which freetype-py bundles; keep it pinned
 # or `gen_fonts.py --check` will report the committed files as stale.

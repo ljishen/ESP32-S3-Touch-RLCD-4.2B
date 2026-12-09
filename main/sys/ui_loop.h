@@ -12,7 +12,6 @@ namespace sys {
 
 // The view tree that is drawn and receives touches. Not owned. Null shows nothing.
 void setRoot(ui::View* root);
-ui::View* root();
 
 // One iteration: read touch and buttons, run posted closures and due timers, step
 // animations, tick the visible tree, and if anything is invalid draw the scene and

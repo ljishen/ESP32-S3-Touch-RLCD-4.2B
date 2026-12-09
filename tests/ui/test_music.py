@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the Music app against the simulator.
 
-    python3 tests/ui/test_music.py
+    tools/env.sh python3 tests/ui/test_music.py
 
 The card is a temporary directory filled with (empty) MP3 files; the fake player
 is steered with the simulator's `media` and `card` commands. Rows are found with

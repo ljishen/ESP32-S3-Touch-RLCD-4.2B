@@ -6,7 +6,7 @@
 //   settle on|off       whether a command is followed by running until the UI rests
 //   time <epoch>        set the wall clock (UTC seconds)
 //   quit
-//   voice hello | heard TEXT | say TEXT | stop | end    the assistant's server speaks
+//   voice wake | hello | heard TEXT | say TEXT | stop | end   the wake word; the assistant's server speaks
 //   battery <mV>        the fake cell's voltage
 //   internet down|up    whether HTTP requests are answered (Wi-Fi stays connected)
 //   media duration MS | loading MS | fail [TEXT]    the fake media player
@@ -30,6 +30,7 @@
 
 #include "apps/registry.h"
 #include "demo/demo.h"
+#include "gfx/png.h"
 #include "hal/hal.h"
 #include "platform/host/host.h"
 #include "sys/boot.h"
@@ -46,66 +47,11 @@ constexpr uint32_t kFrameMs = 20;
 constexpr uint32_t kSettleLimitMs = 3000;
 constexpr size_t kFrameBytes = hal::kScreenStride * hal::kScreenHeight;
 
-uint32_t crc32(const uint8_t* data, size_t length, uint32_t crc = 0) {
-    crc = ~crc;
-    for (size_t i = 0; i < length; ++i) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-    }
-    return ~crc;
-}
-
-void put32(std::vector<uint8_t>& out, uint32_t v) {
-    for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<uint8_t>(v >> shift));
-}
-
-void chunk(std::vector<uint8_t>& png, const char* kind, const std::vector<uint8_t>& data) {
-    put32(png, static_cast<uint32_t>(data.size()));
-    size_t start = png.size();
-    png.insert(png.end(), kind, kind + 4);
-    png.insert(png.end(), data.begin(), data.end());
-    put32(png, crc32(png.data() + start, png.size() - start));
-}
-
-// 1-bit greyscale PNG of the presented frame. The image data is one stored
-// (uncompressed) deflate block, which a frame of 15 kB fits in.
+// What the panel shows, as a PNG.
 bool writePng(const std::string& path) {
-    uint8_t frame[kFrameBytes];
+    static uint8_t frame[kFrameBytes];
     hal::display::readBack(frame);
-
-    std::vector<uint8_t> raw;
-    for (int y = 0; y < hal::kScreenHeight; ++y) {
-        raw.push_back(0);  // filter: none
-        for (int x = 0; x < hal::kScreenStride; ++x) {
-            raw.push_back(static_cast<uint8_t>(~frame[y * hal::kScreenStride + x]));  // PNG: 1 = white
-        }
-    }
-    uint32_t a = 1, b = 0;  // Adler-32
-    for (uint8_t byte : raw) {
-        a = (a + byte) % 65521;
-        b = (b + a) % 65521;
-    }
-    auto length = static_cast<uint16_t>(raw.size());
-    std::vector<uint8_t> zlib = {0x78, 0x01, 0x01,
-                                 static_cast<uint8_t>(length), static_cast<uint8_t>(length >> 8),
-                                 static_cast<uint8_t>(~length), static_cast<uint8_t>(~length >> 8)};
-    zlib.insert(zlib.end(), raw.begin(), raw.end());
-    put32(zlib, (b << 16) | a);
-
-    std::vector<uint8_t> header;
-    put32(header, hal::kScreenWidth);
-    put32(header, hal::kScreenHeight);
-    header.insert(header.end(), {1, 0, 0, 0, 0});  // 1 bit, greyscale
-
-    std::vector<uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
-    chunk(png, "IHDR", header);
-    chunk(png, "IDAT", zlib);
-    chunk(png, "IEND", {});
-
-    FILE* file = std::fopen(path.c_str(), "wb");
-    if (file == nullptr) return false;
-    bool ok = std::fwrite(png.data(), 1, png.size(), file) == png.size();
-    return std::fclose(file) == 0 && ok;
+    return gfx::writePng(path.c_str(), {frame, hal::kScreenWidth, hal::kScreenHeight});
 }
 
 struct Recording {

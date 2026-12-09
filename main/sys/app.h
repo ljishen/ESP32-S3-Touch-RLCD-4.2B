@@ -76,8 +76,6 @@ void drawAppIcon(gfx::Canvas& c, core::Rect rect, const AppInfo& app);
 // one, otherwise launches it (destroying the previous app). `route` is passed to the
 // app's openRoute. Returns false for an unknown id.
 bool openApp(const char* id, const char* route = nullptr);
-// Leaves the app (it stays suspended) and shows Home.
-void goHome();
 // Id of the app in the foreground, or "" at Home and on StandBy.
 const char* foregroundApp();
 

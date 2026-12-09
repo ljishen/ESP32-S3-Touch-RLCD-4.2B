@@ -1,10 +1,10 @@
-// The app table (sys::apps() is defined in registry.cpp) and the stand-ins used
-// until an app exists.
+// The app table (sys::apps() is defined in registry.cpp) and the placeholder
+// screens that the shell tests use in place of the real apps.
 //
-// To add the real app `clock`: create main/apps/clock/ with a function
-//   namespace app::clock { std::unique_ptr<ui::Screen> makeRoot(); }
-// (and optionally `void openRoute(ui::NavStack&, const char* route)`), include its
-// header in registry.cpp and replace `placeholder<kClock>` in that app's row.
+// An app lives in main/apps/<name>/ and provides
+//   namespace app::<name> { std::unique_ptr<ui::Screen> makeRoot(); }
+// (and optionally `void openRoute(ui::NavStack&, const char* route)`). To add one,
+// include its header in registry.cpp, give it a row there and an AppIndex here.
 #pragma once
 
 #include <memory>

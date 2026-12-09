@@ -159,8 +159,11 @@ Entry* findLocked(int id) {
 
 // ---- Ringing -------------------------------------------------------------
 
+constexpr int kLeastRingVolume = 40;
+
 void startRingLocked(const Ringing& ring) {
     if (!g.ring.active) audio::beginInterruption();
+    audio::setVolumeFloor(kLeastRingVolume);
     sounds::stop(g.ringHandle);
     g.ringHandle = sounds::playLoop(ring.kind == RingKind::Timer ? sounds::Sound::Timer : sounds::Sound::Alarm);
     g.ring = ring;
@@ -175,6 +178,7 @@ void stopRingLocked() {
     g.ringHandle = 0;
     g.ring = {};
     if (g.timerState == TimerState::Done) g.timerState = TimerState::Idle;
+    audio::setVolumeFloor(0);
     audio::endInterruption();
     bumpLocked();
 }
@@ -367,25 +371,6 @@ bool setEnabled(int id, bool enabled) {
     }
     changed();
     return true;
-}
-
-std::string nextAlarmSummary() {
-    if (!clock::valid()) return "";
-    const DateTime today = clock::local();
-    const int64_t now = localSeconds(today);
-    int64_t best = INT64_MAX;
-    {
-        std::lock_guard lock(gMutex);
-        for (const Entry& e : g.alarms) {
-            if (e.alarm.enabled) best = std::min(best, localSeconds(nextFire(e.alarm, core::toCivil(now + 1))));
-        }
-    }
-    if (best == INT64_MAX) return "";
-    const DateTime fire = core::toCivil(best);
-    const bool use24h = settings::getBool(key::kTime24h);
-    std::string text = core::formatTime(fire, use24h);
-    if (!use24h) text = std::string(core::periodName(fire)) + " " + text;
-    return text + " " + core::relativeDayName(fire, today);
 }
 
 Ringing ringing() {

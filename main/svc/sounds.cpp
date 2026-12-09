@@ -163,9 +163,10 @@ Pcm pcm(Sound sound) {
 }
 
 void play(Sound sound) {
-    if (!critical(sound) && svc::notify::quietNow()) return;
+    // The touch setting first: it is off on most devices and every tap asks.
     const bool touch = sound == Sound::Tap || sound == Sound::Toggle;
     if (touch && !svc::settings::getBool(svc::settings::key::kTouchSounds)) return;
+    if (!critical(sound) && svc::notify::quietNow()) return;
     const Pcm p = pcm(sound);
     hal::audio::playPcm(p.samples, p.count, false);
 }

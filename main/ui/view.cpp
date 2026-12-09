@@ -17,6 +17,16 @@ std::vector<ViewRef*>& refs() {
 
 }  // namespace
 
+namespace {
+void (*gFeedback)(Feedback) = nullptr;
+}  // namespace
+
+void setFeedbackHandler(void (*handler)(Feedback)) { gFeedback = handler; }
+
+void feedback(Feedback kind) {
+    if (gFeedback) gFeedback(kind);
+}
+
 void invalidateScreen() {
     gInvalid = true;
 }

@@ -106,12 +106,16 @@ void cmdVoice(const sys::console::Args& args, sys::console::Writer& out) {
         m.set("type", "tts").set("state", "sentence_start").set("text", text);
     } else if (what == "stop") {
         m.set("type", "tts").set("state", "stop");
+    } else if (what == "wake") {
+        host::triggerWakeWord();
+        out.line("OK 100");
+        return;
     } else if (what == "end") {
         host::closeWsFromPeer();
         out.line("OK 100");
         return;
     } else {
-        out.line("ERR usage: voice hello | heard TEXT | say TEXT | stop | end");
+        out.line("ERR usage: voice wake | hello | heard TEXT | say TEXT | stop | end");
         return;
     }
     push(m);

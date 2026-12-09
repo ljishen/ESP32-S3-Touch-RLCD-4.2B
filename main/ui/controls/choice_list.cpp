@@ -50,6 +50,7 @@ void ChoiceList::touch(const TouchEvent& e) {
             }
             press_.release();
             invalidate();
+            feedback(Feedback::Tap);
             if (auto pick = onPick) pick(over);
             return;
     }

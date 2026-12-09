@@ -9,6 +9,7 @@ A touch operating system for the Waveshare ESP32-S3-Touch-RLCD-4.2B: a desk comp
 | ![StandBy](docs/images/standby.png) | ![Home Screen](docs/images/home.png) | ![Control Center](docs/images/control_center.png) |
 | ![Weather](docs/images/weather.png) | ![Timer](docs/images/timer.png) | ![Calendar](docs/images/calendar.png) |
 | ![Music](docs/images/music.png) | ![Photos](docs/images/photos.png) | ![Assistant](docs/images/assistant.png) |
+| ![Settings](docs/images/settings.png) | ![Home](docs/images/home_climate.png) | ![StandBy analog clock](docs/images/standby_analog.png) |
 
 The pictures come from the simulator and match the panel pixel for pixel.
 
@@ -18,7 +19,7 @@ The pictures come from the simulator and match the panel pixel for pixel.
 - **Home Screen**: an icon grid and a dock, with live Calendar and Clock icons. Apps open from their icons; swipe up from the bottom to go Home, swipe right from the left edge to go back.
 - **Control Center**: pull down from the top-right corner. Wi-Fi, Do Not Disturb, dark appearance, low power, volume, now playing, timer and alarm.
 - **Apps**: Clock (alarms, stopwatch, timer), Calendar (lunar dates, solar terms, festivals), Weather (Open-Meteo: hourly, 7-day, air quality), Photos (built in and from the card), Music (MP3 from the card and internet radio), Home (indoor temperature and humidity with history), Calculator, Settings.
-- **Assistant**: the XiaoZhi voice assistant, started by holding the side button or saying "你好小智", shown over whatever is on screen.
+- **Assistant**: the XiaoZhi voice assistant, started by holding the side button or the home indicator, or by saying "你好小智", shown over whatever is on screen.
 - **System**: banners, a live activity in the status bar, ringing screens, dark appearance, Chinese and English, first-boot setup, over-the-air updates with two slots and automatic rollback.
 
 The design is specified in [docs/DESIGN.md](docs/DESIGN.md) and the code is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -33,7 +34,7 @@ python -m esptool --chip esp32s3 -p /dev/ttyACM0 write_flash @flash_args
 
 Later versions install from Settings → General → Software Update.
 
-A microSD card is optional: MP3 files go in `/music`, JPEG files in `/photos`.
+A microSD card is optional: MP3 files go in `/music`, JPEG and PNG pictures in `/photos`.
 
 ## Gestures and buttons
 
@@ -42,25 +43,23 @@ A microSD card is optional: MP3 files go in `/music`, JPEG files in `/photos`.
 | Swipe up from the bottom | Home; from Home, StandBy |
 | Swipe right from the left edge | Back |
 | Pull down from the top-right corner | Control Center |
+| Hold the home indicator (bar at the bottom) | Assistant |
 | BOOT button | Home |
 | KEY button | Short press: StandBy or wake; long press: assistant |
 
 ## Development
 
-Everything outside `main/platform/esp32` is portable C++20 and also builds as a headless simulator for Linux. UI work is developed and tested there and needs only g++ and Python 3.
+Everything outside `main/platform/esp32` is portable C++20 and also builds as a headless simulator for Linux. UI work is developed and tested there.
+
+Everything is built and tested in the `espressif/idf:v5.5.3` container (Ubuntu 24.04, g++ 13, Python 3.12, ESP-IDF v5.5.3), so the host needs only Docker, and CI uses the same image. `tools/env.sh` runs any command in it and `tools/idf.sh` runs `idf.py`:
 
 ```sh
-make -C sim test        # unit tests
-make -C sim test-asan   # the same under AddressSanitizer and UBSan
-make -C sim test-ui     # simulator scenarios; captures go to build/host/shots/
-```
-
-The firmware uses ESP-IDF v5.5.3. Without a local IDF, `tools/idf.sh` runs `idf.py` in the `espressif/idf:v5.5.3` container:
-
-```sh
-tools/idf.sh build
+tools/env.sh make -C sim test -j       # unit tests
+tools/env.sh make -C sim test-asan -j  # the same under AddressSanitizer and UBSan
+tools/env.sh make -C sim test-ui       # simulator scenarios; captures go to build/host/shots/
+tools/idf.sh build                     # firmware
 tools/idf.sh flash
-IDF_EXEC="python tests/board/test_board.py" tools/idf.sh   # end-to-end test on the board
+tools/env.sh python tests/board/test_board.py   # end-to-end test on the board
 ```
 
 `flash` leaves NVS alone, so the device keeps its settings and Wi-Fi password.

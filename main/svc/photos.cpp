@@ -212,7 +212,7 @@ PicturePtr loadCardPicture(const Request& request) {
     picture->width = static_cast<uint16_t>(width);
     picture->height = static_cast<uint16_t>(height);
     picture->bits.resize(static_cast<size_t>((width + 7) / 8) * height);
-    gfx::ditherGrey(grey.get(), width, height, picture->bits.data(), gfx::Dither::Atkinson);
+    gfx::ditherGrey(grey.get(), width, height, picture->bits.data());
     if (request.thumb) writeThumbFile(request.name, header, *picture);
     return picture;
 }

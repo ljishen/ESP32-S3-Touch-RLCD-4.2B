@@ -170,6 +170,7 @@ public:
                 } else if (press_.active()) {
                     press_.release();
                     invalidate();
+                    feedback(Feedback::Tap);
                     if (auto tap = row_.onTap) tap();
                     return;
                 }

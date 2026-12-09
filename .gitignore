@@ -4,4 +4,3 @@ managed_components/
 sdkconfig
 sdkconfig.old
 __pycache__/
-/main/core/ota_endpoint_local.h

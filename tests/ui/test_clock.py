@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the Clock app against the simulator.
 
-    python3 tests/ui/test_clock.py
+    tools/env.sh python3 tests/ui/test_clock.py
 
 Drives the Alarm, Stopwatch and Timer tabs with taps and drags, asserts on the
 app's fields in `state` (clock_*, sw_*, timer_*), and writes captures to

@@ -44,13 +44,6 @@ struct Rect {
         int r = std::min(right(), o.right()), b = std::min(bottom(), o.bottom());
         return (r > l && b > t) ? Rect{l, t, r - l, b - t} : Rect{};
     }
-    constexpr Rect unite(Rect o) const {
-        if (empty()) return o;
-        if (o.empty()) return *this;
-        int l = std::min(x, o.x), t = std::min(y, o.y);
-        int r = std::max(right(), o.right()), b = std::max(bottom(), o.bottom());
-        return {l, t, r - l, b - t};
-    }
     constexpr bool operator==(const Rect&) const = default;
 };
 

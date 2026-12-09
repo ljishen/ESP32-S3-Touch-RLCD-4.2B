@@ -13,11 +13,6 @@ void Label::setText(std::string text) {
     invalidate();
 }
 
-core::Size Label::preferredSize(int maxWidth) const {
-    if (maxLines == 1) return {std::min(font->width(text_), maxWidth), font->lineHeight};
-    return {maxWidth, gfx::Canvas::measureTextBox(maxWidth, text_, *font, maxLines)};
-}
-
 void Label::draw(gfx::Canvas& c) {
     if (maxLines == 1) {
         draw::text(c, bounds(), text_, *font, align, paint);

@@ -22,11 +22,6 @@ public:
     std::vector<XLabel> xLabels;
     // Text of a value for the axis and the markers. Default: rounded to an integer.
     std::function<std::string(float)> format;
-    bool showsExtremes = true;  // ring and value at the minimum and the maximum
-
-    // The range of the y axis: whole numbers around the data.
-    float axisMin() const { return lo_; }
-    float axisMax() const { return hi_; }
 
     void draw(gfx::Canvas& c) override;
 

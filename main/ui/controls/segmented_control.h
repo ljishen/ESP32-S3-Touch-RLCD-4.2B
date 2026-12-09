@@ -16,7 +16,6 @@ class SegmentedControl : public View {
 public:
     explicit SegmentedControl(std::vector<std::string> segments = {});
 
-    void setSegments(std::vector<std::string> segments);
     int count() const { return static_cast<int>(segments_.size()); }
     int selected() const { return selected_; }
     void select(int index, bool animated = false);  // does not call onChange

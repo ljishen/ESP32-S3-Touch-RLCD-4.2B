@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """End-to-end test of the firmware on the board, over the USB debug console.
 
-    IDF_EXEC="python tests/board/test_board.py" tools/idf.sh [--alarm] [step ...]
+    tools/env.sh python tests/board/test_board.py [--alarm] [step ...]
 
-(tools/idf.sh runs it in the IDF container, which has pyserial and the serial
-port.) The board must have been set up once: joined to Wi-Fi, past the welcome
+(tools/env.sh runs it in the project's container, which has pyserial and the
+serial port.) The board must have been set up once: joined to Wi-Fi, past the welcome
 screens. The test restarts it, walks the shell and every app with touches and
 the console's test hooks, and reads the board's own diagnostics. Each step
 passes or fails by itself; captures go to build/board/shots/ and are meant to

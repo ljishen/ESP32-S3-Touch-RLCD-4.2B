@@ -43,6 +43,7 @@ void TabBar::touch(const TouchEvent& e) {
     int index = std::clamp((e.pos.x - m::kTabBarPadding) / itemWidth_, 0, count() - 1);
     if (index == selected_) return;
     select(index, true);
+    feedback(Feedback::Tap);
     if (auto selectedFn = onSelect) selectedFn(index);
 }
 

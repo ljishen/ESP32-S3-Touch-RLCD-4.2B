@@ -70,8 +70,6 @@ public:
     Sheet(std::unique_ptr<View> content, int height);
 
     View* contentView() const { return content_; }
-    bool showsGrabber = true;
-    bool draggable = true;  // drag down to dismiss
 
     void layout() override;
     void draw(gfx::Canvas& c) override;

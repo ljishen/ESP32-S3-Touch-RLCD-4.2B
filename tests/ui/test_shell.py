@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the system shell against the simulator.
 
-    python3 tests/ui/test_shell.py [test-name ...]
+    tools/env.sh python3 tests/ui/test_shell.py [test-name ...]
 
 Runs with --placeholders, so every app is the stand-in of main/apps/placeholder.cpp
 and nothing here depends on a real app. Each test starts its own simulator, drives
@@ -426,6 +426,11 @@ def test_status_bar(sim):
     shot(sim, "status_wifi_off")
     sim.request("battery 3300")
     sim.advance(60000)
+    # Going low says so once, through Do Not Disturb.
+    expect(sim, overlay="banner")
+    shot(sim, "banner_battery_low")
+    sim.advance(7000)
+    expect(sim, overlay="none")
     shot(sim, "status_battery_low")
     # The bar belongs to Home and apps; StandBy and a cover have none.
     sim.request("open calendar")
@@ -642,6 +647,25 @@ def test_assistant(sim):
     sim.key("side", long=True)
     expect(sim, overlay="assistant", scene="standby")
     shot(sim, "assistant_standby")
+    sim.key("home")
+    expect(sim, overlay="none")
+
+    # The wake word raises the plate as the button does, and the home button ends it.
+    sim.request("open clock")
+    sim.request("voice wake")
+    sim.advance(300)
+    expect(sim, overlay="assistant", scene="app")
+    sim.key("home")
+    expect(sim, overlay="none")
+    # It is ignored while a timer rings.
+    sim.request("inject ring timer")
+    expect(sim, overlay="ringing")
+    sim.request("voice wake")
+    sim.advance(300)
+    expect(sim, overlay="ringing")
+    sim.tap(*RING_STOP_ONLY)
+    sim.advance(1000)
+    expect(sim, overlay="none")
 
 
 def test_assistant_unbound(sim):

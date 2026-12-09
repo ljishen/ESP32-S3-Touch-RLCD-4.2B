@@ -5,6 +5,7 @@
 
 #include "core/l10n.h"
 #include "platform/host/host.h"
+#include "svc/battery.h"
 #include "svc/network.h"
 #include "svc/settings.h"
 #include "svc/weather.h"
@@ -105,6 +106,7 @@ void boot(Servers& servers) {
     host::setNetworks({{"Home", "", -55}});
     servers.install();
     svc::settings::begin();
+    svc::battery::begin();  // low power mode follows the battery too
     svc::network::begin();
     weather::begin();
     svc::network::join("Home", "");
@@ -184,7 +186,6 @@ TEST(weather_parses_live_forecast) {
     CHECK(near(f.current.windSpeedMs, 2.16));
     CHECK_EQ(f.current.windBeaufort, 2);
     CHECK_EQ(f.current.windDirectionDeg, 134);
-    CHECK(near(f.current.pressureHpa, 1013.6));
     CHECK(near(f.current.uvIndex, 0));
 
     CHECK_EQ(f.hours[0].time, int64_t{1796734800});
@@ -228,7 +229,6 @@ TEST(weather_parsing_is_strict) {
         replaced(body, "\"utc_offset_seconds\":28800,", ""),
         replaced(body, "\"apparent_temperature\":29.0,", ""),
         replaced(body, "\"weather_code\":3,", "\"weather_code\":\"3\","),
-        replaced(body, "\"pressure_msl\":1013.6", "\"pressure_msl\":null"),
         // 23 hours instead of 24.
         replaced(body, "17.8,17.5]", "17.8]"),
         // 6 sunsets instead of 7.
@@ -312,7 +312,7 @@ TEST(weather_fetches_on_connect) {
     CHECK_EQ(servers.count("ipapi.co"), 0);
     const std::string& url = servers.last("/v1/forecast");
     for (const char* part : {"latitude=31.2225&", "longitude=121.5447", "timezone=auto", "forecast_days=7",
-                             "wind_speed_unit=ms", "pressure_msl", "precipitation_probability_max"}) {
+                             "wind_speed_unit=ms", "uv_index", "precipitation_probability_max"}) {
         CHECK(url.find(part) != std::string::npos);
     }
     CHECK(servers.last("air-quality").find("latitude=31.2225&longitude=121.5447") != std::string::npos);
@@ -362,12 +362,18 @@ TEST(weather_refresh_schedule) {
     run(29 * kMinute);
     CHECK_EQ(servers.count("/v1/forecast"), 3);
 
+    // Low Power Mode stretches the period to two hours from the last refresh,
+    // also for the one that was already due.
     svc::settings::setBool(key::kLowPower, true);
-    run(kMinute);  // this one was scheduled before the switch
-    CHECK_EQ(servers.count("/v1/forecast"), 4);
-    run(119 * kMinute);
-    CHECK_EQ(servers.count("/v1/forecast"), 4);
     run(2 * kMinute);
+    CHECK_EQ(servers.count("/v1/forecast"), 3);
+    run(89 * kMinute);
+    CHECK_EQ(servers.count("/v1/forecast"), 4);
+    // Leaving it brings back the half hour within one.
+    run(31 * kMinute);
+    svc::settings::setBool(key::kLowPower, false);
+    CHECK_EQ(servers.count("/v1/forecast"), 4);
+    run(30 * kMinute);
     CHECK_EQ(servers.count("/v1/forecast"), 5);
 }
 
@@ -412,6 +418,25 @@ TEST(weather_failures_retry_and_keep_data) {
     CHECK_EQ(servers.count("/v1/forecast"), base + 1);
     run(2 * kMinute);
     CHECK_EQ(servers.count("/v1/forecast"), base + 2);
+}
+
+TEST(weather_failures_in_low_power_wait_the_long_period) {
+    Servers servers;
+    boot(servers);
+    run(2000);
+    svc::settings::setBool(key::kLowPower, true);
+    servers.forecast = false;
+    weather::refresh();
+    int base = servers.count("/v1/forecast");
+    run(22 * kMinute);  // the retries after 2, 5 and 15 minutes
+    CHECK_EQ(servers.count("/v1/forecast"), base + 3);
+    // Then two hours from the last attempt, not every half hour.
+    run(119 * kMinute);
+    CHECK_EQ(servers.count("/v1/forecast"), base + 3);
+    run(30 * kMinute);
+    CHECK_EQ(servers.count("/v1/forecast"), base + 4);
+    run(80 * kMinute);  // the forecast is over two hours old: still the long period
+    CHECK_EQ(servers.count("/v1/forecast"), base + 4);
 }
 
 TEST(weather_waits_for_the_network) {

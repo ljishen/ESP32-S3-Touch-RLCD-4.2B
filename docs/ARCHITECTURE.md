@@ -8,7 +8,7 @@ Everything except `main/platform/esp32` is portable C++20 and also builds for Li
 
 ```
 main/
-  core/       geometry, time, UTF-8, JSON, logging, small utilities
+  core/       geometry, time, lunar calendar, UTF-8, JSON, base64, SHA-256, localisation
   gfx/        1-bit canvas, shapes, text, images, generated fonts and icons
   ui/         views, controls, scrolling, navigation, sheets, keyboard, animation
   hal/        hal.h (and the headers it includes): the only interface between portable code and a platform
@@ -70,11 +70,11 @@ A retained tree of `View`s redrawn in full whenever anything is invalid. A full 
 
 - `View`: frame in parent coordinates, children, `draw(Canvas&)` with the origin at the view's top-left, `hitTest`, `touch(const TouchEvent&)`, `invalidate()`.
 - Touch: the view under the finger on touch-down tracks the gesture. A `ScrollView` ancestor steals the gesture (the tracking view gets `Cancel`) once movement passes the 8 px slop along its axis. Taps highlight on down and fire on up inside.
-- `Screen`: a full-screen view with `onAppear`, `onDisappear`, `tick(nowMs)`; it owns a `NavBar` configuration (title, large title, right actions).
+- `Screen`: a full-screen view with `onAppear`, `onDisappear`, `tick(nowMs)`; it carries the navigation bar's configuration (title, large title, right bar items) and draws under the status bar when `navBarHidden` is set.
 - `NavStack`: push/pop with slide transitions and interactive left-edge swipe back.
 - Modal: a `ModalHost` stacks `Sheet` (slides up, grabber, drag down to dismiss, never reaches into the status bar), `Alert`, `ActionSheet` and the full-screen text entry over a dimmed backdrop. `ui::drawDim` is the one dim; in dark appearance it removes ink so that it still darkens.
 - Controls: `Label`, `Button` (filled, outlined, plain, circular icon), `Switch`, `Slider`, `Stepper`, `SegmentedControl`, `PageDots`, `ProgressBar`, `ProgressRing`, `Spinner`, `ScrollView` (momentum, rubber band, scroll indicator, paging), `ListView` (inset grouped sections; rows with icon, title, detail, value, chevron, switch, checkmark), `WheelPicker`, `TimePicker`, `DurationPicker`, `Keyboard` + `TextField`, `TabBar` (floating capsule) and `TabScreen`, `EmptyState`, `LineChart`, `BarRange`.
-- Animation: `Spring` and `Tween` values registered with the animator while active; time comes from `hal::millis()`. Standard motion lives in `ui/motion.h`.
+- Animation: `ui::Animated` values that tween, spring or decay, registered with the animator while they move; time comes from `hal::millis()`. Standard motion lives in `ui/motion.h`.
 - Metrics and layout constants live in `ui/metrics.h`; see `DESIGN.md`.
 
 ## System (`sys`)
@@ -116,7 +116,7 @@ Each service is a singleton with `begin()`, a mutex-protected state, `snapshot()
 | `Alarms` | alarms with repeat days and snooze, timer, stopwatch |
 | `Assistant` | XiaoZhi voice assistant: activation, WebSocket session, MCP tools |
 | `Update` | manifest check, download, verify, apply, rollback confirmation |
-| `Photos` | built-in pictures and `/sd/photos`, decode and dither |
+| `Photos` | built-in pictures and the JPEG and PNG files in `/sd/photos`, decode and dither |
 | `Notify` | banners and live activities posted by other services |
 
 ## HAL (`hal/hal.h`)
@@ -149,7 +149,7 @@ The simulator (`sim/main.cpp`, `sim/world.cpp`) adds what only a fake world can 
 ```
 advance MS | settle on|off | time EPOCH | quit
 shot FILE.png | record DIR MS
-voice hello | heard TEXT | say TEXT | stop | end      the assistant's server
+voice wake | hello | heard TEXT | say TEXT | stop | end   the wake word; the assistant's server
 media duration MS | loading MS | fail [TEXT]          the fake player
 card in|out | battery MILLIVOLTS | room TEMPERATURE_C HUMIDITY_PERCENT | room off
 internet down|up | release VERSION                    the network and the update server
@@ -157,19 +157,19 @@ app alert | fullscreen | dismiss | chrome hidden|shown
 gallery PAGE                                          with --demo
 ```
 
-The board (`main/platform/esp32/diag.cpp`) adds its diagnostics. Those that block answer from a worker thread, so a script waits for their `OK` or `ERR` line:
+The board (`main/platform/esp32/diag.cpp`) adds its diagnostics. Those that block answer from a worker thread (`fetch` from a task of its own), so a script waits for their `OK` or `ERR` line:
 
 ```
 stat | tasks | locks                                  heap, stacks, counters, clock, Wi-Fi, boot slot; power locks
 sense | sd [DIR]                                      climate sensor and battery; card contents
 tone [MS] | mic [MS]                                  a system sound; microphone level and Opus frames
 media URL|PATH | media pause|resume|stop|status       the player
-fetch URL [SECONDS]                                   download for SECONDS (default 10): bytes and time
+fetch URL [SECONDS] | fetch stop                      download, uncompressed, for SECONDS (default 10) from the first byte: bytes, time to it and after it
 ota URL|self [abort]                                  write an image (or a copy of the running one) to the other slot
 reboot
 ```
 
-Flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bound), `--placeholders` (stand-in apps, for shell tests), `--storage DIR` (keep `/data` and `/sd` in DIR).
+Simulator flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bound), `--placeholders` (stand-in apps, for shell tests), `--storage DIR` (keep `/data` and `/sd` in DIR).
 
 `tools/board.py` and `tools/simctl.py` expose the same Python API over the two transports, so one scenario script runs against either.
 
@@ -177,14 +177,16 @@ Flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bound), `--p
 
 - `tests/unit/*_test.cpp`: host C++ against the portable code and the host platform's fakes; `make -C sim test`, and `test-asan` for the same under AddressSanitizer and UBSan.
 - `tests/ui/test_*.py`: one scenario script per app, plus the shell, the toolkit demo and the control gallery. Each drives `build/host/sim` through the console, asserts on `state`, checks that idle screens present no frames, and writes captures to `build/host/shots/<name>/`. `make -C sim test-ui` runs them all.
-- `tests/board/test_board.py`: the same console over USB, on the device: a restart to StandBy, every app, Control Center, banner and ringing, sensors, Wi-Fi and clock, audio, idle frames and memory floors, with captures in `build/board/shots/`. Run it in the IDF container: `IDF_EXEC="python tests/board/test_board.py" tools/idf.sh`.
+- `tests/board/test_board.py`: the same console over USB, on the device: a restart to StandBy, every app, Control Center, banner and ringing, sensors, Wi-Fi and clock, audio, idle frames and memory floors, with captures in `build/board/shots/`. Run it with `tools/env.sh python tests/board/test_board.py`.
 
 ## Storage
 
-Partition table: `nvs` (settings, known networks, alarms, assistant binding), two OTA slots, `storage` (2 MB FAT with wear levelling, mounted at `/data`: climate history; a device updated over the air from the earlier LVGL firmware (v2, v3) keeps its old table, where this partition is called `assets`, and it is mounted from there), `model` (wake-word model). The microSD card mounts at `/sd`: `/sd/music` (MP3), `/sd/photos` (JPEG).
+Partition table: `nvs` (settings, known networks, alarms, assistant binding), two OTA slots, `storage` (2 MB FAT with wear levelling, mounted at `/data`: climate history; a device updated over the air from the earlier LVGL firmware (v2, v3) keeps its old table, where this partition is called `assets`, and it is mounted from there), `model` (wake-word model). The microSD card mounts at `/sd`: `/sd/music` (MP3), `/sd/photos` (JPEG, PNG).
 
 ## Build
 
-- Firmware: ESP-IDF v5.5.3, `idf.py build` (or `tools/idf.sh build` to use the `espressif/idf:v5.5.3` container).
-- Simulator and host tests: `make -C sim sim`, `make -C sim test`, `test-asan` and `test-ui`; needs only g++ and Python 3.
+One environment for everything: the `espressif/idf:v5.5.3` image (Ubuntu 24.04, g++ 13, Python 3.12 with pyserial, ESP-IDF v5.5.3). `tools/env.sh CMD` runs a command in it with the repository mounted, `tools/idf.sh` is `idf.py` there, and both CI jobs run in the same image. `sim/Makefile` starts its build over when the compiler changes, so objects from another g++ never mix in.
+
+- Firmware: `tools/idf.sh build`.
+- Simulator and host tests: `tools/env.sh make -C sim sim`, `test`, `test-asan` and `test-ui`.
 - Assets: `tools/gen_fonts.py`, `tools/gen_icons.py`, `tools/gen_photos.py`; outputs are committed so a normal build needs no Python packages.

@@ -1,12 +1,15 @@
 #include "svc/battery.h"
 
-#include <array>
+#include <iterator>
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <string>
 
 #include "hal/device.h"
 #include "hal/hal.h"
+#include "core/l10n.h"
+#include "svc/notify.h"
 #include "svc/settings.h"
 #include "sys/runtime.h"
 
@@ -16,7 +19,6 @@ namespace {
 
 constexpr uint32_t kIdleSampleMs = 60 * 1000;
 constexpr uint32_t kWatchSampleMs = 5 * 1000;  // while a charger may be attached
-constexpr uint32_t kHistoryStepMs = 10 * 60 * 1000;
 
 // There is no charger status pin, so charging is read off the voltage. Plugging in
 // lifts the terminal voltage at once and it stays up; unplugging drops it as fast.
@@ -49,17 +51,12 @@ struct State {
     Phase phase = Phase::OnBattery;
     int baselineMillivolts = 0;  // level before the rise that is being confirmed
     int confirmations = 0;
-    std::array<int8_t, kHistorySamples> history;
-    int historyNext = 0;
-
-    State() { history.fill(-1); }
 };
 
 std::mutex gMutex;
 State gState;
 std::atomic<uint32_t> gVersion{0};
 sys::TimerId gSampleTimer = 0;
-sys::TimerId gHistoryTimer = 0;
 
 void updatePhase(State& s, int millivolts) {
     const int previous = s.snapshot.millivolts;
@@ -114,19 +111,21 @@ void sample() {
     auto reading = std::make_shared<Reading>();
     sys::async([reading] { reading->ok = hal::battery::readMillivolts(reading->millivolts); },
                [reading] {
+                   const bool wasLow = snapshot().low;
                    const uint32_t nextMs = ingest(reading->ok, reading->millivolts);
+                   if (const Snapshot now = snapshot(); now.low && !wasLow && !now.charging) {
+                       notify::post({.icon = "battery",
+                                     .title = L("电量不足", "Low Battery"),
+                                     .message = L("剩余电量 ", "") + std::to_string(now.percent) +
+                                                L("%，已开启低电量模式。", "% remaining. Low Power Mode is on."),
+                                     .durationMs = 6000,
+                                     .critical = true});
+                   }
                    sys::cancel(gSampleTimer);
                    gSampleTimer = sys::after(nextMs, sample);
                    gVersion.fetch_add(1);
                    hal::wakeUi();
                });
-}
-
-void recordHistory() {
-    std::lock_guard lock(gMutex);
-    State& s = gState;
-    s.history[s.historyNext] = s.snapshot.valid ? static_cast<int8_t>(s.snapshot.percent) : -1;
-    s.historyNext = (s.historyNext + 1) % kHistorySamples;
 }
 
 }  // namespace
@@ -137,8 +136,6 @@ void begin() {
         gState = State{};
     }
     sys::cancel(gSampleTimer);
-    sys::cancel(gHistoryTimer);
-    gHistoryTimer = sys::every(kHistoryStepMs, recordHistory);
     sample();
 }
 
@@ -158,16 +155,6 @@ uint32_t version() {
 
 bool lowPowerMode() {
     return snapshot().lowPowerMode;
-}
-
-std::vector<int> history() {
-    std::lock_guard lock(gMutex);
-    std::vector<int> out;
-    out.reserve(kHistorySamples);
-    for (int i = 0; i < kHistorySamples; ++i) {
-        out.push_back(gState.history[(gState.historyNext + i) % kHistorySamples]);
-    }
-    return out;
 }
 
 int percentFromMillivolts(int millivolts) {

@@ -118,8 +118,9 @@ bool quietNow() {
     const int minute = local.hour * 60 + local.minute;
     const int from = settings::getInt(key::kDndFromMin);
     const int to = settings::getInt(key::kDndToMin);
-    // A window such as 22:00..07:00 wraps past midnight.
-    return from <= to ? (minute >= from && minute < to) : (minute >= from || minute < to);
+    // A window such as 22:00..07:00 wraps past midnight, and one that ends when it
+    // starts lasts the whole day (Settings shows its end as "next day").
+    return from < to ? (minute >= from && minute < to) : (minute >= from || minute < to);
 }
 
 }  // namespace svc::notify

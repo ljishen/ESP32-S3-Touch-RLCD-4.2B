@@ -6,23 +6,28 @@
 //   sd [DIR]             card contents (default /sd)
 //   tone [MS]            a 440 Hz system sound through the mixer
 //   media URL|PATH | media pause|resume|stop|status
-//   fetch URL [SECONDS]  downloads through hal::http for at most SECONDS (default 10) and
-//                        reports the bytes and the time, to tell a slow network from a
-//                        slow consumer (Wi-Fi power save stays on, unlike during a stream)
+//   fetch URL [SECONDS]  downloads through hal::http, uncompressed, for at most SECONDS
+//                        (default 10) from the first byte, and reports the bytes, the
+//                        time to the first byte and the time after it, to tell a slow
+//                        network from a slow consumer (Wi-Fi power save stays on, unlike
+//                        during a stream). Other transfers wait meanwhile.
+//   fetch stop           ends a running fetch
 //   mic [MS]             opens a voice session and reports the microphone level and
 //                        the Opus frames it produced
 //   ota URL|self [abort] writes the image at URL, or a copy of the running one, to the
 //                        inactive slot, validates it and makes it the boot target
 //                        (abort: stops after 256 KB and drops it)
 //   reboot
-// Commands that block run on a worker and answer when they finish, so wait for
-// the OK or ERR line (board.py: until=...).
+// Commands that block run on a worker (fetch on a task of its own) and answer
+// when they finish, so wait for the OK or ERR line (board.py: until=...).
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -224,9 +229,66 @@ void cmdMic(const Args& args, Writer& out) {
     });
 }
 
+// One fetch at a time, on a task of its own with its stack in PSRAM (it never
+// writes the flash), so a long one leaves the workers to the services.
+std::atomic<bool> fetchRunning{false};
+std::atomic<bool> fetchStop{false};
+
+struct FetchJob {
+    std::string url;
+    uint32_t limitMs;
+};
+
+void runFetch(const FetchJob* job) {
+    const uint32_t start = hal::millis();
+    uint32_t firstByte = 0;
+    size_t bytes = 0;
+    hal::http::Request request;
+    request.url = job->url;
+    request.timeoutMs = 5000;
+    // Bytes as they came over the air, not what gzip inflates them to.
+    request.headers = {{"Accept-Encoding", "identity"}};
+    // The clock starts at the first byte: the time before it is the wait for
+    // other transfers, the connection and the response headers.
+    const auto overdue = [&] { return bytes > 0 && hal::millis() - firstByte >= job->limitMs; };
+    request.cancelled = [&] { return fetchStop.load() || overdue(); };
+    request.onData = [&](const uint8_t*, size_t length) {
+        if (bytes == 0 && length > 0) firstByte = hal::millis();
+        bytes += length;
+        return !overdue();
+    };
+    const hal::http::Response response = hal::http::perform(request);
+    const uint32_t end = hal::millis();
+    sys::console::Fields fields;
+    fields.number("status", response.status);
+    fields.number("bytes", static_cast<long long>(bytes));
+    fields.number("first_byte_ms", bytes ? long(firstByte - start) : -1);
+    fields.number("body_ms", bytes ? end - firstByte : 0);
+    // Reaching the time limit is how a long download is meant to end.
+    fields.text("error", overdue() ? "" : response.error);
+    // Free before the answer, so a script may start the next fetch on reading it.
+    fetchRunning = false;
+    reply("%s {%s}", response.status ? "OK" : "ERR", fields.json().c_str());
+}
+
+void fetchTask(void* arg) {
+    // In a function of its own: the task's deletion does not return, so nothing
+    // left on this frame would ever be destroyed.
+    {
+        const std::unique_ptr<FetchJob> job(static_cast<FetchJob*>(arg));
+        runFetch(job.get());
+    }
+    vTaskDeleteWithCaps(nullptr);
+}
+
 void cmdFetch(const Args& args, Writer& out) {
+    if (args.size() == 2 && args[1] == "stop") {
+        fetchStop = true;
+        out.line(fetchRunning ? "OK stopping" : "OK nothing to stop");
+        return;
+    }
     if (args.size() < 2) {
-        out.line("ERR usage: fetch URL [SECONDS]");
+        out.line("ERR usage: fetch URL [SECONDS] | fetch stop");
         return;
     }
     int seconds = 10;
@@ -234,22 +296,18 @@ void cmdFetch(const Args& args, Writer& out) {
         out.line("ERR the time is 1 to 600 seconds");
         return;
     }
-    hal::worker([url = std::string(args[1]), limitMs = uint32_t(seconds) * 1000] {
-        const uint32_t start = hal::millis();
-        uint32_t firstByte = 0;
-        size_t bytes = 0;
-        hal::http::Request request;
-        request.url = url;
-        request.onData = [&](const uint8_t*, size_t length) {
-            if (bytes == 0) firstByte = hal::millis() - start;
-            bytes += length;
-            return hal::millis() - start < limitMs;
-        };
-        const hal::http::Response response = hal::http::perform(request);
-        reply("%s {\"status\":%d,\"bytes\":%u,\"first_byte_ms\":%lu,\"ms\":%lu,\"error\":\"%s\"}",
-              response.status ? "OK" : "ERR", response.status, unsigned(bytes), static_cast<unsigned long>(firstByte),
-              static_cast<unsigned long>(hal::millis() - start), response.error.c_str());
-    });
+    if (fetchRunning.exchange(true)) {
+        out.line("ERR a fetch is running (fetch stop)");
+        return;
+    }
+    fetchStop = false;
+    auto* job = new FetchJob{std::string(args[1]), uint32_t(seconds) * 1000};
+    if (xTaskCreatePinnedToCoreWithCaps(fetchTask, "fetch", 12 * 1024, job, tskIDLE_PRIORITY + 1, nullptr, 1,
+                                        MALLOC_CAP_SPIRAM) != pdPASS) {
+        delete job;
+        fetchRunning = false;
+        out.line("ERR no memory for the task");
+    }
 }
 
 // What `ota` writes: the image at a URL, or the running image read back from flash.

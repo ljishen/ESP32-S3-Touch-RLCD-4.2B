@@ -11,8 +11,12 @@ jobs:
   host:
     name: Simulator and tests
     runs-on: ubuntu-24.04
+    # The same image as the firmware job and tools/env.sh.
+    container: espressif/idf:v5.5.3
     steps:
       - uses: actions/checkout@v4
+      - name: Python environment
+        run: echo /opt/esp/python_env/*/bin >> "$GITHUB_PATH"
       - name: Unit tests
         run: make -C sim test -j"$(nproc)"
       - name: Unit tests with sanitizers

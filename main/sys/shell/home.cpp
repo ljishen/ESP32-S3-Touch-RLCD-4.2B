@@ -100,6 +100,7 @@ void HomeView::touch(const ui::TouchEvent& e) {
         pressed_ = nullptr;
     } else if (e.phase == Phase::Up) {
         press_.release();
+        ui::feedback(ui::Feedback::Tap);
         openApp(pressed_->id);
     }
     invalidate();

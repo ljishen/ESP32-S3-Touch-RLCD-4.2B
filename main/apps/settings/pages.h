@@ -52,6 +52,9 @@ std::unique_ptr<ui::Screen> makeWeather();
 std::unique_ptr<ui::Screen> makeBattery();
 std::unique_ptr<ui::Screen> makeGeneral();
 std::unique_ptr<ui::Screen> makeLanguage();
+// Moves StandBy to a page and face, and stores them.
+void setStandBy(int page, int face);
+
 // Whether `screen` is the Language & Region page.
 bool isLanguagePage(const ui::Screen* screen);
 

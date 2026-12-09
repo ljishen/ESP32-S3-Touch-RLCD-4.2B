@@ -12,6 +12,7 @@
 #include "hal/hal.h"
 #include "hal/net.h"
 #include "hal/storage.h"
+#include "svc/alarms.h"
 #include "svc/assistant_protocol.h"
 #include "svc/audio.h"
 #include "svc/battery.h"
@@ -428,7 +429,8 @@ void applyWakeWord() {
     hal::voice::setWakeWordEnabled(armed);
     sys::cancel(gWakePoll);
     gWakePoll = armed ? sys::every(kWakePollMs, [] {
-        if (hal::voice::takeWakeEvent()) summon();
+        // Not over first-time setup or a ringing alarm, as the button is not.
+        if (hal::voice::takeWakeEvent() && settings::getBool(key::kSetupDone) && !alarms::ringing().active) summon();
     }) : 0;
 }
 

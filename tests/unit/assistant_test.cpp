@@ -577,6 +577,11 @@ TEST(assistant_dismiss_and_failures) {
 
 TEST(assistant_wake_word) {
     boot(boundReply());
+    // Not before setup is finished.
+    host::triggerWakeWord();
+    run(150);
+    CHECK(!assistant::inConversation());
+    svc::settings::setBool(key::kSetupDone, true);
     host::triggerWakeWord();
     run(150);
     CHECK(assistant::inConversation());
@@ -608,6 +613,20 @@ TEST(assistant_wake_word) {
     assistant::summon();  // the button still works
     run(40);
     CHECK(assistant::inConversation());
+    assistant::dismiss();
+    run(100);
+
+    // Not while an alarm or timer rings.
+    svc::settings::setBool(key::kLowPower, false);
+    run(1100);
+    svc::alarms::begin();
+    svc::alarms::timer::start(1);
+    run(1200);
+    CHECK(svc::alarms::ringing().active);
+    host::triggerWakeWord();
+    run(300);
+    CHECK(!assistant::inConversation());
+    svc::alarms::stopRinging();
 }
 
 TEST(assistant_unbind_keeps_the_client_id) {

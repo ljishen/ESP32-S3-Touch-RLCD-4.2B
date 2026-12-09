@@ -27,10 +27,7 @@ std::string timeOfDayText(int hour, int minute, bool use24h) {
     core::DateTime time;
     time.hour = hour;
     time.minute = minute;
-    std::string text = core::formatTime(time, use24h);
-    if (use24h) return text;
-    const char* period = core::periodName(time);
-    return core::language() == core::Language::Chinese ? std::string(period) + " " + text : text + " " + period;
+    return core::formatTimeOfDay(time, use24h);
 }
 
 std::string alarmSubtitle(const svc::alarms::Alarm& alarm) {

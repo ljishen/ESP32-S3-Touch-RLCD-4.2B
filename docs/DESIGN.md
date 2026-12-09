@@ -6,8 +6,8 @@ It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are F
 
 ## What one bit changes
 
-- **Depth comes from shape and motion, not translucency.** A floating control is a capsule with a 1 px outline over paper; a modal layer dims what is behind it with a 50 % checker tone; a pressed control inverts.
-- **Grey is a texture.** Ordered-dither tones are used for hairlines, slider tracks, dimming and disabled fills. Never for text. A character no face has (outside GB 2312) is a small hollow square of its own width.
+- **Depth comes from shape and motion.** There is no translucency: a floating control is a capsule with a 1 px outline over paper; a modal layer dims what is behind it with a 50 % checker tone; a pressed control inverts.
+- **Grey is a texture.** Ordered-dither tones draw hairlines, slider tracks, dimming and disabled fills, but never text. A character no face has (outside GB 2312) is a small hollow square of its own width.
 - **Ink is the accent.** Where iOS uses a tint colour (a selected tab, a switch that is on, a primary button, today's date) this system uses solid ink with paper text.
 - **Dark appearance is the same frame inverted**, except photographs, which are drawn pre-inverted so they stay positive, and the dim behind a modal layer, which takes ink away instead of adding it so that it darkens there too.
 - **Everything moves.** The panel can show about 50 frames a second, so transitions are real: screens slide, sheets rise, apps open from their icons, and content follows the finger and settles with a spring.

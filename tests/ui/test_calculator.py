@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the Calculator app against the simulator.
 
-    python3 tests/ui/test_calculator.py
+    tools/env.sh python3 tests/ui/test_calculator.py
 
 Presses the keys by their place on the keypad, asserts on the app's fields in
 `state` (calc_display, calc_op, calc_clear, calc_error), and writes captures to

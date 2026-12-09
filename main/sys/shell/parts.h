@@ -254,6 +254,10 @@ public:
     // (binding, no network, error) too.
     void summoned();
     void dismiss();
+    // Catches up with the service. The shell calls it while the overlay is
+    // hidden (and not ticked), so a conversation started by the wake word or
+    // from Settings brings the plate up.
+    void follow();
 
     void tick(uint32_t nowMs) override;
     void draw(gfx::Canvas& c) override;

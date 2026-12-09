@@ -231,8 +231,7 @@ bool readMillivolts(int& out) {
 namespace sys {
 
 Heap heap() {
-    return {heap_caps_get_free_size(MALLOC_CAP_INTERNAL), heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-            heap_caps_get_free_size(MALLOC_CAP_SPIRAM)};
+    return {heap_caps_get_free_size(MALLOC_CAP_INTERNAL)};
 }
 
 void reboot() { esp_restart(); }

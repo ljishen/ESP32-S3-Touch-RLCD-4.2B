@@ -124,17 +124,15 @@ void Sheet::draw(gfx::Canvas& c) {
     c.clip({0, 0, frame.w, frame.h});
     c.fillRoundRect(shape, r, gfx::kPaper);
     c.strokeRoundRect(shape, r, gfx::kInk, 1);
-    if (showsGrabber) {
-        core::Rect grabber{panel.midX() - metrics::kGrabberWidth / 2, panel.y + metrics::kGrabberTop,
-                           metrics::kGrabberWidth, metrics::kGrabberHeight};
-        c.fillRoundRect(grabber, metrics::kGrabberHeight / 2, gfx::kInk);
-    }
+    core::Rect grabber{panel.midX() - metrics::kGrabberWidth / 2, panel.y + metrics::kGrabberTop,
+                       metrics::kGrabberWidth, metrics::kGrabberHeight};
+    c.fillRoundRect(grabber, metrics::kGrabberHeight / 2, gfx::kInk);
     c.restore();
 }
 
 void Sheet::touch(const TouchEvent& e) {
     bool onPanel = panelRect().contains(e.start) || dragging_;
-    if (!draggable || !onPanel || dismissing()) {
+    if (!onPanel || dismissing()) {  // drag the panel down to dismiss
         Modal::touch(e);
         return;
     }

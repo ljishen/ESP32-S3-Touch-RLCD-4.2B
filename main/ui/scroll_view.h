@@ -28,9 +28,8 @@ public:
     int leadingInset() const { return insetLead_; }
 
     // Scroll position along the axis: 0 at rest at the start, negative while
-    // pulled beyond it. contentOffset() gives it as a point for the axis.
+    // pulled beyond it.
     int offset() const;
-    core::Point contentOffset() const;
     int maxOffset() const;  // offset at the far end (0 if the content fits)
     // Clamped to the ends. Animated uses the standard scroll spring.
     void scrollTo(int offset, bool animated = false);

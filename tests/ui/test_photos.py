@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the Photos app against the simulator.
 
-    python3 tests/ui/test_photos.py
+    tools/env.sh python3 tests/ui/test_photos.py
 
 Drives the grid, the viewer, the action sheet and the slideshow, asserts on the
 app's fields in `state` (prefix photos_), and writes captures to

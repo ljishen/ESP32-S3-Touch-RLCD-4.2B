@@ -111,18 +111,15 @@ TEST(clock_local_time_and_text) {
     CHECK_EQ(core::isoDateTime(clk::local()), std::string("2026-12-08T21:04:50"));
     CHECK_EQ(clk::utcOffsetSeconds(), 8 * 3600);
     CHECK_EQ(clk::timeText(), std::string("21:04"));
-    CHECK_EQ(clk::periodText(), std::string());
     CHECK_EQ(clk::dateText(), std::string("12月8日 星期二"));
 
     settings::setBool(key::kTime24h, false);
     CHECK_EQ(clk::timeText(), std::string("9:04"));
-    CHECK_EQ(clk::periodText(), std::string("下午"));
 
     settings::setString(key::kTimeZone, "America/New_York");
     settings::setString(key::kLanguage, "en");
     CHECK_EQ(std::string(clk::zone().id), std::string("America/New_York"));
     CHECK_EQ(clk::timeText(), std::string("8:04"));
-    CHECK_EQ(clk::periodText(), std::string("AM"));
     CHECK_EQ(clk::dateText(), std::string("Tue, Dec 8"));
     // Daylight time applies to the instant asked about, not to now.
     CHECK_EQ(core::isoDateTime(clk::toLocal(1783512000)), std::string("2026-07-08T08:00:00"));
@@ -174,6 +171,12 @@ TEST(clock_syncs_from_the_network) {
     CHECK(clk::snapshot().lastSyncFailed);
     CHECK_EQ(clk::snapshot().lastSyncUtc, kNow);
     CHECK(clk::valid());
+
+    // A failed sync is tried again five minutes later, not the next day.
+    host::setSntpTime(kNow + 3600, true);
+    runFor(5 * 60 * 1000);
+    CHECK(!clk::snapshot().lastSyncFailed);
+    CHECK(clk::snapshot().lastSyncUtc >= kNow + 3600);
 }
 
 TEST(clock_syncs_when_the_network_comes_up_and_daily) {
@@ -189,7 +192,6 @@ TEST(clock_syncs_when_the_network_comes_up_and_daily) {
     CHECK(clk::valid());
     const int64_t first = clk::snapshot().lastSyncUtc;
 
-    // The device clock drifts; the daily sync pulls it back.
     // The device clock drifts; the sync 24 h after boot (one second of which went
     // into joining the network) pulls it back.
     host::setWallClock(clk::now() + 30);

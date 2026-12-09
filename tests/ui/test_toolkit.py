@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scenario test of the UI toolkit against the simulator's demo scene.
 
-    python3 tests/ui/test_toolkit.py
+    tools/env.sh python3 tests/ui/test_toolkit.py
 
 Drives taps and swipes through the console, asserts on `state`, and writes frame
 captures (including mid-transition frames) to build/host/shots/ for review.

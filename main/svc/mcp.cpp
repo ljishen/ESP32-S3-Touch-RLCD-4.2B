@@ -227,7 +227,7 @@ Result weatherGet(const Json&) {
     const weather::Snapshot w = weather::snapshot();
     if (!w.hasData) return {"No weather data yet", true};
     const weather::Current& now = w.forecast.current;
-    const weather::Day& today = w.forecast.days[0];
+    const weather::Day& today = w.forecast.days[weather::dayAt(w.forecast, clock::now())];
     std::string text = w.place + ": " + weather::conditionName(now.condition) + ", " +
                        weather::formatTemperature(now.temperatureC) + ", feels like " +
                        weather::formatTemperature(now.apparentC) + ", humidity " +

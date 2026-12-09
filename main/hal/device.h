@@ -36,8 +36,6 @@ bool readMillivolts(int& out);
 namespace sys {
 struct Heap {
     size_t internalFree;
-    size_t internalLargest;
-    size_t externalFree;
 };
 Heap heap();
 [[noreturn]] void reboot();
