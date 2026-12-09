@@ -1,0 +1,70 @@
+// System edge gestures, recognised from raw touch samples before the views see
+// them. Pure logic: the shell supplies what each gesture does.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+
+#include "core/geom.h"
+#include "hal/hal.h"
+
+namespace sys::shell {
+
+// Where a contact began: the bottom strip (Home), the left strip (Back) or the
+// right part of the status bar (Control Center).
+enum class Edge : uint8_t { None, Bottom, Left, TopRight };
+
+struct EdgePan {
+    enum class Phase : uint8_t { Begin, Move, End };
+    Edge edge;
+    Phase phase;
+    core::Point pos;
+    core::Point start;  // where the finger went down
+    float vx;           // smoothed, px/s
+    float vy;
+    core::Point delta() const { return pos - start; }
+};
+
+// Width of the status bar's right part that pulls Control Center down.
+inline constexpr int kTopRightZoneWidth = 140;
+
+class EdgeRecognizer {
+public:
+    // Asked once the finger has moved past the slop away from its edge: false
+    // leaves the contact to the views.
+    std::function<bool(Edge)> canBegin;
+    std::function<void(const EdgePan&)> onPan;
+
+    // Returns true when the sample belongs to a claimed gesture (the views must
+    // not see it). Until a gesture is claimed the views see the contact too.
+    bool feed(const hal::touch::Sample& sample);
+
+    // The edge the current, still undecided contact began on.
+    Edge candidate() const { return claimed_ ? Edge::None : candidate_; }
+    core::Point start() const { return start_; }
+    // Stops considering the current contact (it became something else: a long press).
+    void abandon() { candidate_ = Edge::None; }
+
+    static Edge edgeAt(core::Point p);
+
+private:
+    Edge candidate_ = Edge::None;
+    core::Point start_;
+    core::Point last_;
+    uint32_t lastMs_ = 0;
+    float vx_ = 0;
+    float vy_ = 0;
+    bool contact_ = false;
+    bool claimed_ = false;
+
+    void track(core::Point pos, uint32_t timeMs);
+    void emit(EdgePan::Phase phase, core::Point pos);
+};
+
+// Whether a released pan completes: it has covered more than `fraction` of
+// `distance` or is still moving forwards faster than `flick` px/s, and is not
+// being thrown back. `travelled` and `velocity` are positive in the gesture's direction.
+bool panCompletes(float travelled, float velocity, float distance, float fraction = 0.3f,
+                  float flick = 300.0f);
+
+}  // namespace sys::shell

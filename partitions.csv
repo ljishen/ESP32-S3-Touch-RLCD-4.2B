@@ -1,0 +1,11 @@
+# Name,   Type, SubType, Offset,  Size, Flags
+# Offsets are assigned in order after the partition table at 0x8000, so nvs
+# stays at 0x9000. Do not reorder or resize: devices in the field keep their
+# settings in nvs and update through the two OTA slots.
+nvs,      data, nvs,     ,         0x6000,
+otadata,  data, ota,     ,         0x2000,
+phy_init, data, phy,     ,         0x1000,
+ota_0,    app,  ota_0,   ,         0x6C0000,
+ota_1,    app,  ota_1,   ,         0x6C0000,
+storage,  data, fat,     ,         2M,
+model,    data, spiffs,  ,         0x60000,

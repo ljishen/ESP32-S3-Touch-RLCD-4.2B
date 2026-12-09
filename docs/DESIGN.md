@@ -1,0 +1,88 @@
+# Design
+
+The interface follows the structure and manners of current iOS: StandBy, a Home Screen of rounded icons, navigation stacks with large titles, inset grouped lists, sheets, a floating tab bar, Control Center, banners, a live activity pill, and an assistant that appears over whatever is on screen. It is redrawn for a panel that has two colours, no backlight, and 119 pixels per inch.
+
+It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are Framework7 Icons, and nothing carries Apple's marks or names.
+
+## What one bit changes
+
+- **Depth comes from shape and motion, not translucency.** A floating control is a capsule with a 1 px outline over paper; a modal layer dims what is behind it with a 50 % checker tone; a pressed control inverts.
+- **Grey is a texture.** Ordered-dither tones are used for hairlines, slider tracks, dimming and disabled fills. Never for text. A character no face has (outside GB 2312) is a small hollow square of its own width.
+- **Ink is the accent.** Where iOS uses a tint colour (a selected tab, a switch that is on, a primary button, today's date) this system uses solid ink with paper text.
+- **Dark appearance is the same frame inverted**, except photographs, which are drawn pre-inverted so they stay positive, and the dim behind a modal layer, which takes ink away instead of adding it so that it darkens there too.
+- **Everything moves.** The panel can show about 50 frames a second, so transitions are real: screens slide, sheets rise, apps open from their icons, and content follows the finger and settles with a spring.
+
+## Metrics (pixels)
+
+| Element | Value |
+|---|---|
+| Screen | 400 × 300 |
+| Status bar | height 20; time left at x = 14, indicators right, inset 12 |
+| Home indicator | 108 × 4 capsule, centred, bottom inset 5; system gesture zone is the bottom 16 |
+| Screen margins | 12 left/right |
+| Minimum touch target | 36 × 36 |
+| Navigation bar | height 36 below the status bar; circular 28 back button at x = 10; centred `headline` title |
+| Large title | `largeTitle`, left at x = 14, in the scroll content; the bar title appears when it scrolls away |
+| List row | height 40; 14 inset; `body` title; trailing value in `footnote`; chevron 8 |
+| List section | card inset 12, corner radius 12, 1 px outline; separators are `tone(8)` hairlines inset 14; section gap 14; header and footer in `footnote` |
+| Buttons | height 36, capsule; filled = ink with paper `headline`; outlined = 1 px outline; plain = text only |
+| Circular button | 28 (bar) or 44 (transport); calculator keys 48, 6 apart |
+| Switch | 42 × 24 capsule; knob 20; on = ink fill with paper knob |
+| Slider | track 4 high in `tone(6)`, filled part ink, knob 18 outlined paper circle |
+| Segmented control | height 30, capsule outline, selected segment an ink capsule inset 2 |
+| Tab bar | floating capsule, height 40, bottom inset 14; items of equal width, 64 or what the longest label needs with 6 either side (at most 96), with 20 icon and `caption` label; selected item is an ink capsule |
+| Sheet | top corner radius 18, grabber 36 × 4 at 6 from the top, backdrop `tone(8)`; at most 276 high, so its top edge stays 4 below the status bar with the dimmed scene above |
+| Text entry | full screen below the status bar (from the top edge in Setup, which has none): Cancel and title bar 36, field, keyboard |
+| Alert | 264 wide card, radius 16, centred; buttons 40 high split by hairlines |
+| Banner | capsule 320 × 44 at y = 6, icon 24, two lines |
+| Live activity pill | ink capsule in the status bar, height 18, centred, 8 inset, paper `caption` text and 12 icon |
+| App icon | 54 × 54 squircle, ink fill with a 30 paper glyph; label `caption`, 4 below |
+| Home grid | 4 columns × 2 rows, column pitch 92, row pitch 84, first icon at (35, 34); dock at y = 214: 4 icons on a 376 × 68 radius-22 outlined platter |
+| Corner radii | concentric: inner radius = outer radius − inset |
+
+## Motion
+
+| Transition | Motion |
+|---|---|
+| Push / pop | 320 ms, ease-out cubic; incoming screen slides the full width, outgoing moves a third as far; left-edge swipe scrubs it and settles by velocity |
+| Sheet | 360 ms spring (response 0.36, damping 0.86); drag down past 30 % or a 400 px/s flick dismisses |
+| App open / close | 300 ms; the app's first frame scales from the icon's rectangle to full screen, Home recedes; closing reverses; the home gesture scrubs it |
+| Control Center | follows the finger from the top edge, 300 ms spring to rest |
+| Banner | drops in 300 ms, stays 4 s, lifts out; swipe up to dismiss |
+| Switch, segmented, tab selection | 180 ms ease-in-out |
+| Scroll | 1:1 tracking; momentum with 0.998/ms decay; rubber band past the ends and a spring back |
+| Press | inverts immediately on touch-down; releases over 80 ms |
+
+Interaction never waits for animation: a new touch during a transition retargets it.
+
+## Screens
+
+**StandBy.** No status bar. Three pages, swiped horizontally, with page dots that fade after 2 s:
+
+1. *Widgets*: the time in `numeral96` (the largest that fits beside the widgets) on the left two thirds with the date above it; on the right a vertical stack of two widgets (weather: icon, temperature, condition, high/low; indoor: temperature and humidity). Tapping a widget opens its app. A running timer, the next alarm or now-playing replaces the date line.
+2. *Clock*: a full-screen face. Swipe vertically to change: Digital (`numeral120`), Analog (dial with hands and a seconds hand while awake), World (time, date, lunar date).
+3. *Photo*: one picture full screen with the time and date in a corner plate.
+
+**Home.** Status bar, a 4 × 2 grid, a dock. Calendar's icon shows today's date; Clock's icon shows the current time. Touching an icon dims it; releasing launches with the zoom. Swipe up from the bottom returns to StandBy.
+
+**Clock.** Tab bar: Alarm, Stopwatch, Timer. Alarms are a large-title list of times with switches, with Edit and `+` in the bar; `+` or a row opens a full-height sheet: Cancel and Save, hour and minute wheels on the left, label and snooze rows (and Delete) on the right, the seven repeat days along the bottom. Stopwatch and Timer have no navigation bar, and their two 44 circular buttons sit either side of the tab bar: Lap/Reset left and Start/Stop right under a `numeral72` readout and the lap list (best and worst marked); Cancel left and Start/Pause right under hour, minute and second wheels with capsules for recent durations, then a ring that empties around the remaining time and the time it ends.
+
+**Calendar.** Month grid, Monday first, lunar day or festival beneath each number, today in an ink circle. No navigation bar: the header is the month and year in `title` with a chevron, which opens a sheet of year and month wheels, and an outlined Today capsule on the right. Swipe left/right for months. Rows are 34 high in a six-week month (22 circle) and 40 or 51 otherwise (24 circle). A detail line under a hairline shows the selected day's lunar date, solar term and festival, and how many days away it is.
+
+**Weather.** City and condition, the temperature in `numeral72`, high/low; an hourly strip that scrolls sideways; a 7-day list with range bars; cards for air quality, humidity, wind, UV, sunrise and sunset. The city is automatic or picked by search.
+
+**Photos.** A three-column grid of thumbnails; tap for full screen, swipe between, tap to toggle chrome, an action to use the picture on StandBy.
+
+**Music.** Tab bar: Library (songs on the card), Radio (stations). A mini player sits above the tab bar; tapping it raises Now Playing: title, artist, scrubber, previous/play/next, volume.
+
+**Home (indoor climate).** Current temperature and humidity with a comfort note, then day/week charts with min and max.
+
+**Calculator.** No navigation bar. The number in `numeral48` (`numeral34` when that does not fit), right-aligned 8 above the keypad; five columns by four rows of circular keys: digits, point and backspace on the left three columns, the four operators and `=` in ink in the fourth, C/AC, ± and % in the fifth. The pending operator turns from ink to a heavy outline.
+
+**Settings.** Large title, grouped list: Wi-Fi, Sounds, Focus (Do Not Disturb with schedule), Display (appearance, StandBy, auto-lock), Assistant, Weather, Battery, General (About with Licences, Software Update, Date & Time, Language & Region, Storage, Reset). A language change takes effect at once: the app on screen is rebuilt in the new language where the user was (Settings stays on Language & Region, tabbed apps on their tab).
+
+**Control Center.** A dimmed overlay with tiles: Wi-Fi, Do Not Disturb, Dark, Low Power as round toggles; a tall volume slider; now playing with transport; timer and alarm shortcuts.
+
+**Assistant.** A plate rises from the bottom with a live waveform and the transcript; the screen behind stays visible. It dismisses itself when the conversation ends.
+
+**Setup.** First boot: "你好 / Hello", language, Wi-Fi, done.

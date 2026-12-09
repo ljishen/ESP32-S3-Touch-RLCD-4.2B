@@ -1,0 +1,130 @@
+# Defaults for the ESP32-S3-Touch-RLCD-4.2B firmware (ESP-IDF v5.5.3).
+# `sdkconfig` is generated from this file and is not tracked; delete it after
+# editing this file so the build picks the changes up.
+
+CONFIG_IDF_TARGET="esp32s3"
+
+# Flash: the module has 16 MB of quad flash. The partition table is ours
+# (partitions.csv); its nvs offset and size must never change.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+
+# Updates: a new image must be confirmed by the running system, otherwise the
+# bootloader returns to the previous slot on the next reset.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+
+# PSRAM: 8 MB octal. malloc() uses it for anything of 2 KB or more, so small
+# and hot allocations stay in internal RAM, and 96 KB of internal RAM is kept
+# back for what cannot live in PSRAM (DMA buffers, Wi-Fi, task stacks of the
+# drivers). Large zero-initialised arrays can be placed in PSRAM with
+# EXT_RAM_BSS_ATTR. A task's stack may be allocated there only if the task
+# never reads or writes the flash (settings, files, updates): IDF asserts on
+# that, because PSRAM is unreachable while the flash is being written.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=98304
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
+
+# Power: run at 240 MHz when there is work, drop to 40 MHz and enter light
+# sleep from the idle task otherwise (the limits are set by esp_pm_configure in
+# platform.cpp). The tick is 1 ms so that the 10 ms touch period and the 20 ms
+# frame period are exact; tickless idle removes the cost of the faster tick
+# while asleep. Sleep is entered after 3 idle ticks. The sleep callbacks count
+# sleeps so the debug console can report whether the device really sleeps.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_PM_ENABLE=y
+CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP=3
+
+# Console: logs and the debug line protocol both use the chip's USB
+# Serial/JTAG port (the board's USB-C socket); UART0 is not used. Light sleep
+# stops the USB clock and would drop the connection, so automatic light sleep
+# is held off while a USB host is attached.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
+
+# Build: optimise for speed (the renderer and the frame conversion are hot),
+# keep assertions, and treat a task watchdog timeout as a crash so a hang
+# reboots the device.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# The UI loop runs on the main task and draws through a view tree; start-up
+# (every service, the shell) is its deepest moment. The event task runs the
+# Wi-Fi handlers, which log.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=3072
+# With the default 1280 the board test saw ipc0 down to 300 bytes of stack.
+CONFIG_ESP_IPC_TASK_STACK_SIZE=2048
+
+# Audio: only the two codec chips on the board, and the wake word of the
+# assistant ("你好小智"). The build puts the model in the `model` partition.
+CONFIG_CODEC_ES8311_SUPPORT=y
+CONFIG_CODEC_ES7210_SUPPORT=y
+CONFIG_CODEC_ES7243_SUPPORT=n
+CONFIG_CODEC_ES7243E_SUPPORT=n
+CONFIG_CODEC_ES8156_SUPPORT=n
+CONFIG_CODEC_AW88298_SUPPORT=n
+CONFIG_CODEC_ES8389_SUPPORT=n
+CONFIG_CODEC_ES8374_SUPPORT=n
+CONFIG_CODEC_ES8388_SUPPORT=n
+CONFIG_CODEC_TAS5805M_SUPPORT=n
+CONFIG_MODEL_IN_FLASH=y
+CONFIG_SR_WN_WN9S_NIHAOXIAOZHI=y
+
+# Files: both FAT volumes use long file names, passed as UTF-8, so Chinese
+# names of songs and photos work. Code page 936 (GBK) is what short 8.3 names
+# from cameras and older devices are written in. The name buffer is taken from
+# the heap instead of 500 bytes of every caller's stack.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+CONFIG_FATFS_CODEPAGE_936=y
+
+# Wi-Fi: station only, and the application passes the credentials on every
+# join, so the access point, enterprise and settings-in-flash code is left out.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_ESP_WIFI_NVS_ENABLED=n
+
+# Network memory: internal RAM is what runs out first (the old firmware could
+# not refresh the display during a TLS transfer), so everything that may live
+# in PSRAM does. Wi-Fi and lwIP allocate there first; the driver then needs
+# its transmit buffers preallocated in internal RAM, and those and the receive
+# buffers are sized for one stream of a few hundred KB/s (radio, update
+# download), not for throughput: 1.6 KB each.
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_RX_BA_WIN=6
+
+# TCP receive window: 16 segments instead of lwIP's 4. A sender may have only
+# a window's worth on the way, so 4 segments capped a download at 75 KB/s from
+# a server 40 ms away (450 KB/s with 16) and starved a radio station on a long
+# or lossy path; and one lost segment could not be told from the three that
+# follow it, so each loss cost a 1.5 s retransmission timeout. Selective
+# acknowledgements let the sender resend only what was lost. The mailbox holds
+# a window of segments, and the Wi-Fi receive buffers above (the queued
+# segments stay in them until read) are twice that.
+CONFIG_LWIP_TCP_WND_DEFAULT=23040
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=20
+CONFIG_LWIP_TCP_SACK_OUT=y
+
+# TLS: mbedTLS allocates from PSRAM, including the two 16 KB record buffers
+# of each session, and does not keep the server's certificate chain after the
+# handshake. The WebSocket upgrade request (with the assistant's token) needs
+# more than the default 1 KB.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=n
+CONFIG_WS_BUFFER_SIZE=2048
+
+# Diagnostics: the console's `tasks` command lists every task's stack headroom.
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y

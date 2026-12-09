@@ -1,0 +1,222 @@
+# Icons rasterised by tools/gen_icons.py from Framework7 Icons (assets/icons/*.svg).
+# f7_name size [alias] [keep=N,N]      symbol: gfx::icon::<alias or f7_name_size>
+
+# Status bar and live activity pill. The battery is drawn in code.
+wifi 16
+wifi 16 wifi_2_16 keep=2,3
+wifi 16 wifi_1_16 keep=3
+wifi_slash 16
+bolt_fill 12
+moon_fill 12
+bell_fill 12
+bell_slash_fill 12
+alarm_fill 12
+timer 12
+music_note 12
+mic_fill 12
+lock_fill 12
+location_fill 12
+
+# Navigation and controls
+chevron_left 16
+chevron_right 16
+chevron_right 12
+chevron_down 16
+chevron_up 16
+xmark 16
+plus 16
+minus 16
+ellipsis 16
+checkmark 16
+search 16
+xmark_circle_fill 16
+info_circle 20
+checkmark_circle_fill 20
+exclamationmark_triangle_fill 20
+delete_left 20
+shift 20
+shift_fill 20
+globe 20
+arrow_clockwise 16
+
+# App glyphs, 30 px on a 54 px icon
+clock_fill 30
+calendar 30
+cloud_sun_fill 30
+photo_fill 30
+music_note_2 30
+house_fill 30
+plus_slash_minus 30
+gear_alt_fill 30
+
+# Tab bars
+alarm_fill 20
+stopwatch_fill 20
+timer 20
+music_note_list 20
+antenna_radiowaves_left_right 20
+
+# Media
+play_fill 24
+pause_fill 24
+forward_fill 24
+backward_fill 24
+forward_end_fill 24
+backward_end_fill 24
+play_fill 32
+pause_fill 32
+forward_fill 32
+backward_fill 32
+shuffle 20
+repeat 20
+repeat_1 20
+speaker_fill 20
+speaker_1_fill 20
+speaker_2_fill 20
+speaker_3_fill 20
+speaker_slash_fill 20
+speaker_3_fill 24
+speaker_slash_fill 24
+music_note_2 24
+
+# Weather, in list (20), hourly and widget (32) and hero (56) sizes
+sun_max_fill 20
+moon_fill 20
+cloud_fill 20
+cloud_sun_fill 20
+cloud_moon_fill 20
+cloud_rain_fill 20
+cloud_drizzle_fill 20
+cloud_heavyrain_fill 20
+cloud_bolt_fill 20
+cloud_bolt_rain_fill 20
+cloud_snow_fill 20
+cloud_sleet_fill 20
+cloud_hail_fill 20
+cloud_fog_fill 20
+sun_haze_fill 20
+sun_dust_fill 20
+wind 20
+snow 20
+thermometer 20
+drop_fill 20
+sunrise_fill 20
+sunset_fill 20
+umbrella_fill 20
+sun_max_fill 32
+moon_fill 32
+cloud_fill 32
+cloud_sun_fill 32
+cloud_moon_fill 32
+cloud_rain_fill 32
+cloud_drizzle_fill 32
+cloud_heavyrain_fill 32
+cloud_bolt_fill 32
+cloud_bolt_rain_fill 32
+cloud_snow_fill 32
+cloud_sleet_fill 32
+cloud_hail_fill 32
+cloud_fog_fill 32
+sun_haze_fill 32
+sun_dust_fill 32
+wind 32
+snow 32
+thermometer 32
+drop_fill 32
+sunrise_fill 32
+sunset_fill 32
+umbrella_fill 32
+sun_max_fill 56
+moon_fill 56
+cloud_fill 56
+cloud_sun_fill 56
+cloud_moon_fill 56
+cloud_rain_fill 56
+cloud_drizzle_fill 56
+cloud_heavyrain_fill 56
+cloud_bolt_fill 56
+cloud_bolt_rain_fill 56
+cloud_snow_fill 56
+cloud_sleet_fill 56
+cloud_hail_fill 56
+cloud_fog_fill 56
+sun_haze_fill 56
+sun_dust_fill 56
+wind 56
+snow 56
+
+# Settings rows
+wifi 20
+mic_fill 20
+battery_100 20
+gear_alt_fill 20
+info_circle_fill 20
+arrow_down_circle_fill 20
+clock_fill 20
+calendar 20
+trash_fill 20
+lock_fill 20
+house_fill 20
+photo_fill 20
+bell_fill 20
+circle_lefthalf_fill 20
+
+# Control Center tiles and banners
+wifi 24
+moon_fill 24
+circle_lefthalf_fill 24
+battery_25 24
+timer 24
+alarm_fill 24
+bell_fill 24
+sun_max_fill 24
+
+# Assistant
+mic_fill 24
+waveform 24
+waveform 20
+
+# Added for StandBy widgets, the hourly strip, bars and empty states
+battery_0 24
+sparkles 24
+photo_fill 24
+house_fill 24
+thermometer 24
+drop_fill 24
+sun_max_fill 16
+moon_fill 16
+cloud_fill 16
+cloud_rain_fill 16
+cloud_sun_fill 16
+cloud_moon_fill 16
+cloud_snow_fill 16
+cloud_bolt_fill 16
+cloud_fog_fill 16
+location_fill 16
+checkmark 20
+xmark 20
+plus 20
+ellipsis 20
+chevron_left 20
+arrow_up 16
+arrow_down 16
+flag_fill 20
+bed_double_fill 20
+music_note_2 56
+photo 56
+wifi_slash 56
+mic_fill 32
+waveform 32
+
+# Clock: empty alarm list, stopwatch reset and stop
+alarm 56
+arrow_counterclockwise 20
+stop_fill 24
+checkmark_circle_fill 32
+
+# Music: mini player and Now Playing
+music_note_2 20
+play_fill 16
+pause_fill 16
+forward_fill 16
+antenna_radiowaves_left_right 30

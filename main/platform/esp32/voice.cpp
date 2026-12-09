@@ -1,0 +1,394 @@
+// The voice path: wake word on the microphone, and a conversation's Opus in
+// both directions.
+//
+// Two tasks, both with their stacks in PSRAM (Opus and the wake-word network
+// need tens of kilobytes, and neither task touches the flash):
+//   "voice"   takes the 16 kHz microphone signal from the audio engine and
+//             either runs the wake-word network on it or encodes it;
+//   "speech"  decodes the assistant's packets, brings them to 48 kHz and
+//             queues them for the mixer.
+// There is no echo canceller: the assistant service keeps the uplink off while
+// the assistant speaks, and the wake word is not armed during a conversation.
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <deque>
+#include <mutex>
+#include <string>
+
+#include "esp_ae_rate_cvt.h"
+#include "esp_attr.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_opus_dec.h"
+#include "esp_opus_enc.h"
+#include "esp_wn_iface.h"
+#include "esp_wn_models.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/task.h"
+#include "model_path.h"
+
+#include "hal/audio.h"
+#include "hal/hal.h"
+#include "platform/esp32/audio_io.h"
+#include "platform/esp32/board.h"
+
+namespace {
+
+const char* const kTag = "voice";
+
+constexpr int kFrameMs = 60;
+constexpr size_t kFrameSamples = audioio::kMicRate * kFrameMs / 1000;
+constexpr size_t kMaxPacketBytes = 1500;
+// Encoded frames wait here for the assistant service; when it falls behind,
+// the oldest speech is dropped.
+constexpr size_t kMaxUplinkFrames = 20;
+// About a second of the assistant's speech; beyond it playFrame() refuses and
+// the service keeps the rest.
+constexpr size_t kMaxDownlinkFrames = 16;
+constexpr size_t kMaxOutputSamples = audioio::kOutputRate * kFrameMs / 1000;
+// What is still in the port's buffers after the queue ran empty.
+constexpr uint32_t kOutputLatencyMs = 60;
+// Root mean square levels shown as full scale in the UI.
+constexpr float kMicFullScale = 6000.0f;
+constexpr float kSpeechFullScale = 8000.0f;
+
+std::mutex mutex;  // everything below up to the codecs
+bool wakeEnabled;
+bool wakeUnavailable;  // no usable model: detection stays off
+bool sessionOpen;
+bool capturing;
+std::deque<std::string> uplink;
+std::deque<std::string> downlink;
+uint32_t playGeneration;  // bumped by a flush: queued sound of an older one is dropped
+bool decoding;
+
+std::mutex codecMutex;  // the encoder, the decoder and the converter
+void* encoder;
+void* decoder;
+esp_ae_rate_cvt_handle_t converter;
+
+std::atomic<bool> wakeEvent{false};
+std::atomic<float> micLevel{0.0f};
+std::atomic<float> speechLevel{0.0f};
+std::atomic<uint32_t> lastSpeechMs{0};
+TaskHandle_t voiceTask;
+TaskHandle_t speechTask;
+
+float level(const int16_t* samples, size_t count, float fullScale) {
+    if (count == 0) return 0.0f;
+    float sum = 0.0f;
+    for (size_t i = 0; i < count; ++i) sum += float(samples[i]) * float(samples[i]);
+    return std::min(1.0f, sqrtf(sum / float(count)) / fullScale);
+}
+
+srmodel_list_t* models;  // the `model` partition, mapped at start-up
+
+// The wake-word network, created on first use.
+struct WakeNet {
+    const esp_wn_iface_t* interface = nullptr;
+    model_iface_data_t* model = nullptr;
+    size_t chunk = 0;
+
+    bool load() {
+        char* const name = models && models->num > 0 ? esp_srmodel_filter(models, ESP_WN_PREFIX, nullptr) : nullptr;
+        interface = name ? esp_wn_handle_from_name(name) : nullptr;
+        model = interface ? interface->create(name, DET_MODE_95) : nullptr;
+        if (!model) {
+            ESP_LOGW(kTag, "no wake-word model in the model partition");
+            return false;
+        }
+        chunk = size_t(interface->get_samp_chunksize(model));
+        ESP_LOGI(kTag, "wake word %s, %u samples a step", name, unsigned(chunk));
+        return chunk > 0 && chunk <= kFrameSamples;
+    }
+};
+
+void encode(const int16_t* frame) {
+    static uint8_t* const packet = static_cast<uint8_t*>(heap_caps_malloc(kMaxPacketBytes, MALLOC_CAP_SPIRAM));
+    esp_audio_enc_in_frame_t in = {};
+    in.buffer = reinterpret_cast<uint8_t*>(const_cast<int16_t*>(frame));
+    in.len = kFrameSamples * sizeof(int16_t);
+    esp_audio_enc_out_frame_t out = {};
+    out.buffer = packet;
+    out.len = kMaxPacketBytes;
+    {
+        const std::lock_guard lock(codecMutex);
+        if (!encoder || esp_opus_enc_process(encoder, &in, &out) != ESP_AUDIO_ERR_OK || out.encoded_bytes == 0) return;
+    }
+    const std::lock_guard lock(mutex);
+    if (!capturing) return;
+    if (uplink.size() == kMaxUplinkFrames) uplink.pop_front();
+    uplink.emplace_back(reinterpret_cast<const char*>(packet), out.encoded_bytes);
+}
+
+void voice(void*) {
+    EXT_RAM_BSS_ATTR static int16_t frame[kFrameSamples];
+    WakeNet wakeNet;
+    size_t have = 0;
+    bool wasInSession = false;
+    for (;;) {
+        bool listen, inSession, encodeIt;
+        {
+            const std::lock_guard lock(mutex);
+            inSession = sessionOpen;
+            listen = wakeEnabled && !wakeUnavailable && !sessionOpen;
+            encodeIt = capturing;
+        }
+        if (!listen && !inSession) {
+            audioio::setCapture(false);
+            micLevel = 0.0f;
+            have = 0;
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            continue;
+        }
+        if (listen && !wakeNet.model && !wakeNet.load()) {
+            const std::lock_guard lock(mutex);
+            wakeUnavailable = true;
+            continue;
+        }
+        if (inSession != wasInSession) have = 0;  // the two modes take different amounts
+        wasInSession = inSession;
+        audioio::setCapture(true);
+        const size_t want = inSession ? kFrameSamples : wakeNet.chunk;
+        have += audioio::mic().read(frame + have, want - have);
+        if (have < want) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+        have = 0;
+        if (inSession) {
+            // The microphone stays on through the assistant's turns, so it has
+            // settled when the uplink reopens; its sound is dropped meanwhile.
+            micLevel = encodeIt ? level(frame, kFrameSamples, kMicFullScale) : 0.0f;
+            if (encodeIt) encode(frame);
+        } else if (wakeNet.interface->detect(wakeNet.model, frame) == WAKENET_DETECTED) {
+            ESP_LOGI(kTag, "wake word");
+            wakeEvent = true;
+            hal::wakeUi();
+        }
+        // With a backlog (a flash write holds this core up for long stretches
+        // during an update) the queue never runs empty; the idle task must
+        // still get its turn, or the watchdog restarts the device.
+        vTaskDelay(1);
+    }
+}
+
+// Decodes one packet to 48 kHz. Returns the number of samples in `out`.
+size_t decode(const std::string& packet, int16_t* out) {
+    static int16_t* const pcm = static_cast<int16_t*>(heap_caps_malloc(kMaxOutputSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+    esp_audio_dec_in_raw_t raw = {};
+    raw.buffer = reinterpret_cast<uint8_t*>(const_cast<char*>(packet.data()));
+    raw.len = uint32_t(packet.size());
+    esp_audio_dec_out_frame_t decoded = {};
+    decoded.buffer = reinterpret_cast<uint8_t*>(converter ? pcm : out);
+    decoded.len = kMaxOutputSamples * sizeof(int16_t);
+    esp_audio_dec_info_t info = {};
+    if (!decoder || esp_opus_dec_decode(decoder, &raw, &decoded, &info) != ESP_AUDIO_ERR_OK) return 0;
+    uint32_t samples = decoded.decoded_size / sizeof(int16_t);
+    if (!converter) return samples;
+    uint32_t produced = kMaxOutputSamples;
+    if (esp_ae_rate_cvt_process(converter, pcm, samples, out, &produced) != ESP_AE_ERR_OK) return 0;
+    return produced;
+}
+
+void speech(void*) {
+    EXT_RAM_BSS_ATTR static int16_t out[kMaxOutputSamples];
+    for (;;) {
+        std::string packet;
+        uint32_t generation = 0;
+        bool idle;
+        {
+            const std::lock_guard lock(mutex);
+            idle = downlink.empty();
+            decoding = !idle;
+            if (!idle) {
+                packet = std::move(downlink.front());
+                downlink.pop_front();
+                generation = playGeneration;
+            }
+        }
+        if (idle) {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            continue;
+        }
+        size_t count;
+        {
+            const std::lock_guard lock(codecMutex);
+            count = decode(packet, out);
+        }
+        speechLevel = level(out, count, kSpeechFullScale);
+        for (const int16_t* samples = out; count > 0;) {
+            size_t queued;
+            {
+                // Under the lock, so nothing is queued behind a flush.
+                const std::lock_guard lock(mutex);
+                if (generation != playGeneration) break;
+                queued = audioio::speech().write(samples, count);
+            }
+            samples += queued;
+            count -= queued;
+            lastSpeechMs = hal::millis();
+            if (queued > 0) audioio::kick();
+            if (count > 0) vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+}
+
+void closeCodecs() {
+    const std::lock_guard lock(codecMutex);
+    if (encoder) esp_opus_enc_close(encoder);
+    if (decoder) esp_opus_dec_close(decoder);
+    if (converter) esp_ae_rate_cvt_close(converter);
+    encoder = nullptr;
+    decoder = nullptr;
+    converter = nullptr;
+}
+
+bool openCodecs(int downlinkRate) {
+    const std::lock_guard lock(codecMutex);
+    esp_opus_enc_config_t encoding = ESP_OPUS_ENC_CONFIG_DEFAULT();
+    encoding.sample_rate = audioio::kMicRate;
+    encoding.channel = ESP_AUDIO_MONO;
+    encoding.bits_per_sample = ESP_AUDIO_BIT16;
+    encoding.frame_duration = ESP_OPUS_ENC_FRAME_DURATION_60_MS;
+    encoding.bitrate = ESP_OPUS_BITRATE_AUTO;
+    encoding.application_mode = ESP_OPUS_ENC_APPLICATION_AUDIO;
+    encoding.enable_dtx = true;
+    encoding.enable_vbr = true;
+    esp_opus_dec_cfg_t decoding = ESP_OPUS_DEC_CONFIG_DEFAULT();
+    decoding.sample_rate = uint32_t(downlinkRate);
+    decoding.channel = ESP_AUDIO_MONO;
+    decoding.frame_duration = ESP_OPUS_DEC_FRAME_DURATION_60_MS;
+    bool ok = esp_opus_enc_open(&encoding, sizeof(encoding), &encoder) == ESP_AUDIO_ERR_OK &&
+              esp_opus_dec_open(&decoding, sizeof(decoding), &decoder) == ESP_AUDIO_ERR_OK;
+    if (ok && downlinkRate != audioio::kOutputRate) {
+        esp_ae_rate_cvt_cfg_t conversion = {};
+        conversion.src_rate = uint32_t(downlinkRate);
+        conversion.dest_rate = audioio::kOutputRate;
+        conversion.channel = 1;
+        conversion.bits_per_sample = 16;
+        conversion.complexity = 2;
+        conversion.perf_type = ESP_AE_RATE_CVT_PERF_TYPE_SPEED;
+        ok = esp_ae_rate_cvt_open(&conversion, &converter) == ESP_AE_ERR_OK;
+    }
+    return ok;
+}
+
+void wakeTasks() {
+    xTaskNotifyGive(voiceTask);
+    xTaskNotifyGive(speechTask);
+}
+
+}  // namespace
+
+namespace board {
+
+void voiceInit() {
+    // Here and not in the voice task: mapping the partition suspends the flash
+    // cache, which a task with its stack in PSRAM must not do.
+    models = esp_srmodel_init("model");
+    BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(voice, "voice", 32 * 1024, nullptr, 5, &voiceTask, 1, MALLOC_CAP_SPIRAM);
+    configASSERT(ok == pdPASS);
+    ok = xTaskCreatePinnedToCoreWithCaps(speech, "speech", 24 * 1024, nullptr, 5, &speechTask, 1, MALLOC_CAP_SPIRAM);
+    configASSERT(ok == pdPASS);
+}
+
+}  // namespace board
+
+namespace hal::voice {
+
+void setWakeWordEnabled(bool enabled) {
+    {
+        const std::lock_guard lock(mutex);
+        wakeEnabled = enabled;
+    }
+    if (!enabled) wakeEvent = false;
+    xTaskNotifyGive(voiceTask);
+}
+
+bool takeWakeEvent() { return wakeEvent.exchange(false); }
+
+bool startSession(int downlinkSampleRate) {
+    stopSession();
+    static constexpr int kOpusRates[] = {8000, 12000, 16000, 24000, 48000};
+    if (std::find(std::begin(kOpusRates), std::end(kOpusRates), downlinkSampleRate) == std::end(kOpusRates) ||
+        !openCodecs(downlinkSampleRate)) {
+        ESP_LOGW(kTag, "no codecs for a session at %d Hz", downlinkSampleRate);
+        closeCodecs();
+        return false;
+    }
+    {
+        const std::lock_guard lock(mutex);
+        sessionOpen = true;
+        capturing = false;
+    }
+    wakeTasks();
+    return true;
+}
+
+void stopSession() {
+    {
+        const std::lock_guard lock(mutex);
+        if (!sessionOpen) return;
+        sessionOpen = false;
+        capturing = false;
+        uplink.clear();
+    }
+    flushPlayback();
+    closeCodecs();
+    wakeTasks();
+}
+
+void setCapturing(bool on) {
+    const std::lock_guard lock(mutex);
+    capturing = sessionOpen && on;
+    if (!capturing) uplink.clear();
+}
+
+bool readFrame(std::string& opusOut) {
+    const std::lock_guard lock(mutex);
+    if (uplink.empty()) return false;
+    opusOut = std::move(uplink.front());
+    uplink.pop_front();
+    return true;
+}
+
+bool playFrame(const void* opus, size_t length) {
+    {
+        const std::lock_guard lock(mutex);
+        if (!sessionOpen || downlink.size() >= kMaxDownlinkFrames) return false;
+        downlink.emplace_back(static_cast<const char*>(opus), length);
+    }
+    xTaskNotifyGive(speechTask);
+    return true;
+}
+
+bool speaking() {
+    {
+        const std::lock_guard lock(mutex);
+        if (!sessionOpen) return false;
+        if (!downlink.empty() || decoding) return true;
+    }
+    return audioio::speech().size() > 0 || hal::millis() - lastSpeechMs < kOutputLatencyMs;
+}
+
+void flushPlayback() {
+    const std::lock_guard lock(mutex);
+    downlink.clear();
+    ++playGeneration;
+    audioio::speech().clear();
+}
+
+float level() {
+    bool up;
+    {
+        const std::lock_guard lock(mutex);
+        up = capturing;
+    }
+    if (up) return micLevel;
+    return speaking() ? float(speechLevel) : 0.0f;
+}
+
+}  // namespace hal::voice

@@ -1,0 +1,10 @@
+# For the asset generators (tools/gen_fonts.py, tools/gen_icons.py). A firmware or simulator
+# build does not need them: the generated sources are committed.
+# The font bitmaps depend on the FreeType build, which freetype-py bundles; keep it pinned
+# or `gen_fonts.py --check` will report the committed files as stale.
+freetype-py==2.5.1
+fonttools==4.69.1
+numpy>=2.0
+Pillow>=10.0
+# gen_icons.py also needs rsvg-convert on PATH (Ubuntu: librsvg2-bin), and gen_fonts.py
+# reads Noto Sans CJK from fonts-noto-cjk.

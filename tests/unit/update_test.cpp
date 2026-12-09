@@ -1,0 +1,383 @@
+#include <algorithm>
+
+#include "core/json.h"
+#include "core/sha256.h"
+#include "platform/host/host.h"
+#include "svc/battery.h"
+#include "svc/network.h"
+#include "svc/settings.h"
+#include "svc/update.h"
+#include "sys/runtime.h"
+#include "test.h"
+
+namespace {
+
+namespace update = svc::update;
+using update::Failure;
+using update::State;
+
+constexpr uint32_t kHour = 3'600'000;
+constexpr const char* kImageUrl = "https://example.com/firmware_v1.0.1.bin";
+
+void run(uint32_t ms) {
+    sys::runPending();
+    while (ms > 0) {
+        uint32_t step = std::max<uint32_t>(1, std::min(ms, sys::nextTimerDelayMs()));
+        host::advance(step);
+        ms -= step;
+        sys::runPending();
+    }
+}
+
+std::string sha256(const std::string& data) {
+    core::Sha256 sha;
+    sha.update(data.data(), data.size());
+    return sha.finishHex();
+}
+
+// The release server: a manifest and the image it points to.
+struct Server {
+    std::string image = std::string(10'000, 'F') + "firmware image tail";
+    std::string manifest;
+    int manifestRequests = 0;
+    int imageRequests = 0;
+    // Called with the image request, to misbehave mid-transfer.
+    std::function<void(hal::http::Response&)> tamper;
+
+    Server() { publish("v1.0.1"); }
+
+    void publish(const std::string& version) {
+        manifest = core::Json::object()
+                       .set("version", version)
+                       .set("url", kImageUrl)
+                       .set("size", static_cast<int64_t>(image.size()))
+                       .set("sha256", sha256(image))
+                       .set("notes", "Bug fixes.")
+                       .dump();
+    }
+    void install() {
+        host::setHttpHandler([this](const hal::http::Request& request) {
+            hal::http::Response response;
+            response.status = 200;
+            if (request.url.find("/releases/latest/download/latest.json") != std::string::npos) {
+                ++manifestRequests;
+                response.body = manifest;
+            } else if (request.url == kImageUrl) {
+                ++imageRequests;
+                response.body = image;
+                if (tamper) tamper(response);
+            } else {
+                response.status = 404;
+            }
+            return response;
+        });
+    }
+};
+
+// Boots online; the automatic check has run by the time this returns.
+void boot(Server& server) {
+    host::reset();
+    host::setNetworks({{"Home", "", -55}});
+    host::setOtaImageVersion("v1.0.1");
+    server.install();
+    svc::settings::begin();
+    svc::network::begin();
+    update::begin();
+    svc::network::join("Home", "");
+    run(2000);
+}
+
+}  // namespace
+
+TEST(sha256_standard_vectors) {
+    CHECK_EQ(sha256(""), std::string("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    CHECK_EQ(sha256("abc"), std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    CHECK_EQ(sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+             std::string("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"));
+    CHECK_EQ(sha256("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqr"
+                    "lmnopqrsmnopqrstnopqrstu"),
+             std::string("cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"));
+    const std::string million(1'000'000, 'a');
+    const std::string expected = "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
+    CHECK_EQ(sha256(million), expected);
+    // The digest does not depend on how the input is cut into updates.
+    for (size_t chunk : {1u, 55u, 56u, 63u, 64u, 65u, 4096u}) {
+        core::Sha256 sha;
+        for (size_t at = 0; at < 100'000; at += chunk) {
+            sha.update(million.data() + at, std::min(chunk, 100'000 - at));
+        }
+        CHECK_EQ(sha.finishHex(), sha256(million.substr(0, 100'000)));
+    }
+}
+
+TEST(update_version_comparison) {
+    struct Row {
+        const char* a;
+        const char* b;
+        int expected;
+    };
+    const Row table[] = {
+        {"v1.0.0", "v1.0.0", 0},     {"1.0.0", "v1.0.0", 0},      {"V1.0.0", "1.0.0", 0},
+        {"v1.0.1", "v1.0.0", 1},     {"v1.0.0", "v1.0.1", -1},    {"v1.1.0", "v1.0.9", 1},
+        {"v1.0.10", "v1.0.9", 1},    {"v2.0.0", "v1.9.9", 1},     {"v10.0.0", "v9.0.0", 1},
+        {"v0.9.0", "v1.0.0", -1},    {"v1.1", "v1.1.0", 0},       {"v1", "v1.0.1", -1},
+        {"v1.1.0-rc1", "v1.1.0", -1}, {"v1.1.0", "v1.1.0-rc1", 1}, {"v1.1.0-rc1", "v1.1.0-rc2", -1},
+        {"v1.1.0-rc1", "v1.0.9", 1},  {"v1.999999999.0", "v1.999999998.0", 1},
+    };
+    for (const Row& row : table) {
+        int result = update::compareVersions(row.a, row.b);
+        CHECK_EQ((result > 0) - (result < 0), row.expected);
+    }
+}
+
+TEST(update_manifest_validation) {
+    const std::string hash(64, 'a');
+    auto manifest = [&](const char* version, const char* url, const std::string& sha) {
+        return core::Json::object().set("version", version).set("url", url).set("sha256", sha);
+    };
+    update::Manifest m;
+    CHECK(update::parseManifest(
+        "{\"version\":\"v1.0.1\",\"url\":\"https://example.com/a.bin\",\"size\":5263456,"
+        "\"sha256\":\"3B810E505B5D9D5B05B043336455A23A96F1D1FE5ADB1CD61A012CE3819EAFD3\",\"notes\":\"Hello\"}",
+        m));
+    CHECK_EQ(m.version, std::string("v1.0.1"));
+    CHECK_EQ(m.url, std::string("https://example.com/a.bin"));
+    CHECK_EQ(m.size, uint32_t{5263456});
+    CHECK_EQ(m.notes, std::string("Hello"));
+    // Size and notes are optional.
+    CHECK(update::parseManifest(manifest("1.0.1", "https://example.com/a.bin", hash).dump(), m));
+    CHECK_EQ(m.size, uint32_t{0});
+    CHECK(m.notes.empty());
+
+    const std::string good = manifest("v1.0.1", "https://example.com/a.bin", hash).dump();
+    const std::string bad[] = {
+        "",
+        "<html>Not Found</html>",
+        good.substr(0, good.size() - 1),
+        manifest("", "https://example.com/a.bin", hash).dump(),
+        manifest("latest", "https://example.com/a.bin", hash).dump(),
+        manifest("v1.1234567890.0", "https://example.com/a.bin", hash).dump(),  // a part of ten digits
+        manifest("v1.0.1", "", hash).dump(),
+        manifest("v1.0.1", "http://example.com/a.bin", hash).dump(),
+        manifest("v1.0.1", "https://example.com/a.bin", "").dump(),
+        manifest("v1.0.1", "https://example.com/a.bin", hash.substr(1)).dump(),
+        manifest("v1.0.1", "https://example.com/a.bin", std::string(63, 'a') + "g").dump(),
+        manifest("v1.0.1", "https://example.com/a.bin", hash).set("size", -5).dump(),
+    };
+    for (const std::string& text : bad) {
+        CHECK(!update::parseManifest(text, m));
+        CHECK_EQ(m.version, std::string("1.0.1"));  // untouched
+    }
+}
+
+TEST(update_check) {
+    Server server;
+    boot(server);
+    // The automatic check on connect found the release; nothing else happened.
+    update::Snapshot snap = update::snapshot();
+    CHECK(snap.state == State::Available);
+    CHECK(snap.available());
+    CHECK_EQ(snap.version, std::string("v1.0.1"));
+    CHECK_EQ(snap.size, static_cast<uint32_t>(server.image.size()));
+    CHECK_EQ(snap.notes, std::string("Bug fixes."));
+    CHECK_EQ(server.manifestRequests, 1);
+    CHECK_EQ(server.imageRequests, 0);
+
+    server.publish("v1.0.0");  // what the host platform runs
+    uint32_t before = update::version();
+    update::check();
+    snap = update::snapshot();
+    CHECK(snap.state == State::UpToDate);
+    CHECK(!snap.available());
+    CHECK(snap.version.empty());
+    CHECK(update::version() != before);
+    update::install();  // nothing to install
+    CHECK(update::snapshot().state == State::UpToDate);
+
+    server.publish("v0.9.9");
+    update::check();
+    CHECK(update::snapshot().state == State::UpToDate);
+
+    server.manifest = "<html>Not Found</html>";
+    update::check();
+    snap = update::snapshot();
+    CHECK(snap.state == State::Failed);
+    CHECK(snap.failure == Failure::CheckFailed);
+    CHECK_EQ(std::string(snap.reason()), std::string("无法检查更新"));
+
+    svc::network::setEnabled(false);
+    update::check();
+    CHECK(update::snapshot().failure == Failure::Offline);
+}
+
+TEST(update_checks_daily_and_silently) {
+    Server server;
+    server.manifest = "garbage";
+    boot(server);
+    // A failed automatic check leaves no trace and is retried within the hour.
+    CHECK(update::snapshot().state == State::Idle);
+    CHECK_EQ(server.manifestRequests, 1);
+    server.publish("v1.0.0");
+    run(kHour);
+    CHECK_EQ(server.manifestRequests, 2);
+    CHECK(update::snapshot().state == State::UpToDate);
+
+    run(23 * kHour);  // hourly ticks; the next one a full day after the check is at 25 h
+    CHECK_EQ(server.manifestRequests, 2);
+    server.publish("v1.0.1");
+    run(kHour);
+    CHECK_EQ(server.manifestRequests, 3);
+    CHECK(update::snapshot().state == State::Available);
+
+    // A later failed automatic check keeps what is known.
+    server.manifest = "garbage";
+    run(24 * kHour);
+    CHECK(server.manifestRequests > 3);
+    CHECK(update::snapshot().state == State::Available);
+    CHECK_EQ(update::snapshot().version, std::string("v1.0.1"));
+}
+
+TEST(update_installs) {
+    Server server;
+    boot(server);
+    float lastProgress = 0;
+    bool sawDownloading = false;
+    server.tamper = [&](hal::http::Response&) {
+        sawDownloading = update::snapshot().state == State::Downloading;
+        lastProgress = update::snapshot().progress;
+    };
+    update::install();
+
+    update::Snapshot snap = update::snapshot();
+    CHECK(sawDownloading);
+    CHECK_EQ(lastProgress, 0.0f);
+    CHECK(snap.state == State::ReadyToRestart);
+    CHECK_EQ(snap.progress, 1.0f);
+    CHECK(!snap.available());  // installed: the badge goes away
+    CHECK_EQ(host::otaBytesWritten(), server.image.size());
+    CHECK(host::otaFinished());
+    CHECK(host::otaActivated());
+    CHECK_EQ(server.imageRequests, 1);
+
+    // Installed and waiting: neither a check nor another install disturbs it.
+    update::check();
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+    CHECK_EQ(server.imageRequests, 1);
+
+    CHECK(!host::rebootRequested());
+    CHECK(host::catchReboot([] { update::restart(); }));
+}
+
+TEST(update_restart_needs_an_installed_update) {
+    Server server;
+    boot(server);
+    CHECK(!host::catchReboot([] { update::restart(); }));
+}
+
+TEST(update_rejects_a_wrong_hash) {
+    Server server;
+    boot(server);
+    server.tamper = [](hal::http::Response& response) { response.body[1234] ^= 1; };
+    update::install();
+    update::Snapshot snap = update::snapshot();
+    CHECK(snap.state == State::Failed);
+    CHECK(snap.failure == Failure::Corrupt);
+    CHECK(!host::otaFinished());
+    CHECK(!host::otaActivated());
+    // The release is still on offer, and a clean retry succeeds.
+    CHECK(snap.available());
+    server.tamper = nullptr;
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+}
+
+TEST(update_rejects_a_wrong_image_version) {
+    Server server;
+    boot(server);
+    host::setOtaImageVersion("v1.0.2");
+    update::install();
+    CHECK(update::snapshot().state == State::Failed);
+    CHECK(update::snapshot().failure == Failure::WrongImage);
+    CHECK(!host::otaActivated());
+    CHECK(!host::catchReboot([] { update::restart(); }));
+}
+
+TEST(update_survives_a_broken_transfer) {
+    Server server;
+    boot(server);
+    server.tamper = [](hal::http::Response& response) {
+        response.body.resize(6000);
+        response.error = "connection reset";
+    };
+    update::install();
+    CHECK(update::snapshot().state == State::Failed);
+    CHECK(update::snapshot().failure == Failure::DownloadFailed);
+    CHECK(!host::otaFinished());
+
+    // A short body that the transport did not flag is caught by the size.
+    server.tamper = [](hal::http::Response& response) { response.body.resize(6000); };
+    update::install();
+    CHECK(update::snapshot().failure == Failure::DownloadFailed);
+
+    server.tamper = [](hal::http::Response& response) { response.status = 404; };
+    update::install();
+    CHECK(update::snapshot().failure == Failure::DownloadFailed);
+    CHECK(!host::otaFinished());
+
+    server.tamper = nullptr;
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+}
+
+TEST(update_cancel) {
+    Server server;
+    boot(server);
+    server.tamper = [](hal::http::Response&) { update::cancel(); };
+    update::install();
+    update::Snapshot snap = update::snapshot();
+    CHECK(snap.state == State::Available);
+    CHECK(snap.failure == Failure::None);
+    CHECK(!host::otaFinished());
+
+    server.tamper = nullptr;
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+}
+
+TEST(update_refuses_offline) {
+    Server server;
+    boot(server);
+    svc::network::setEnabled(false);
+    update::install();
+    update::Snapshot snap = update::snapshot();
+    CHECK(snap.state == State::Failed);
+    CHECK(snap.failure == Failure::Offline);
+    CHECK(snap.available());
+    CHECK_EQ(server.imageRequests, 0);
+}
+
+TEST(update_refuses_on_low_battery) {
+    Server server;
+    boot(server);
+    host::setBatteryMillivolts(3300);
+    svc::battery::begin();
+    CHECK(svc::battery::snapshot().low);
+    update::install();
+    update::Snapshot snap = update::snapshot();
+    CHECK(snap.state == State::Failed);
+    CHECK(snap.failure == Failure::LowBattery);
+    CHECK(snap.available());
+    CHECK_EQ(server.imageRequests, 0);
+}
+
+TEST(update_confirms_the_running_image_after_ten_seconds) {
+    host::reset();
+    svc::settings::begin();
+    svc::network::begin();
+    update::begin();
+    run(9'999);
+    CHECK(!host::otaConfirmed());
+    run(1);
+    CHECK(host::otaConfirmed());
+}

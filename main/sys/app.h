@@ -1,0 +1,103 @@
+// The interface between the shell and the apps: what an app is, and the shell
+// services an app may call. UI thread only.
+//
+// An app is one row of the table in apps/registry.cpp. The shell creates a
+// ui::NavStack for the app that is opened, pushes the Screen returned by makeRoot()
+// as its root, and keeps the stack alive while the app is suspended (at Home or on
+// StandBy). Opening a different app destroys it. Screens reach their stack through
+// ui::Screen::nav() and push further screens themselves.
+//
+// Safe area: the stack covers the whole 400 x 300 screen with insets of
+// kAppInsetTop (status bar) and kAppInsetBottom (home indicator), so
+// Screen::contentRect() is already the usable area. The shell draws the status bar
+// and the home indicator over the app; a screen that fills the display (a photo)
+// calls setChromeHidden(true) while it is visible.
+//
+// The bottom 16 px, the left 16 px and the top-right corner start system gestures
+// (Home, Back, Control Center); keep controls that need a drag out of them.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/geom.h"
+#include "gfx/canvas.h"
+#include "ui/metrics.h"
+#include "ui/nav_stack.h"
+#include "ui/screen.h"
+#include "ui/sheet.h"
+#include "ui/view.h"
+
+namespace sys {
+
+inline constexpr int kAppInsetTop = ui::metrics::kStatusBarHeight;
+inline constexpr int kAppInsetBottom = 12;
+
+struct AppInfo {
+    const char* id;      // "clock", "calendar", "weather", "photos", "music", "home", "calculator", "settings"
+    const char* nameZh;  // label under the icon
+    const char* nameEn;
+    const gfx::Bitmap* glyph;  // 30 px, drawn in paper on the ink squircle
+    // Root screen of the app's NavStack. Called each time the app is launched cold.
+    std::unique_ptr<ui::Screen> (*makeRoot)();
+    // Optional live icon (Calendar's date, Clock's hands): draws the whole 54 x 54
+    // icon into `rect`. Null = ink squircle with the glyph. It is redrawn when the
+    // minute changes.
+    void (*drawIcon)(gfx::Canvas&, core::Rect rect);
+    bool dock;  // in the dock (no label) instead of the grid
+    // Optional deep link: called after the app has come to the foreground (freshly
+    // launched or resumed) when openApp() was given a route. Unknown routes are ignored.
+    // Routes in use: clock "alarm" | "timer" | "stopwatch"; settings "wifi".
+    // Also "library" | "radio" for music and "language" for settings, used with route().
+    void (*openRoute)(ui::NavStack& nav, const char* route) = nullptr;
+    // Optional: the route that leads back to where the app is now, "" for its root.
+    // Screens hold their strings, so the shell relaunches the visible app when the
+    // language changes, and opens this route so that the user stays in place.
+    std::string (*route)(const ui::NavStack& nav) = nullptr;
+
+    const char* name() const;  // in the current language
+};
+
+// The app table, in Home order: grid apps row by row, dock apps left to right.
+// Defined in apps/registry.cpp.
+const std::vector<AppInfo>& apps();
+const AppInfo* findApp(const char* id);  // null for an unknown id
+
+// The standard icon: ink squircle with `glyph` centred in paper.
+void drawAppIcon(gfx::Canvas& c, core::Rect rect, const gfx::Bitmap& glyph);
+// An app's icon as Home shows it (live if it has drawIcon).
+void drawAppIcon(gfx::Canvas& c, core::Rect rect, const AppInfo& app);
+
+// --- Shell services -------------------------------------------------------------
+// All of these are no-ops before sys::boot() has created the shell.
+
+// Brings an app to the foreground from any scene: resumes it if it is the suspended
+// one, otherwise launches it (destroying the previous app). `route` is passed to the
+// app's openRoute. Returns false for an unknown id.
+bool openApp(const char* id, const char* route = nullptr);
+// Leaves the app (it stays suspended) and shows Home.
+void goHome();
+// Id of the app in the foreground, or "" at Home and on StandBy.
+const char* foregroundApp();
+
+// Alerts, action sheets and sheets presented above the current app, below the
+// system overlays. Modals are dismissed when the app leaves the foreground.
+ui::ModalHost& modals();
+
+// Covers the whole screen, status bar included, with `view` (text entry, a
+// full-screen player). Its frame is set to the screen. It stays until
+// dismissFullScreen(), or until the app leaves the foreground. One at a time:
+// presenting again replaces the current one.
+void presentFullScreen(std::unique_ptr<ui::View> view);
+void dismissFullScreen();
+
+// Hides the status bar and home indicator over the current app (a photo shown full
+// screen). Reset when the app leaves the foreground.
+void setChromeHidden(bool hidden);
+
+// Counts as a touch for auto-lock: call while something the user is watching would
+// be cut off by StandBy (a slideshow). Playback of audio does not need it.
+void noteUserActivity();
+
+}  // namespace sys
