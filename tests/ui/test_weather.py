@@ -113,10 +113,10 @@ def test_hourly_strip(sim):
 
 def test_scroll(sim):
     expect(sim, wx_scroll=0)
-    sim.drag(200, 270, 200, 96)
+    sim.drag(200, 260, 200, 86)
     assert 155 <= expect(sim, wx_refreshing=False)["wx_scroll"] <= 174
     shot(sim, "daily")
-    sim.drag(200, 270, 200, 60)
+    sim.drag(200, 260, 200, 50)
     shot(sim, "air_quality")
     for _ in range(3):
         sim.swipe(200, 260, 200, 60, 150)
@@ -288,7 +288,7 @@ def test_english(sim):
     sim.advance(600)
     expect(sim, app="weather", wx_mode="content", wx_notice="")
     shot(sim, "main_en")
-    sim.drag(200, 270, 200, 96)
+    sim.drag(200, 260, 200, 86)
     shot(sim, "daily_en")
     for _ in range(3):
         sim.swipe(200, 260, 200, 60, 150)

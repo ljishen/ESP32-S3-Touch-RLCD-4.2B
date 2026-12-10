@@ -33,7 +33,7 @@ TEST(sounds_have_the_designed_lengths) {
         Sound sound;
         double seconds;
     };
-    const Row rows[] = {{Sound::Tap, 0.004},  {Sound::Toggle, 0.030},         {Sound::Success, 0.30},
+    const Row rows[] = {{Sound::Tap, 0.020},  {Sound::Toggle, 0.030},         {Sound::Success, 0.30},
                         {Sound::Error, 0.26}, {Sound::AssistantBegin, 0.22},  {Sound::AssistantEnd, 0.22},
                         {Sound::Chime, 1.40}, {Sound::Alarm, 2.40},           {Sound::Timer, 1.00}};
     size_t bytes = 0;
@@ -100,7 +100,7 @@ TEST(sounds_touch_sounds_follow_the_setting) {
     svc::settings::setBool(svc::settings::key::kTouchSounds, true);
     sounds::play(Sound::Tap);
     CHECK_EQ(host::activePcmVoices(), 1);
-    host::advance(10);
+    host::advance(25);
     CHECK_EQ(host::activePcmVoices(), 0);
 }
 

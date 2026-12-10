@@ -41,6 +41,7 @@ private:
     std::vector<TabItem> items_;
     int itemWidth_ = metrics::kTabItemWidth;
     int selected_ = 0;
+    bool pressed_ = false;  // a touch began on the bar and has stayed near it
     Animated pos_;  // selection capsule position, in items
 };
 

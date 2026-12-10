@@ -147,12 +147,6 @@ void Keyboard::touch(const TouchEvent& e) {
             Key key = keys_[index];
             bool doubleTap = shiftTapped_ && e.timeMs - shiftTapMs_ <= kDoubleTapMs;
             shiftTapped_ = false;
-            if (key.kind == Kind::Plane) {
-                // Acts on touch-down and ends the gesture: the keys under the
-                // finger have just changed.
-                setPlane(key.to);
-                return;
-            }
             if (key.kind == Kind::Shift) {
                 shift_ = doubleTap ? Shift::Locked : shift_ == Shift::Off ? Shift::Once : Shift::Off;
                 shiftTapped_ = true;
@@ -170,7 +164,7 @@ void Keyboard::touch(const TouchEvent& e) {
             // finger never slides onto or off a key that acted on touch-down.
             if (active_ < 0) return;
             Kind kind = keys_[active_].kind;
-            if (kind == Kind::Shift || kind == Kind::Backspace) return;
+            if (kind == Kind::Shift || kind == Kind::Backspace || kind == Kind::Plane) return;
             int index = keyAt(e.pos);
             Kind over = keys_[index].kind;
             if (index == active_ || over == Kind::Shift || over == Kind::Backspace ||
@@ -188,8 +182,15 @@ void Keyboard::touch(const TouchEvent& e) {
             Key key = keys_[active_];
             press_.release();
             invalidate();
+            if (e.phase != Phase::Up) return;
+            // The plane key also waits for the lift: it sits in the bottom row,
+            // where a home swipe begins, and the swipe cancels the touch.
+            if (key.kind == Kind::Plane) {
+                setPlane(key.to);
+                return;
+            }
             bool types = key.kind == Kind::Char || key.kind == Kind::Space || key.kind == Kind::Return;
-            if (e.phase == Phase::Up && types) fire(key);
+            if (types) fire(key);
             return;
         }
     }

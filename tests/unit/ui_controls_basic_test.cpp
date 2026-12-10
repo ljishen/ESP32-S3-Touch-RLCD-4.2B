@@ -248,6 +248,19 @@ TEST(ui_controls_tab_screen_keeps_tabs_alive_and_mirrors_the_bar) {
     CHECK_EQ(picked, 1);
     CHECK_EQ(tabs.tabBar().selected(), 0);
     CHECK_EQ(one->log, std::string("ADA"));
+
+    // A tab is chosen on the lift: a touch the shell takes for the home swipe
+    // (it cancels the views' touch) or one that slides off the bar chooses none.
+    int second = bar.x + ui::metrics::kTabBarPadding + ui::metrics::kTabItemWidth * 3 / 2;
+    s.finger.down(second, bar.midY());
+    CHECK_EQ(tabs.selected(), 0);
+    s.finger.dispatcher.cancel();
+    s.finger.up();
+    s.finger.down(second, bar.midY());
+    s.finger.move(0, -60, 6);
+    s.finger.up();
+    CHECK_EQ(tabs.selected(), 0);
+    CHECK_EQ(picked, 1);
 }
 
 TEST(ui_controls_alert_buttons_run_their_action_and_dismiss) {

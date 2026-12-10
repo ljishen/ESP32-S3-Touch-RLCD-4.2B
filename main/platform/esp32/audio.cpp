@@ -61,9 +61,12 @@ constexpr float kCutoffHz = 7200.0f;
 // in quick succession do not each pay the start-up silence.
 constexpr uint32_t kLingerMs = 1000;
 // Silence written before the amplifier is switched on, and before the first
-// sound after that; without it the start is audible as a pop.
+// sound after that; without it the start is audible as a pop. The amplifier
+// is silent for 80 to 90 ms after its enable rises (measured through the
+// microphone: a 50 ms sound that followed 30 ms of silence was lost whole),
+// which would swallow a touch sound after every pause.
 constexpr int kDacSettleBlocks = 6;
-constexpr int kAmplifierSettleBlocks = 3;
+constexpr int kAmplifierSettleBlocks = 12;
 constexpr float kMicGainDb = 37.5f;  // the ADC's maximum
 constexpr int kVoices = 4;
 // A sound that is cut off is ramped to zero over this many samples.
@@ -280,7 +283,12 @@ void engine(void*) {
         if (wantAmplifier != amplifier) {
             amplifier = wantAmplifier;
             setAmplifier(amplifier);
-            if (amplifier) writeSilence(kAmplifierSettleBlocks);
+            // Block by block, reading the microphone between them: the settle
+            // outlasts the capture DMA's 40 ms.
+            for (int i = 0; amplifier && i < kAmplifierSettleBlocks; ++i) {
+                writeSilence(1);
+                if (capturing) capture();
+            }
         }
         if (wantCapture != capturing) {
             capturing = wantCapture;

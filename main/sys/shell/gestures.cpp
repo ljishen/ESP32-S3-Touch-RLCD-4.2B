@@ -20,7 +20,10 @@ constexpr uint32_t kLiftGraceMs = 20;
 Edge EdgeRecognizer::edgeAt(core::Point p) {
     if (p.y >= m::kScreenHeight - m::kBottomGestureZone) return Edge::Bottom;
     if (p.y < m::kStatusBarHeight && p.x >= m::kScreenWidth - kTopRightZoneWidth) return Edge::TopRight;
+    // The left strip before the rest of the bottom one; feed() turns a pull
+    // upwards from that corner into Home.
     if (p.x < m::kEdgeGestureZone) return Edge::Left;
+    if (p.y >= m::kScreenHeight - kBottomZoneHeight) return Edge::Bottom;
     return Edge::None;
 }
 
@@ -74,6 +77,11 @@ bool EdgeRecognizer::feed(const hal::touch::Sample& s) {
     if (candidate_ == Edge::None) return false;
 
     int dx = p.x - start_.x, dy = p.y - start_.y;
+    // The lower-left corner lies in both strips: a pull upwards there is Home.
+    if (candidate_ == Edge::Left && start_.y >= m::kScreenHeight - kBottomZoneHeight &&
+        -dy > ui::motion::kTouchSlop && -dy > std::abs(dx)) {
+        candidate_ = Edge::Bottom;
+    }
     // Travel away from the edge, and across it.
     int along = candidate_ == Edge::Bottom ? -dy : candidate_ == Edge::Left ? dx : dy;
     int across = std::abs(candidate_ == Edge::Left ? dy : dx);

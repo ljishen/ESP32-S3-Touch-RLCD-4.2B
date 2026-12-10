@@ -72,9 +72,9 @@ void blip(Wave& out, float at, float seconds, float hz, float gain) {
 Wave compose(Sound sound) {
     Wave w;
     switch (sound) {
-    case Sound::Tap:
-        w = silence(0.004f);
-        blip(w, 0, 0.004f, 1900, 1);
+    case Sound::Tap:  // a short wooden knock; a few ms of tone is inaudible on the speaker
+        w = silence(0.020f);
+        strike(w, 0, 1200.0f, 1, 0.005f, kMarimba);
         break;
     case Sound::Toggle:
         w = silence(0.030f);

@@ -13,8 +13,10 @@
 // and the home indicator over the app; a screen that fills the display (a photo)
 // calls setChromeHidden(true) while it is visible.
 //
-// The bottom 16 px, the left 16 px and the top-right corner start system gestures
-// (Home, Back, Control Center); keep controls that need a drag out of them.
+// The bottom 32 px, the left 16 px and the top-right corner start system gestures
+// (Home, Back, Control Center); keep controls that need a drag out of them. A
+// tap there still reaches the app; a pull away from the edge may be taken by the
+// system, and so is a long press on the home indicator (the bottom 16 px).
 #pragma once
 
 #include <memory>

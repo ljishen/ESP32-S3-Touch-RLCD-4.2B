@@ -38,8 +38,21 @@ void TabBar::select(int index, bool animated) {
     invalidate();
 }
 
+// Selects on the lift, not the touch-down: the bar sits in the strip a home
+// swipe begins in, and the swipe, once the shell claims it, must find that
+// nothing has happened yet (it cancels the touch).
 void TabBar::touch(const TouchEvent& e) {
-    if (e.phase != TouchEvent::Phase::Down || count() == 0) return;
+    if (count() == 0) return;
+    switch (e.phase) {
+        case TouchEvent::Phase::Down: pressed_ = true; return;
+        case TouchEvent::Phase::Move:
+            if (!bounds().inset(-m::kPressSlop).contains(e.pos)) pressed_ = false;
+            return;
+        case TouchEvent::Phase::Cancel: pressed_ = false; return;
+        case TouchEvent::Phase::Up: break;
+    }
+    if (!pressed_) return;
+    pressed_ = false;
     int index = std::clamp((e.pos.x - m::kTabBarPadding) / itemWidth_, 0, count() - 1);
     if (index == selected_) return;
     select(index, true);

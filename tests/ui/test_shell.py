@@ -281,6 +281,11 @@ def test_home_gesture(sim):
     sim.request("open calendar")
     sim.drag(100, 295, 300, 293)
     expect(sim, scene="app")
+    # A swipe may begin where a finger lands, a little above the home indicator.
+    sim.swipe(200, 272, 200, 170, 150)
+    expect(sim, scene="home", suspended="calendar")
+    sim.request("open calendar")
+    expect(sim, scene="app")
 
     # From Home the same gesture goes to StandBy; from StandBy it lifts it away.
     sim.key("home")

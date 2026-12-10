@@ -27,6 +27,13 @@ struct EdgePan {
 
 // Width of the status bar's right part that pulls Control Center down.
 inline constexpr int kTopRightZoneWidth = 140;
+// Height of the bottom strip a home swipe may begin in. Taller than the
+// 16 px of ui::metrics::kBottomGestureZone (where the home indicator sits): on
+// the board the first sample of an everyday home swipe lies 4 to 53 px above
+// the glass's edge (about 28 px typically), where the finger lands rather than
+// later on its way up, so the 16 px strip caught about one swipe in three. A tap in the strip
+// still reaches the views; only a pull upwards past the slop is the gesture.
+inline constexpr int kBottomZoneHeight = 32;
 
 class EdgeRecognizer {
 public:

@@ -113,6 +113,15 @@ TEST(ui_controls_keyboard_shift_caps_lock_and_planes) {
     b.tap(b.at(Kind::Space).x - 150, b.at(Kind::Space).y);  // "ABC"
     CHECK(b.keyboard.plane() == Plane::Letters);
     CHECK_EQ(b.typed, std::string("hIOK 7~!"));
+
+    // The plane key changes the plane on the lift, so a home swipe that starts
+    // on it (the shell cancels the touch) leaves the plane as it was.
+    core::Point plane = b.at(Kind::Plane);
+    b.finger.down(plane.x, plane.y);
+    CHECK(b.keyboard.plane() == Plane::Letters);
+    b.finger.dispatcher.cancel();
+    b.finger.up();
+    CHECK(b.keyboard.plane() == Plane::Letters);
 }
 
 TEST(ui_controls_keyboard_types_on_release_and_follows_a_slide) {

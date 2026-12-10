@@ -18,7 +18,7 @@ It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are F
 |---|---|
 | Screen | 400 × 300 |
 | Status bar | height 20; time left at x = 14, indicators right, inset 12 |
-| Home indicator | 108 × 4 capsule, centred, bottom inset 5; system gesture zone is the bottom 16 |
+| Home indicator | 108 × 4 capsule, centred, bottom inset 5; the home swipe may begin in the bottom 32, a long press on the indicator in the bottom 16 |
 | Screen margins | 12 left/right |
 | Minimum touch target | 36 × 36 |
 | Navigation bar | height 36 below the status bar; circular 28 back button at x = 10; centred `headline` title |

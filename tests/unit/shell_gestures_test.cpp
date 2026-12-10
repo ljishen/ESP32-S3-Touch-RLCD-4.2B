@@ -41,8 +41,8 @@ struct Rig {
 
 TEST(shell_edge_zones) {
     CHECK(EdgeRecognizer::edgeAt({200, 299}) == Edge::Bottom);
-    CHECK(EdgeRecognizer::edgeAt({200, 284}) == Edge::Bottom);
-    CHECK(EdgeRecognizer::edgeAt({200, 283}) == Edge::None);
+    CHECK(EdgeRecognizer::edgeAt({200, 268}) == Edge::Bottom);
+    CHECK(EdgeRecognizer::edgeAt({200, 267}) == Edge::None);
     CHECK(EdgeRecognizer::edgeAt({0, 150}) == Edge::Left);
     CHECK(EdgeRecognizer::edgeAt({15, 150}) == Edge::Left);
     CHECK(EdgeRecognizer::edgeAt({16, 150}) == Edge::None);
@@ -51,8 +51,10 @@ TEST(shell_edge_zones) {
     CHECK(EdgeRecognizer::edgeAt({260, 19}) == Edge::TopRight);
     CHECK(EdgeRecognizer::edgeAt({259, 19}) == Edge::None);
     CHECK(EdgeRecognizer::edgeAt({300, 20}) == Edge::None);
-    // The corners: the bottom wins over the left, the left has the top-left.
+    // The corners: the home indicator's strip wins over the left, the left
+    // has the rest of the bottom strip beside it and the top-left.
     CHECK(EdgeRecognizer::edgeAt({4, 296}) == Edge::Bottom);
+    CHECK(EdgeRecognizer::edgeAt({4, 275}) == Edge::Left);
     CHECK(EdgeRecognizer::edgeAt({4, 4}) == Edge::Left);
 }
 
@@ -113,6 +115,30 @@ TEST(shell_edge_scroll_along_the_edge_is_left_alone) {
     list.feed(true, 8, 150);
     CHECK(!list.feed(true, 10, 120));
     CHECK(!list.feed(true, 60, 100));
+    CHECK(list.log.empty());
+}
+
+TEST(shell_edge_lower_left_corner_is_back_or_home) {
+    // Above the home indicator's strip the corner is in both: rightwards is Back...
+    Rig back;
+    back.feed(true, 8, 275);
+    CHECK(back.feed(true, 30, 276));
+    CHECK(back.last.edge == Edge::Left);
+    // A first sample that wobbles upwards does not make it Home.
+    Rig wobble;
+    wobble.feed(true, 8, 275);
+    CHECK(!wobble.feed(true, 8, 274));
+    CHECK(wobble.feed(true, 30, 276));
+    CHECK(wobble.last.edge == Edge::Left);
+    // ...and upwards is Home.
+    Rig home;
+    home.feed(true, 8, 275);
+    CHECK(home.feed(true, 10, 262));
+    CHECK(home.last.edge == Edge::Bottom);
+    // Higher up the left strip, upwards is a scroll beside it.
+    Rig list;
+    list.feed(true, 8, 200);
+    CHECK(!list.feed(true, 10, 180));
     CHECK(list.log.empty());
 }
 

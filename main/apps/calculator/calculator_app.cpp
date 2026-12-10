@@ -27,7 +27,8 @@ constexpr int kColumns = 5;
 constexpr int kRows = 4;
 constexpr int kGridWidth = kColumns * kKey + (kColumns - 1) * kGap;
 constexpr int kGridHeight = kRows * kKey + (kRows - 1) * kGap;
-// The last row stops short of the strip where a touch starts the Home gesture.
+// The last row stops short of the home indicator's strip. Its lowest 16 px lie
+// in the strip a home swipe may begin in, where a tap still reaches the key.
 constexpr int kGridBottom = m::kScreenHeight - m::kBottomGestureZone;
 
 enum class Glyph : uint8_t { Text, Divide, Multiply, Minus, Plus, Equals, Sign, Backspace };
