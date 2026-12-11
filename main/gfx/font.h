@@ -7,16 +7,20 @@
 
 namespace gfx {
 
-// One glyph: a 1-bit bitmap (rows padded to whole bytes, MSB = leftmost, 1 = ink)
-// placed at (xOffset, yOffset) from the pen position on the line's top edge.
+// One glyph: a 1-bit bitmap placed at (xOffset, yOffset) from the pen position on
+// the line's top edge. Its rows follow one another without padding (MSB first,
+// 1 = ink; Bitmap::packed), and it starts on a byte. Eight bytes, as there are
+// tens of thousands.
 struct Glyph {
-    uint32_t bitmapOffset;  // into FontFace::bitmaps
-    uint8_t width;
+    uint32_t bitmapOffset : 24;  // into FontFace::bitmaps
+    uint32_t width : 8;
     uint8_t height;
     int8_t xOffset;
     int8_t yOffset;         // from the top of the line box, not the baseline
     uint8_t advance;
 };
+// tools/gen_fonts.py assumes this size (GLYPH_BYTES) and the 24-bit offset.
+static_assert(sizeof(Glyph) == 8);
 
 // A contiguous run of code points mapped to consecutive glyphs.
 struct GlyphRange {

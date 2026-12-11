@@ -1,3 +1,6 @@
+#include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <string>
 
 #include "core/json.h"
@@ -90,6 +93,26 @@ TEST(json_integers_round_trip_exactly) {
     CHECK_EQ(Json::parse("121.4737").dump(), std::string("121.4737"));
     CHECK_EQ(Json(-0.5).dump(), std::string("-0.5"));
     CHECK_EQ(Json(1.0 / 0.0).dump(), std::string("null"));
+}
+
+TEST(json_doubles_round_trip_exactly_in_few_digits) {
+    CHECK_EQ(Json(0.1).dump(), std::string("0.1"));
+    CHECK_EQ(Json(0.1 + 0.2).dump(), std::string("0.30000000000000004"));
+    CHECK_EQ(Json(1e-7).dump(), std::string("1e-07"));
+    CHECK_EQ(Json(2.5e20).dump(), std::string("2.5e+20"));
+    for (double value : {0.1 + 0.2, 1.0 / 3.0, 2.0 / 3.0, 1e-300, 1.7976931348623157e308, 5e-324,
+                         -123.456789012345678, 9007199254740993.0}) {
+        CHECK_EQ(Json::parse(Json(value).dump()).asDouble(), value);
+    }
+    // Every bit pattern of a finite double reads back as itself.
+    uint64_t state = 0x9E3779B97F4A7C15;
+    for (int i = 0; i < 100000; ++i) {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        double value;
+        std::memcpy(&value, &state, sizeof(value));
+        if (!std::isfinite(value)) continue;
+        CHECK_EQ(Json::parse(Json(value).dump()).asDouble(), value);
+    }
 }
 
 TEST(json_builds_and_dumps) {

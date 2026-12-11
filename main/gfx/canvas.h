@@ -29,11 +29,15 @@ struct Paint {
 inline constexpr Paint kInk = Paint::ink();
 inline constexpr Paint kPaper = Paint::paper();
 
-// A read-only 1-bit image: rows padded to whole bytes, MSB = leftmost, 1 = ink.
+// A read-only 1-bit image: MSB = leftmost, 1 = ink, rows padded to whole bytes, or
+// with `packed` one row straight after the other (the glyphs of a font are, which
+// saves their padding). drawBitmap and drawBitmapOpaque read both layouts,
+// drawBitmapScaled only the padded one.
 struct Bitmap {
     const uint8_t* data;
     uint16_t width;
     uint16_t height;
+    bool packed = false;
     constexpr int stride() const { return (width + 7) / 8; }
 };
 
@@ -98,7 +102,8 @@ public:
     void drawBitmap(const Bitmap& b, int x, int y, Paint p = kInk);
     // Opaque: writes both colours; `inverted` swaps them.
     void drawBitmapOpaque(const Bitmap& b, int x, int y, bool inverted = false);
-    // Opaque, scaled to dst with area averaging and a 50 % threshold.
+    // Opaque, scaled to dst with area averaging and a 50 % threshold. A packed
+    // bitmap (a glyph) is not drawn.
     void drawBitmapScaled(const Bitmap& b, Rect src, Rect dst, bool inverted = false);
     // Copies a region of another canvas (opaque). Scaled variant as above.
     void blit(const Canvas& src, Rect srcRect, Point dst);

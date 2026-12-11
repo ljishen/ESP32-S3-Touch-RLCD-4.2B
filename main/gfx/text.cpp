@@ -135,7 +135,8 @@ int Canvas::drawText(std::string_view utf8, int x, int y, const Font& font, Pain
         if (const Glyph* g = font.glyph(c, &face)) {
             // A face borrowed from another size keeps this font's baseline.
             int top = y + g->yOffset + font.ascent - face->ascent;
-            drawBitmap({face->bitmaps + g->bitmapOffset, g->width, g->height}, pen + g->xOffset, top, p);
+            drawBitmap({face->bitmaps + g->bitmapOffset, static_cast<uint16_t>(g->width), g->height, true}, pen + g->xOffset,
+                       top, p);
             pen += g->advance;
         } else {
             // A hollow box standing on the baseline; for an ideograph a square the

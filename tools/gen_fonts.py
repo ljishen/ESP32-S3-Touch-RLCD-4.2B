@@ -42,6 +42,9 @@ NOTO_FAMILY = "Noto Sans CJK SC"
 INTER_ASCENT = 1984 / 2048
 INTER_DESCENT = 494 / 2048
 
+# sizeof(gfx::Glyph), static_assert'ed in main/gfx/font.h; its bitmapOffset is 24 bits.
+GLYPH_BYTES = 8
+
 LATIN_EXTRA = "−–—…“”‘’℃℉€"
 NUMERAL_CHARS = "0123456789:.,-−+%°/ APM"
 # Punctuation that should sit at mid digit height in the numeral faces.
@@ -272,11 +275,11 @@ class FaceData:
                 self.ranges[-1] = (first, count + 1, start)
             else:
                 self.ranges.append((g.cp, 1, i))
-        self.bitmap_bytes = sum(((g.ink.shape[1] + 7) // 8) * g.ink.shape[0] for g in self.glyphs)
+        self.bitmap_bytes = sum((g.ink.size + 7) // 8 for g in self.glyphs)
 
     @property
     def flash_bytes(self) -> int:
-        return self.bitmap_bytes + 12 * len(self.glyphs)
+        return self.bitmap_bytes + GLYPH_BYTES * len(self.glyphs)
 
 
 def rasterise(face: Face, source: Source, charset: list[int],
@@ -456,9 +459,10 @@ def _wrap(items: list[str], indent: str = "    ", width: int = 100) -> str:
 
 
 def _pack(ink: np.ndarray) -> bytes:
+    """The glyph's rows one after the other, without padding (gfx::Glyph)."""
     if ink.size == 0:
         return b""
-    return np.packbits(ink, axis=1).tobytes()
+    return np.packbits(ink.ravel()).tobytes()
 
 
 def _describe(face: Face) -> str:
@@ -490,6 +494,8 @@ def emit(styles: list[StyleData]) -> dict[str, str]:
         for g in fd.glyphs:
             h, w = g.ink.shape if g.ink.size else (0, 0)
             offset = len(blob) if g.ink.size else 0
+            if offset >= 1 << 24:
+                sys.exit(f"gen_fonts: {fd.face.name} has more bitmap bytes than gfx::Glyph can address")
             blob += _pack(g.ink)
             rows.append(f"{{{offset},{w},{h},{g.x},{fd.ascent + g.y},{g.advance}}},")
         t = table_index(fd.ranges)

@@ -1,8 +1,9 @@
 #include "core/json.h"
 
-#include <charconv>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 namespace core {
 
@@ -183,7 +184,7 @@ private:
         return false;
     }
 
-    // Checks the JSON grammar first: from_chars alone would accept "01", ".5" or "inf".
+    // Checks the JSON grammar first: strtod alone would accept "01", ".5", "0x10" or "inf".
     bool number(Json& out) {
         const char* start = p_;
         take('-');
@@ -203,9 +204,18 @@ private:
             if (p_ == end_ || !isDigit(*p_)) return false;
             while (p_ < end_ && isDigit(*p_)) ++p_;
         }
-        double number = 0;
-        const auto result = std::from_chars(start, p_, number);
-        if (result.ec != std::errc() || result.ptr != p_) return false;
+        // strtod rather than std::from_chars: the latter's tables take over 100 KB of
+        // flash. It wants a terminated string, and the input need not have one here.
+        // strtod and snprintf (dumpNumber) assume the "C" locale; nothing sets another.
+        const std::string text(start, p_);
+        char* stop = nullptr;
+        errno = 0;
+        const double number = std::strtod(text.c_str(), &stop);
+        // Out of range is beyond a double or below its least subnormal (a subnormal
+        // also sets ERANGE but reads correctly).
+        if (stop != text.c_str() + text.size() || (errno == ERANGE && (std::isinf(number) || number == 0))) {
+            return false;
+        }
         out = Json(number);
         return true;
     }
@@ -242,13 +252,18 @@ void dumpNumber(double number, std::string& out) {
         return;
     }
     char text[32];
-    std::to_chars_result result;
     if (number == std::floor(number) && std::fabs(number) <= kExactIntegerLimit) {
-        result = std::to_chars(text, text + sizeof(text), static_cast<int64_t>(number));
+        std::snprintf(text, sizeof(text), "%lld", static_cast<long long>(number));
     } else {
-        result = std::to_chars(text, text + sizeof(text), number);  // shortest round trip
+        // The fewest significant digits (of 15, 16 and 17) that read back as the same
+        // number; 17 always do. std::to_chars would find the shortest itself, at the
+        // cost of the same tables as from_chars.
+        for (int digits = 15; digits <= 17; ++digits) {
+            std::snprintf(text, sizeof(text), "%.*g", digits, number);
+            if (std::strtod(text, nullptr) == number) break;
+        }
     }
-    out.append(text, result.ptr);
+    out += text;
 }
 
 void dumpValue(const Json& value, std::string& out) {

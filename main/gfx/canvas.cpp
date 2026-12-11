@@ -2,7 +2,7 @@
 // text in text.cpp.
 #include "gfx/canvas.h"
 
-#include <bit>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -35,15 +35,19 @@ void blitRows(const raster::Target& t, const Bitmap& b, Rect dst, Point srcOrigi
     // Bitmap x of the first pixel of destination byte `first`.
     int srcX = srcOrigin.x - (dst.x & 7);
     int srcStride = b.stride();
+    // A packed bitmap is read as one long row: bits outside the wanted row are masked off.
+    int packedBytes = (b.width * b.height + 7) / 8;
     for (int row = 0; row < dst.h; ++row) {
-        const uint8_t* src = b.data + (srcOrigin.y + row) * srcStride;
+        const uint8_t* src = b.packed ? b.data : b.data + (srcOrigin.y + row) * srcStride;
+        int limit = b.packed ? packedBytes : srcStride;
+        int x = b.packed ? (srcOrigin.y + row) * b.width + srcX : srcX;
         uint8_t* out = t.data + (dst.y + row) * t.stride;
         auto rowState = perRow(dst.y + row);
         for (int i = first; i <= last; ++i) {
             uint8_t mask = 0xFF;
             if (i == first) mask &= leftMask;
             if (i == last) mask &= rightMask;
-            write(out[i], fetch8(src, srcStride, srcX + (i - first) * 8), mask, rowState);
+            write(out[i], fetch8(src, limit, x + (i - first) * 8), mask, rowState);
         }
     }
 }
@@ -69,18 +73,8 @@ void blitOpaque(const raster::Target& t, const Bitmap& b, Rect src, Point at, bo
         });
 }
 
-// Ink pixels in [x0, x1) of one bitmap row.
-int countInk(const uint8_t* row, int x0, int x1) {
-    int first = x0 >> 3, last = (x1 - 1) >> 3;
-    unsigned leftMask = 0xFFu >> (x0 & 7);
-    unsigned rightMask = (0xFFu << (7 - ((x1 - 1) & 7))) & 0xFF;
-    if (first == last) return std::popcount(row[first] & leftMask & rightMask);
-    int n = std::popcount(row[first] & leftMask) + std::popcount(row[last] & rightMask);
-    for (int i = first + 1; i < last; ++i) n += std::popcount(static_cast<unsigned>(row[i]));
-    return n;
-}
-
 void blitScaledOpaque(const raster::Target& t, const Bitmap& b, Rect src, Rect dst, bool inverted) {
+    if (b.packed) return;  // reads padded rows only (canvas.h)
     src = src.intersect({0, 0, b.width, b.height});
     Rect out = dst.intersect(t.clip);
     if (src.empty() || out.empty()) return;
@@ -93,30 +87,76 @@ void blitScaledOpaque(const raster::Target& t, const Bitmap& b, Rect src, Rect d
         return end > start ? end : start + 1;
     };
     // Column boxes are the same for every row; computing them once keeps the
-    // divisions out of the pixel loop.
-    auto* columns = static_cast<uint16_t*>(std::malloc(sizeof(uint16_t) * 2 * static_cast<size_t>(out.w)));
-    if (!columns) return;
+    // divisions out of the pixel loop. They are kept relative to src.x.
+    struct Column {
+        uint16_t x0, x1, width;
+    };
+    auto* columns = static_cast<Column*>(std::malloc(sizeof(Column) * static_cast<size_t>(out.w)));
+    // ink[x]: ink pixels left of source column src.x + x in the rows of the
+    // current box, so a box's count is one subtraction. Eight spare entries on
+    // either side take the (zero) adds of an edge byte's pixels outside src.
+    const size_t inkSize = static_cast<size_t>(src.w) + 1 + 16;
+    auto* inkBuffer = static_cast<uint32_t*>(std::malloc(sizeof(uint32_t) * inkSize));
+    if (!columns || !inkBuffer) {
+        std::free(columns);
+        std::free(inkBuffer);
+        return;
+    }
+    uint32_t* ink = inkBuffer + 8;
     for (int i = 0; i < out.w; ++i) {
         int dx = out.x + i - dst.x;
-        columns[2 * i] = static_cast<uint16_t>(src.x + boxStart(dx, src.w, dst.w));
-        columns[2 * i + 1] = static_cast<uint16_t>(src.x + boxEnd(dx, src.w, dst.w));
+        int x0 = boxStart(dx, src.w, dst.w), x1 = boxEnd(dx, src.w, dst.w);
+        columns[i] = {static_cast<uint16_t>(x0), static_cast<uint16_t>(x1), static_cast<uint16_t>(x1 - x0)};
     }
     int srcStride = b.stride();
+    int boxY0 = -1, boxY1 = -1;
     for (int y = out.y; y < out.bottom(); ++y) {
         int dy = y - dst.y;
         int y0 = src.y + boxStart(dy, src.h, dst.h), y1 = src.y + boxEnd(dy, src.h, dst.h);
+        if (y0 != boxY0 || y1 != boxY1) {
+            boxY0 = y0;
+            boxY1 = y1;
+            // Ink per column over the box's rows, then summed left to right.
+            std::memset(inkBuffer, 0, sizeof(uint32_t) * inkSize);
+            // A byte at a time, skipping paper: most of a screen is paper.
+            int first = src.x >> 3, last = (src.right() - 1) >> 3;
+            uint8_t leftMask = static_cast<uint8_t>(0xFF >> (src.x & 7));
+            uint8_t rightMask = static_cast<uint8_t>(0xFF << (7 - ((src.right() - 1) & 7)));
+            for (int sy = y0; sy < y1; ++sy) {
+                const uint8_t* line = b.data + sy * srcStride;
+                for (int i = first; i <= last; ++i) {
+                    unsigned v = line[i];
+                    if (i == first) v &= leftMask;
+                    if (i == last) v &= rightMask;
+                    if (v == 0) continue;
+                    // Column of the byte's leftmost pixel, plus one for the prefix.
+                    uint32_t* at = ink + (i * 8 - src.x + 1);
+                    for (int k = 0; k < 8; ++k) at[k] += (v >> (7 - k)) & 1;
+                }
+            }
+            for (int x = 0; x < src.w; ++x) ink[x + 1] += ink[x];
+        }
         uint8_t* row = t.data + y * t.stride;
-        for (int i = 0; i < out.w; ++i) {
-            int x0 = columns[2 * i], x1 = columns[2 * i + 1];
-            int ink = 0;
-            for (int sy = y0; sy < y1; ++sy) ink += countInk(b.data + sy * srcStride, x0, x1);
-            bool on = (2 * ink >= (x1 - x0) * (y1 - y0)) != inverted;
-            int x = out.x + i;
-            uint8_t bit = static_cast<uint8_t>(0x80 >> (x & 7));
-            row[x >> 3] = static_cast<uint8_t>(on ? row[x >> 3] | bit : row[x >> 3] & ~bit);
+        int area = y1 - y0;
+        // A destination byte at a time: a pixel is ink when at least half its box is.
+        const Column* column = columns;
+        for (int x = out.x, end = out.right(); x < end;) {
+            int shift = 7 - (x & 7);
+            int count = std::min(shift + 1, end - x);
+            unsigned bits = 0;
+            for (int k = 0; k < count; ++k, ++column) {
+                unsigned on = 2 * (ink[column->x1] - ink[column->x0]) >= unsigned(column->width * area);
+                bits |= on << (shift - k);
+            }
+            unsigned mask = (0xFFu >> (7 - shift)) & ~(0xFFu >> (7 - shift + count));
+            if (inverted) bits = ~bits;
+            uint8_t& out8 = row[x >> 3];
+            out8 = static_cast<uint8_t>((out8 & ~mask) | (bits & mask));
+            x += count;
         }
     }
     std::free(columns);
+    std::free(inkBuffer);
 }
 
 }  // namespace

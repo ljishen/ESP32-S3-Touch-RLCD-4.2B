@@ -28,18 +28,23 @@ constexpr uint8_t kColumnData[kCount][kColumns] = {
     {0x44,0x28,0x10,0x28,0x44}, {0x0C,0x50,0x50,0x50,0x3C}, {0x44,0x64,0x54,0x4C,0x44}, {0x00,0x08,0x36,0x41,0x00}, {0x00,0x00,0x7F,0x00,0x00}, {0x00,0x41,0x36,0x08,0x00}, {0x08,0x04,0x08,0x10,0x08},
 };
 
+// Glyph bitmaps are packed (font.h): 35 bits, in five bytes.
+constexpr int kGlyphBytes = (kColumns * kRows + 7) / 8;
+
 constexpr auto kBitmaps = [] {
-    std::array<uint8_t, kCount * kRows> rows{};
+    std::array<uint8_t, kCount * kGlyphBytes> bits{};
     for (int g = 0; g < kCount; ++g)
         for (int y = 0; y < kRows; ++y)
-            for (int x = 0; x < kColumns; ++x)
-                if (kColumnData[g][x] >> y & 1) rows[g * kRows + y] |= static_cast<uint8_t>(0x80 >> x);
-    return rows;
+            for (int x = 0; x < kColumns; ++x) {
+                int bit = y * kColumns + x;
+                if (kColumnData[g][x] >> y & 1) bits[g * kGlyphBytes + bit / 8] |= static_cast<uint8_t>(0x80 >> bit % 8);
+            }
+    return bits;
 }();
 
 constexpr auto kGlyphs = [] {
     std::array<Glyph, kCount> glyphs{};
-    for (int g = 0; g < kCount; ++g) glyphs[g] = {static_cast<uint32_t>(g * kRows), kColumns, kRows, 0, 1, 6};
+    for (int g = 0; g < kCount; ++g) glyphs[g] = {static_cast<uint32_t>(g * kGlyphBytes), kColumns, kRows, 0, 1, 6};
     return glyphs;
 }();
 
