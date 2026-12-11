@@ -67,3 +67,33 @@ TEST(crc32_known_value) {
     CHECK_EQ(crc32(s, 9), 0xCBF43926u);
     CHECK_EQ(crc32(s + 4, 5, crc32(s, 4)), 0xCBF43926u);
 }
+
+TEST(utf8_repairs_double_encoding) {
+    // "闫美强" as a station sent it: each UTF-8 byte taken for Latin-1 and encoded again.
+    std::string twice;
+    for (unsigned char byte : std::string("\xE9\x97\xAB\xE7\xBE\x8E\xE5\xBC\xBA")) {
+        char out[4];
+        twice.append(out, size_t(utf8::encode(byte, out)));
+    }
+    CHECK_EQ(utf8::repairDoubleEncoding(twice), std::string("\xE9\x97\xAB\xE7\xBE\x8E\xE5\xBC\xBA"));
+    // As AsiaFM sends "赵传 - 我": the A0 that ends 传 (E4 BC A0) came as a space.
+    std::string tidied;
+    for (unsigned char byte : std::string("\xE8\xB5\xB5\xE4\xBC - \xE6\x88\x91")) {
+        char out[4];
+        tidied.append(out, size_t(utf8::encode(byte, out)));
+    }
+    CHECK_EQ(utf8::repairDoubleEncoding(tidied), std::string("\xE8\xB5\xB5\xE4\xBC\xA0 - \xE6\x88\x91"));
+    tidied.clear();  // "传奇": the no-break space alone became the space
+    for (unsigned char byte : std::string("\xE4\xBC \xE5\xA5\x87")) {
+        char out[4];
+        tidied.append(out, size_t(utf8::encode(byte, out)));
+    }
+    CHECK_EQ(utf8::repairDoubleEncoding(tidied), std::string("\xE4\xBC\xA0\xE5\xA5\x87"));
+    // Left alone: proper UTF-8, plain ASCII, real Latin-1 accents, malformed input.
+    CHECK_EQ(utf8::repairDoubleEncoding("\xE9\x97\xAB - Song"), std::string("\xE9\x97\xAB - Song"));
+    CHECK_EQ(utf8::repairDoubleEncoding("Post Malone - Circles"), std::string("Post Malone - Circles"));
+    CHECK_EQ(utf8::repairDoubleEncoding("Beyonc\xC3\xA9"), std::string("Beyonc\xC3\xA9"));
+    CHECK_EQ(utf8::repairDoubleEncoding("Wei\xC3\x9F Rose"), std::string("Wei\xC3\x9F Rose"));
+    CHECK_EQ(utf8::repairDoubleEncoding("CAF\xC3\x89 Del Mar"), std::string("CAF\xC3\x89 Del Mar"));
+    CHECK_EQ(utf8::repairDoubleEncoding("a\xFF"), std::string("a\xFF"));
+}

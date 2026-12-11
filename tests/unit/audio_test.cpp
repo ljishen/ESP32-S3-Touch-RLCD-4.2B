@@ -297,19 +297,19 @@ TEST(audio_failed_track_is_skipped_once) {
 TEST(audio_radio_stations) {
     boot({});
     const std::vector<audio::Station> stations = audio::stations();
-    CHECK_EQ(stations.size(), 4u);
-    CHECK_EQ(stations[0].name, std::string("亚洲热歌台"));
-    CHECK_EQ(stations[2].name, std::string("BBC World Service"));
+    CHECK_EQ(stations.size(), 10u);
+    CHECK_EQ(stations[0].name, std::string("中国之声"));
+    CHECK_EQ(stations[9].name, std::string("BBC World Service"));
     for (const audio::Station& s : stations) CHECK(!s.description.empty());
 
     audio::playStation(1);
-    CHECK_EQ(host::mediaSource(), std::string("https://cn.onfm.org/audio/stream"));
+    CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/jjzs/index.m3u8"));
     CHECK_EQ(svc::settings::getInt(svc::settings::key::kLastStation), 1);
     run(300);
     audio::NowPlaying now = audio::snapshot();
     CHECK(now.source == Source::Radio);
-    CHECK_EQ(now.title, std::string("ONFM"));
-    CHECK_EQ(now.count, 4);
+    CHECK_EQ(now.title, std::string("经济之声"));
+    CHECK_EQ(now.count, 10);
     CHECK_EQ(now.durationMs, 0u);
     // A station that fails stops, with the reason; trying again starts it anew.
     host::failMedia("timeout");
@@ -318,20 +318,20 @@ TEST(audio_radio_stations) {
     CHECK(now.state == PlayState::Stopped);
     CHECK_EQ(now.error, std::string("timeout"));
     audio::toggle();
-    CHECK_EQ(host::mediaSource(), std::string("https://cn.onfm.org/audio/stream"));
+    CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/jjzs/index.m3u8"));
     CHECK(audio::snapshot().state == PlayState::Playing);
     host::failMedia("");
     run(300);
     CHECK(audio::snapshot().state == PlayState::Stopped);
     CHECK(!audio::snapshot().error.empty());
 
-    audio::playStation(3);
+    audio::playStation(9);
     audio::next();
     CHECK_EQ(audio::snapshot().index, 0);
     audio::previous();
-    CHECK_EQ(audio::snapshot().index, 3);
-    audio::playStation(4);
-    CHECK_EQ(audio::snapshot().index, 3);
+    CHECK_EQ(audio::snapshot().index, 9);
+    audio::playStation(10);
+    CHECK_EQ(audio::snapshot().index, 9);
 }
 
 TEST(audio_toggle_pauses_and_resumes) {

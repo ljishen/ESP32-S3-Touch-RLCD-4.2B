@@ -1,9 +1,11 @@
-// The media player: MP3 files from the card and MP3 streams over HTTP(S).
+// The media player: MP3 files from the card, and radio over HTTP(S): MP3 or
+// AAC streams, and HLS (a playlist of MPEG-TS segments with AAC in them, how
+// most stations in China broadcast).
 //
 // One task reads, decodes, brings the sound to 48 kHz mono and queues it for
 // the mixer. The queue is the only buffer: when it is full the task waits, so
 // a file is read at playing speed and a live stream is paced by its server.
-// Streams have their own connection instead of hal::http, whose single
+// Streams have their own connections instead of hal::http, whose single
 // transfer slot a radio station would hold for hours.
 #include <strings.h>
 
@@ -14,6 +16,7 @@
 #include <mutex>
 #include <string>
 
+#include "esp_aac_dec.h"
 #include "esp_ae_rate_cvt.h"
 #include "esp_audio_simple_dec.h"
 #include "esp_crt_bundle.h"
@@ -21,10 +24,13 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_mp3_dec.h"
+#include "impl/esp_ts_dec.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
 
+#include "core/hls.h"
+#include "core/utf8.h"
 #include "hal/audio.h"
 #include "hal/device.h"
 #include "hal/hal.h"
@@ -48,7 +54,7 @@ constexpr size_t kStreamReadBytes = 1024;
 // over a path that loses packets the sound arrives in bursts with gaps of a
 // second or two, and the queue (audioio::media, 8 s) has to bridge them.
 constexpr size_t kPrebufferSamples = audioio::kOutputRate * 3;
-constexpr size_t kPcmSamples = 1152 * 2;  // one MPEG frame, stereo
+constexpr size_t kPcmSamples = 1152 * 2;  // one MPEG frame, stereo; grown for HE-AAC
 constexpr int kConnectTimeoutMs = 8000;
 constexpr int kReadTimeoutMs = 1000;
 // A live stream that delivers nothing for this long is taken as dead.
@@ -59,6 +65,13 @@ constexpr int kStreamAttempts = 3;
 // the station): wait this long for it before an attempt counts.
 constexpr uint32_t kOfflineWaitMs = 20000;
 constexpr size_t kMaxTagBytes = 256 * 1024;  // tags with cover art; larger ones are skipped unread
+constexpr size_t kMaxPlaylistBytes = 64 * 1024;
+// An HLS station starts this many segments before the newest: the newest may
+// have only just begun, and the next has to exist by the time it has played.
+constexpr int kHlsLeadSegments = 3;
+// An HLS station whose playlist gains no segment for this many target
+// durations (a CDN serving a stale copy, a playlist that ended) is taken as dead.
+constexpr uint32_t kHlsStallTargets = 3;
 
 struct Shared {
     std::mutex mutex;
@@ -246,8 +259,20 @@ void readXing(FILE* file, FileInfo& info) {
 
 constexpr int kAgain = -2;  // nothing yet; ask again
 constexpr int kFailed = -1;
+constexpr int kEnd = -3;    // the whole body has been read
 
-// An HTTP stream, with the station's "now playing" texts taken out of it.
+enum class Format : uint8_t { Mp3, Aac, Ts };
+
+// What a response holds, by its Content-Type; `otherwise` when it does not say.
+Format formatOf(const std::string& contentType, Format otherwise) {
+    const auto is = [&](const char* type) { return strncasecmp(contentType.c_str(), type, strlen(type)) == 0; };
+    if (is("audio/mpeg") || is("audio/mp3")) return Format::Mp3;
+    if (is("audio/aac") || is("audio/aacp") || is("audio/x-aac")) return Format::Aac;
+    if (is("video/mp2t")) return Format::Ts;
+    return otherwise;
+}
+
+// An HTTP response, with a station's "now playing" texts taken out of it.
 class Stream {
 public:
     ~Stream() {
@@ -257,6 +282,7 @@ public:
     // Returns null on success, otherwise what went wrong.
     const char* open(const std::string& url, uint32_t generation) {
         generation_ = generation;
+        url_ = url;
         const std::string agent = std::string(hal::sys::model()) + "/" + hal::sys::version();
         esp_http_client_config_t config = {};
         config.url = url.c_str();
@@ -272,6 +298,8 @@ public:
         esp_http_client_set_header(client_, "Icy-MetaData", "1");
         for (int hop = 0;; ++hop) {
             metadataEvery_ = 0;
+            contentType_.clear();
+            location_.clear();
             if (esp_http_client_open(client_, 0) != ESP_OK) return "cannot connect";
             const int64_t length = esp_http_client_fetch_headers(client_);
             const int status = esp_http_client_get_status_code(client_);
@@ -280,6 +308,8 @@ public:
                 esp_http_client_set_redirection(client_) != ESP_OK) {
                 return "the station did not answer with audio";
             }
+            // esp_http_client_get_url() would drop the query string.
+            url_ = core::hls::resolve(url_, location_);
             esp_http_client_close(client_);
         }
         esp_http_client_set_timeout_ms(client_, kReadTimeoutMs);
@@ -287,10 +317,15 @@ public:
         return nullptr;
     }
 
+    // After open(): the Content-Type, and the URL after redirects.
+    const std::string& contentType() const { return contentType_; }
+    const std::string& url() const { return url_; }
+
     int read(uint8_t* buffer, size_t capacity) {
         const int count = esp_http_client_read(client_, reinterpret_cast<char*>(buffer), int(capacity));
         if (count == -ESP_ERR_HTTP_EAGAIN) return kAgain;
-        if (count <= 0) return kFailed;  // a live stream has no end
+        if (count == 0 && esp_http_client_is_complete_data_received(client_)) return kEnd;
+        if (count <= 0) return kFailed;
         if (metadataEvery_ == 0) return count;
         // Every metadataEvery_ bytes of sound: a length byte (in units of 16) and that much text.
         size_t kept = 0;
@@ -318,8 +353,14 @@ public:
 
 private:
     static esp_err_t onEvent(esp_http_client_event_t* event) {
-        if (event->event_id == HTTP_EVENT_ON_HEADER && strcasecmp(event->header_key, "icy-metaint") == 0) {
-            static_cast<Stream*>(event->user_data)->metadataEvery_ = size_t(strtoul(event->header_value, nullptr, 10));
+        if (event->event_id != HTTP_EVENT_ON_HEADER) return ESP_OK;
+        Stream* const self = static_cast<Stream*>(event->user_data);
+        if (strcasecmp(event->header_key, "icy-metaint") == 0) {
+            self->metadataEvery_ = size_t(strtoul(event->header_value, nullptr, 10));
+        } else if (strcasecmp(event->header_key, "content-type") == 0) {
+            self->contentType_ = event->header_value;
+        } else if (strcasecmp(event->header_key, "location") == 0) {
+            self->location_ = event->header_value;
         }
         return ESP_OK;
     }
@@ -332,7 +373,8 @@ private:
         const size_t from = start + sizeof(kKey) - 1;
         const size_t end = metadata_.find("';", from);
         std::string title = metadata_.substr(from, end == std::string::npos ? end : end - from);
-        if (!validUtf8(title)) title.clear();
+        // Some stations (AsiaFM) send UTF-8 encoded twice.
+        title = validUtf8(title) ? core::utf8::repairDoubleEncoding(title) : std::string();
         update(generation_, [&](Shared& s) { s.status.title = title; });
     }
 
@@ -342,37 +384,66 @@ private:
     size_t untilMetadata_ = 0;
     size_t metadataLeft_ = 0;
     std::string metadata_;
+    std::string contentType_;
+    std::string location_;
+    std::string url_;
 };
 
 // ---- Decoding ---------------------------------------------------------------
 
 enum class Outcome : uint8_t { Continue, Interrupted, Failed };
 
-// MP3 in, 48 kHz mono out into the mixer's queue.
+// MP3, AAC or MPEG-TS in, 48 kHz mono out into the mixer's queue.
 class Decoder {
 public:
-    Decoder()
-        : pcm_(static_cast<int16_t*>(heap_caps_malloc(kPcmSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM))) {}
+    Decoder() : carry_(static_cast<uint8_t*>(heap_caps_malloc(kCarryBytes, MALLOC_CAP_SPIRAM))) { grow(kPcmSamples); }
     ~Decoder() {
         close();
         heap_caps_free(pcm_);
         heap_caps_free(converted_);
+        heap_caps_free(carry_);
     }
 
-    bool open() {
+    bool open(Format format = Format::Mp3) {
         close();
         esp_audio_simple_dec_cfg_t config = {};
-        config.dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_MP3;
-        return pcm_ && esp_audio_simple_dec_open(&config, &decoder_) == ESP_AUDIO_ERR_OK;
+        // HE-AAC (AAC+), which many stations send, needs its decoder asked for.
+        esp_aac_dec_cfg_t aac = {};
+        aac.aac_plus_enable = true;
+        esp_ts_dec_cfg_t ts = {};
+        ts.aac_plus_enable = true;
+        switch (format) {
+        case Format::Mp3: config.dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_MP3; break;
+        case Format::Aac:
+            config.dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_AAC;
+            config.dec_cfg = &aac;
+            config.cfg_size = sizeof(aac);
+            break;
+        case Format::Ts:
+            config.dec_type = ESP_AUDIO_SIMPLE_DEC_TYPE_TS;
+            config.dec_cfg = &ts;
+            config.cfg_size = sizeof(ts);
+            break;
+        }
+        format_ = format;
+        return pcm_ && carry_ && esp_audio_simple_dec_open(&config, &decoder_) == ESP_AUDIO_ERR_OK;
     }
+
+    bool isOpen(Format format) const { return decoder_ && format_ == format; }
 
     uint32_t bitrate() const { return bitrate_; }
 
-    // Decodes `length` bytes and queues the sound. `interrupted` is asked while
-    // the queue is full.
+    // Decodes `length` bytes (at most kInputBytes) and queues the sound.
+    // `interrupted` is asked while the queue is full.
     template <typename Interrupted>
     Outcome feed(uint8_t* data, size_t length, bool last, uint32_t generation, Interrupted interrupted) {
-        if (!decoder_) return Outcome::Failed;
+        if (!decoder_ || length > kInputBytes) return Outcome::Failed;
+        if (carried_ > 0) {
+            memcpy(carry_ + carried_, data, length);
+            data = carry_;
+            length += carried_;
+            carried_ = 0;
+        }
         esp_audio_simple_dec_raw_t raw = {};
         raw.buffer = data;
         raw.len = uint32_t(length);
@@ -380,11 +451,23 @@ public:
         while (raw.len > 0) {
             esp_audio_simple_dec_out_t out = {};
             out.buffer = reinterpret_cast<uint8_t*>(pcm_);
-            out.len = kPcmSamples * sizeof(int16_t);
-            if (esp_audio_simple_dec_process(decoder_, &raw, &out) != ESP_AUDIO_ERR_OK || raw.consumed > raw.len ||
-                (raw.consumed == 0 && out.decoded_size == 0)) {
-                return Outcome::Failed;
+            out.len = uint32_t(pcmCapacity_ * sizeof(int16_t));
+            const esp_audio_err_t result = esp_audio_simple_dec_process(decoder_, &raw, &out);
+            if (result == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && out.needed_size > out.len) {
+                // Nothing was taken; the frame is decoded again into the larger buffer.
+                if (!grow((out.needed_size + 1) / sizeof(int16_t))) return Outcome::Failed;
+                continue;
             }
+            if (result == ESP_AUDIO_ERR_OK && raw.consumed == 0 && out.decoded_size == 0) {
+                // The TS parser takes whole packets only: the rest waits for
+                // the next bytes. More than a read's worth means it is stuck.
+                if (last) break;
+                if (raw.len > kInputBytes) return Outcome::Failed;
+                memmove(carry_, raw.buffer, raw.len);
+                carried_ = raw.len;
+                break;
+            }
+            if (result != ESP_AUDIO_ERR_OK || raw.consumed > raw.len) return Outcome::Failed;
             raw.buffer += raw.consumed;
             raw.len -= raw.consumed;
             if (out.decoded_size == 0) continue;
@@ -440,7 +523,18 @@ public:
     }
 
 private:
+    bool grow(size_t samples) {
+        int16_t* const pcm = static_cast<int16_t*>(heap_caps_malloc(samples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+        if (!pcm) return false;
+        heap_caps_free(pcm_);
+        pcm_ = pcm;
+        pcmCapacity_ = samples;
+        rate_ = 0;  // the converter's output is sized for the input: set up again
+        return true;
+    }
+
     void close() {
+        carried_ = 0;
         if (decoder_) esp_audio_simple_dec_close(decoder_);
         if (converter_) esp_ae_rate_cvt_close(converter_);
         decoder_ = nullptr;
@@ -463,7 +557,7 @@ private:
         config.perf_type = ESP_AE_RATE_CVT_PERF_TYPE_SPEED;
         uint32_t most = 0;
         if (esp_ae_rate_cvt_open(&config, &converter_) != ESP_AE_ERR_OK ||
-            esp_ae_rate_cvt_get_max_out_sample_num(converter_, kPcmSamples / 2, &most) != ESP_AE_ERR_OK) {
+            esp_ae_rate_cvt_get_max_out_sample_num(converter_, uint32_t(pcmCapacity_), &most) != ESP_AE_ERR_OK) {
             return false;
         }
         if (most > convertedCapacity_) {
@@ -478,9 +572,15 @@ private:
     esp_ae_rate_cvt_handle_t converter_ = nullptr;
     uint32_t rate_ = 0;
     uint32_t bitrate_ = 0;
-    int16_t* pcm_;
+    Format format_ = Format::Mp3;
+    int16_t* pcm_ = nullptr;
+    size_t pcmCapacity_ = 0;
     int16_t* converted_ = nullptr;
     uint32_t convertedCapacity_ = 0;
+    // Input the parser left for later, then the next read appended to it.
+    static constexpr size_t kCarryBytes = 2 * kInputBytes;
+    uint8_t* carry_;
+    size_t carried_ = 0;
 };
 
 // Drops what is queued and restarts the position count at `positionMs`. Call
@@ -550,9 +650,137 @@ void playFile(const std::string& source, uint32_t generation, uint8_t* input) {
     update(generation, [](Shared& s) { s.status.state = State::Ended; });
 }
 
+// Marks the station as filling when the queue has run dry. Call after a read,
+// which is where it runs dry: before one, the queue has just been written to
+// and is never seen empty.
+void noteDry() {
+    if (!buffering && audioio::media().size() == 0) {
+        buffering = true;
+        applyGate(false);
+    }
+}
+
+// Plays `stream` until its body ends (`ended`), the source is replaced or
+// paused (null), or it fails (the reason).
+const char* pump(Stream& stream, Decoder& decoder, uint32_t generation, uint8_t* input, bool& ended) {
+    ended = false;
+    uint32_t lastData = hal::millis();
+    while (current(generation) && !paused()) {
+        const int count = stream.read(input, kStreamReadBytes);
+        noteDry();
+        if (count == kEnd) {
+            ended = true;
+            return nullptr;
+        }
+        if (count == kAgain) {
+            if (hal::millis() - lastData > uint32_t(kStallMs)) return "the stream stalled";
+            continue;
+        }
+        if (count == kFailed) return "the connection was lost";
+        lastData = hal::millis();
+        const Outcome outcome = decoder.feed(input, size_t(count), false, generation,
+                                             [&] { return !current(generation) || paused(); });
+        if (outcome == Outcome::Failed) return "the stream cannot be decoded";
+        if (outcome == Outcome::Interrupted) return nullptr;
+    }
+    return nullptr;
+}
+
+// A station that sends one endless response (Icecast, SHOUTcast).
+const char* playContinuous(const std::string& source, uint32_t generation, uint8_t* input) {
+    Stream stream;
+    if (const char* error = stream.open(source, generation)) return error;
+    Decoder decoder;
+    if (!decoder.open(formatOf(stream.contentType(), Format::Mp3))) return "no decoder";
+    bool ended = false;
+    const char* error = pump(stream, decoder, generation, input, ended);
+    return ended ? "the connection was lost" : error;  // a live stream has no end
+}
+
+// Reads a whole playlist into `text`; the URL it came from after redirects
+// goes to `url`.
+const char* fetchPlaylist(std::string& url, uint32_t generation, uint8_t* input, std::string& text) {
+    Stream stream;
+    if (const char* error = stream.open(url, generation)) return error;
+    url = stream.url();
+    text.clear();
+    for (const uint32_t start = hal::millis(); current(generation);) {
+        const int count = stream.read(input, kInputBytes);
+        if (count == kEnd) return nullptr;
+        if (count == kFailed) return "the playlist was cut off";
+        if (count > 0) text.append(reinterpret_cast<const char*>(input), size_t(count));
+        if (text.size() > kMaxPlaylistBytes) return "the playlist is too large";
+        if (hal::millis() - start > uint32_t(kStallMs)) return "the playlist stalled";
+    }
+    return nullptr;
+}
+
+// Waits up to `ms` while the source stays current and unpaused.
+void waitFor(uint32_t generation, uint32_t ms) {
+    for (const uint32_t since = hal::millis(); current(generation) && !paused() && hal::millis() - since < ms;) {
+        noteDry();
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
+    }
+}
+
+// An HLS station: its playlist is read again and again, and each new segment
+// is fetched and played in turn. `next` is the sequence number of the segment
+// to play next, kept across reconnections: one that broke off is played again
+// from its start, and the station goes on from there instead of from its newest.
+const char* playSegmented(const std::string& source, uint32_t generation, uint8_t* input, int64_t& next) {
+    std::string url = source;
+    Decoder decoder;
+    uint32_t lastNew = hal::millis();  // when a segment last appeared
+    for (int variants = 0; current(generation) && !paused();) {
+        std::string text;
+        const uint32_t loaded = hal::millis();
+        if (const char* error = fetchPlaylist(url, generation, input, text)) return error;
+        if (!current(generation)) return nullptr;
+        core::hls::Playlist list;
+        if (!core::hls::parse(text, url, list)) return "the playlist cannot be played";
+        if (!list.variant.empty()) {
+            if (++variants > 2) return "the playlist names only playlists";
+            url = list.variant;
+            continue;
+        }
+        const int64_t first = list.firstSequence;
+        const int64_t newest = first + int64_t(list.segments.size()) - 1;
+        // A first start, a station that started its numbering over, or one
+        // fallen so far behind that its segments are gone: join near the newest.
+        // A few segments short of `next` is a CDN node that lags the last one:
+        // wait for it instead of playing again what was heard.
+        if (next < first || next > newest + kHlsLeadSegments) {
+            next = std::max(first, newest - (kHlsLeadSegments - 1));
+        }
+        const bool fresh = next <= newest;
+        if (!fresh && hal::millis() - lastNew > kHlsStallTargets * list.targetMs) return "the stream stalled";
+        for (; next <= newest && current(generation) && !paused(); ++next) {
+            Stream stream;
+            if (const char* error = stream.open(list.segments[size_t(next - first)], generation)) return error;
+            const Format format = formatOf(stream.contentType(), Format::Ts);
+            // One decoder across segments: they continue one another.
+            if (!decoder.isOpen(format) && !decoder.open(format)) return "no decoder";
+            bool ended = false;
+            if (const char* error = pump(stream, decoder, generation, input, ended)) return error;
+            if (!ended) return nullptr;
+        }
+        // Counted from the end of the segments just played, which took as long as they last.
+        if (fresh) lastNew = hal::millis();
+        // RFC 8216 6.3.4: reload after the target duration, or half of it when
+        // the playlist had nothing new, counted from the last load.
+        const uint32_t wait = fresh ? list.targetMs : list.targetMs / 2;
+        const uint32_t spent = hal::millis() - loaded;
+        if (spent < wait) waitFor(generation, wait - spent);
+    }
+    return nullptr;
+}
+
 void playStream(const std::string& source, uint32_t generation, uint8_t* input) {
+    const bool segmented = core::hls::isPlaylist(source);
+    int64_t next = -1;  // HLS: the segment to play next
     for (int attempt = 1; current(generation); ++attempt) {
         // A paused station is left; live radio has nothing to resume from.
+        if (paused()) next = -1;
         while (paused() && current(generation)) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
         if (!current(generation)) return;
         const auto online = [] { return hal::wifi::status().state == hal::wifi::State::Connected; };
@@ -566,33 +794,9 @@ void playStream(const std::string& source, uint32_t generation, uint8_t* input) 
         if (!error) {
             hal::sys::holdAwake(true);  // between packets too: sleep would stall the stream
             board::wifiPowerSave(false);
-            Stream stream;
-            Decoder decoder;
-            error = decoder.open() ? stream.open(source, generation) : "no decoder";
             const uint32_t opened = hal::millis();
-            uint32_t lastData = opened;
-            while (!error && current(generation) && !paused()) {
-                const int count = stream.read(input, kStreamReadBytes);
-                // After the read, which is where the queue runs dry: before it,
-                // the queue has just been written to and is never seen empty.
-                if (!buffering && audioio::media().size() == 0) {
-                    buffering = true;
-                    applyGate(false);
-                }
-                if (count == kAgain) {
-                    if (hal::millis() - lastData > uint32_t(kStallMs)) error = "the stream stalled";
-                    continue;
-                }
-                if (count == kFailed) {
-                    error = "the connection was lost";
-                    break;
-                }
-                lastData = hal::millis();
-                const Outcome outcome = decoder.feed(input, size_t(count), false, generation,
-                                                     [&] { return !current(generation) || paused(); });
-                if (outcome == Outcome::Failed) error = "the stream is not MP3";
-                if (outcome == Outcome::Interrupted) break;
-            }
+            error = segmented ? playSegmented(source, generation, input, next)
+                              : playContinuous(source, generation, input);
             playedMs = hal::millis() - opened;
             board::wifiPowerSave(true);
             hal::sys::holdAwake(false);
@@ -618,6 +822,8 @@ void playStream(const std::string& source, uint32_t generation, uint8_t* input) 
 
 void player(void*) {
     esp_mp3_dec_register();
+    esp_aac_dec_register();
+    esp_ts_dec_register();
     uint8_t* const input = static_cast<uint8_t*>(heap_caps_malloc(kInputBytes, MALLOC_CAP_SPIRAM));
     configASSERT(input);
     uint32_t played = 0;

@@ -203,8 +203,8 @@ TEST(mcp_timer_tools_start_and_cancel) {
 TEST(mcp_music_control_drives_the_player) {
     boot();
     const Json played = Json::parse(text(call("self.music.control", Json::object().set("action", "play_radio").set("station", 2))));
-    CHECK_EQ(played["title"].asString(), std::string("BBC World Service"));
-    CHECK_EQ(host::mediaSource(), std::string("http://stream.live.vc.bbcmedia.co.uk/bbc_world_service"));
+    CHECK_EQ(played["title"].asString(), std::string("音乐之声"));
+    CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/yyzs/index.m3u8"));
     call("self.music.control", Json::object().set("action", "next"));
     CHECK_EQ(svc::audio::snapshot().index, 3);
     call("self.music.control", Json::object().set("action", "previous"));
@@ -219,9 +219,9 @@ TEST(mcp_music_control_drives_the_player) {
     CHECK_EQ(svc::audio::snapshot().index, 2);
     // A station saved by a firmware with a longer list: the last one now.
     svc::audio::stop();
-    svc::settings::setInt(svc::settings::key::kLastStation, 5);
+    svc::settings::setInt(svc::settings::key::kLastStation, 15);
     call("self.music.control", Json::object().set("action", "play_radio"));
-    CHECK_EQ(svc::audio::snapshot().index, 3);
+    CHECK_EQ(svc::audio::snapshot().index, 9);
 }
 
 TEST(mcp_screen_open_goes_through_the_shell_hook_on_the_ui_turn) {

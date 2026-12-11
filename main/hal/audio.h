@@ -32,7 +32,8 @@ struct Status {
     std::string artist;
     std::string error;         // short reason when Failed
 };
-// Starts playing an MP3 file ("/sd/...") or an http(s) stream. Returns at once;
+// Starts playing an MP3 file ("/sd/...") or an http(s) station: an MP3 or AAC
+// stream, or an HLS playlist (".m3u8") of MPEG-TS segments. Returns at once;
 // follow progress through status(). Replaces whatever was playing.
 void play(const std::string& source);
 void pause();

@@ -477,7 +477,7 @@ TEST(assistant_full_conversation_in_each_protocol_version) {
         CHECK_EQ(host::playedFrames(), 7u);
         CHECK_EQ(host::activePcmVoices(), 1);  // the closing sound
         run(300);
-        CHECK_EQ(host::mediaSource(), std::string("http://media-ice.musicradio.com/ClassicFMMP3"));  // music is back
+        CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/wyzs/index.m3u8"));  // music is back
     }
 }
 

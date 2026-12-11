@@ -27,8 +27,8 @@ SONGS = ["01 - 周杰伦 - 晴天.mp3", "02 - 陈奕迅 - 十年.mp3", "03 Moon 
          "Kind of Blue/01 - Miles Davis - So What.mp3",
          "夜曲/01 - 周杰伦 - 夜曲.mp3", "夜曲/02 - 周杰伦 - 发如雪.mp3"]
 TITLES = ["晴天", "十年", "Moon River", "Something About Us", "So What", "夜曲", "发如雪"]
-BBC = 2           # a station in the middle of the list
-STATIONS = 4
+STATION = 2       # a station in the middle of the list
+STATIONS = 10
 
 TAB_LIBRARY, TAB_RADIO = (168, 266), (232, 266)
 MINI, MINI_PLAY, MINI_NEXT = (150, 218), (328, 218), (366, 218)
@@ -317,9 +317,9 @@ def test_radio(sim):
     # Buffering: the row spins and the status line says so, until sound arrives.
     sim.request("media loading 3000")
     sim.settle(False)  # a spinner never settles
-    sim.tap(*row(sim, BBC))
+    sim.tap(*row(sim, STATION))
     sim.advance(600)
-    expect(sim, music_source="radio", music_index=BBC, music_state="loading", music_title="BBC World Service",
+    expect(sim, music_source="radio", music_index=STATION, music_state="loading", music_title="音乐之声",
            music_status="正在缓冲…", music_mini=True)
     shot(sim, "13_radio_buffering")
     sim.tap(*MINI)
@@ -329,16 +329,16 @@ def test_radio(sim):
     sim.advance(2500)
     sim.settle(True)
     sim.advance(300)
-    expect(sim, music_state="playing", music_status="英国 · 国际新闻", music_dur=0, music_elapsed="")
+    expect(sim, music_state="playing", music_status="央广 · 流行音乐", music_dur=0, music_elapsed="")
     shot(sim, "15_now_live")
     assert_idle(sim, "a radio stream playing")
     sim.request("media loading 0")
 
     # Next and previous step through the stations; pausing a stream leaves it.
     sim.tap(*NEXT)
-    expect(sim, music_index=BBC + 1, music_title="Classic FM", music_state="playing")
+    expect(sim, music_index=STATION + 1, music_title="文艺之声", music_state="playing")
     sim.tap(*PREVIOUS)
-    expect(sim, music_index=BBC, music_state="playing")
+    expect(sim, music_index=STATION, music_state="playing")
     sim.tap(*PLAY)
     expect(sim, music_state="stopped", music_source="radio", music_error="")
     shot(sim, "16_now_radio_stopped")
@@ -354,7 +354,7 @@ def test_radio(sim):
     shot(sim, "18_radio_stream_failed")
     assert_idle(sim, "a failed station")
     # Tapping the row tries again.
-    tap_row(sim, BBC)
+    tap_row(sim, STATION)
     expect(sim, music_state="playing", music_error="", music_sheet=False)
     sim.request("media fail")
     sim.advance(1000)
@@ -365,13 +365,13 @@ def test_radio(sim):
     expect(sim, overlay="none", music_tab="radio")
     row(sim, STATIONS - 1)  # the note is under the last station
     shot(sim, "19_radio_offline")
-    tap_row(sim, BBC)
-    expect(sim, overlay="modal", music_state="stopped", music_index=BBC)
+    tap_row(sim, STATION)
+    expect(sim, overlay="modal", music_state="stopped", music_index=STATION)
     shot(sim, "20_radio_offline_alert")
     sim.tap(ALERT_LEFT, alert_button_y(sim))  # Cancel
     sim.advance(500)
     expect(sim, overlay="none", app="music")
-    tap_row(sim, BBC)
+    tap_row(sim, STATION)
     sim.tap(ALERT_RIGHT, alert_button_y(sim))  # Settings
     sim.advance(800)
     expect(sim, app="settings", screen="无线局域网")
@@ -380,8 +380,8 @@ def test_radio(sim):
     sim.advance(600)
     sim.tap(*TAB_RADIO)
     sim.advance(300)
-    tap_row(sim, BBC)
-    expect(sim, music_state="playing", music_index=BBC, overlay="none")
+    tap_row(sim, STATION)
+    expect(sim, music_state="playing", music_index=STATION, overlay="none")
 
 
 def test_background(sim):
@@ -410,7 +410,7 @@ def test_background(sim):
     # A station keeps the dock while the library is empty.
     sim.tap(*TAB_RADIO)
     sim.advance(300)
-    tap_row(sim, BBC)
+    tap_row(sim, STATION)
     sim.tap(*TAB_LIBRARY)
     sim.advance(300)
     expect(sim, music_empty="nocard", music_mini=True, music_source="radio", music_state="playing")
@@ -481,14 +481,14 @@ def test_english(sim):
     sim.settle(False)
     sim.tap(*row(sim, STATIONS - 1))
     sim.advance(600)
-    expect(sim, music_status="Buffering…", music_title="Classic FM")
+    expect(sim, music_status="Buffering…", music_title="BBC World Service")
     shot(sim, "en_radio_buffering")
     sim.advance(3000)
     sim.settle(True)
     sim.request("media loading 0")
     sim.tap(*MINI)
     sim.advance(500)
-    expect(sim, music_state="playing", music_status="UK · classical music")
+    expect(sim, music_state="playing", music_status="BBC · world news")
     shot(sim, "en_now_live")
     sim.request("media fail")
     sim.advance(1000)

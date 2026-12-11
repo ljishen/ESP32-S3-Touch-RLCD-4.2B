@@ -31,17 +31,28 @@ struct StationDef {
     const char* aboutEn;
     const char* url;
 };
-// Each was heard playing in real time for a minute on the board, from a network
-// in mainland China without a proxy. Stations abroad that a Chinese network
-// reaches slowly (SomaFM, Radio France, Radio Paradise) were left out.
+// Each played for a minute on the board, from a network in mainland China
+// without a proxy, with the queue never running dry and the position keeping
+// pace with the clock. The national broadcasters (CNR, CRI) send HLS with AAC,
+// AsiaFM AAC or MP3 over Icecast. Stations abroad that a Chinese network
+// reaches slowly (SomaFM, Radio France, Radio Paradise, Classic FM) were left
+// out, and so were the Qingting FM relays, which send a 64 kbps stream at about
+// 40 kbps.
 constexpr StationDef kStations[] = {
+    {"中国之声", "CNR Voice of China", "央广 · 新闻综合", "CNR · news", "http://ngcdn001.cnr.cn/live/zgzs/index.m3u8"},
+    {"经济之声", "CNR Business Radio", "央广 · 财经", "CNR · business", "http://ngcdn001.cnr.cn/live/jjzs/index.m3u8"},
+    {"音乐之声", "CNR Music Radio", "央广 · 流行音乐", "CNR · pop music", "http://ngcdn001.cnr.cn/live/yyzs/index.m3u8"},
+    {"文艺之声", "CNR Arts Radio", "央广 · 文艺", "CNR · arts and culture", "http://ngcdn001.cnr.cn/live/wyzs/index.m3u8"},
+    {"老年之声", "CNR Seniors Radio", "央广 · 中老年", "CNR · for older listeners",
+     "http://ngcdn001.cnr.cn/live/lnzs/index.m3u8"},
+    {"环球资讯", "CRI News Radio", "国际台 · 国际新闻", "CRI · world news", "http://sk.cri.cn/905.m3u8"},
     {"亚洲热歌台", "AsiaFM Hot Hits", "AsiaFM · 华语流行", "AsiaFM · Chinese pop",
      "http://hot.asiafm.net:8000/asiafm"},
-    {"ONFM", "ONFM", "流行音乐", "Pop music", "https://cn.onfm.org/audio/stream"},
+    {"亚洲经典台", "AsiaFM Classics", "AsiaFM · 经典金曲", "AsiaFM · golden oldies", "http://goldfm.cn:8000/goldfm"},
+    {"亚洲粤语台", "AsiaFM Cantonese", "AsiaFM · 粤语歌曲", "AsiaFM · Cantonese songs",
+     "http://yyt.asiafm.net:8000/asiafm"},
     {"BBC World Service", "BBC World Service", "英国 · 国际新闻", "BBC · world news",
      "http://stream.live.vc.bbcmedia.co.uk/bbc_world_service"},
-    {"Classic FM", "Classic FM", "英国 · 古典音乐", "UK · classical music",
-     "http://media-ice.musicradio.com/ClassicFMMP3"},
 };
 constexpr int kStationCount = static_cast<int>(std::size(kStations));
 

@@ -53,4 +53,44 @@ int encode(uint32_t c, char* out) {
     return extra + 1;
 }
 
+std::string repairDoubleEncoding(std::string_view s) {
+    std::string bytes;
+    bool high = false;
+    for (size_t i = 0; i < s.size();) {
+        const uint32_t c = decodeNext(s, i);
+        // Beyond Latin-1 (malformed input included): not double-encoded.
+        if (c > 0xFF) return std::string(s);
+        high |= c >= 0x80;
+        bytes += static_cast<char>(c);
+    }
+    if (!high) return std::string(s);
+    // Servers that tidy whitespace turn the no-break space U+00A0 into a
+    // space and merge it with a space after it, so a character ending in byte
+    // A0 ("传": E4 BC A0) arrives one byte short with a space after it. Before
+    // ASCII (" - ") the space was a real one too; between characters it was not.
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        const uint8_t lead = static_cast<uint8_t>(bytes[i]);
+        const size_t extra = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0;
+        size_t have = 0;
+        while (have < extra && i + 1 + have < bytes.size() &&
+               (static_cast<uint8_t>(bytes[i + 1 + have]) & 0xC0) == 0x80) {
+            ++have;
+        }
+        const size_t space = i + 1 + have;
+        // Only three- and four-byte characters (CJK): a two-byte lead before a
+        // space is Latin-1 text such as "Weiß Rose", which is not double-encoded.
+        if (extra >= 2 && have + 1 == extra && space < bytes.size() && bytes[space] == ' ') {
+            const bool between = space + 1 < bytes.size() && static_cast<uint8_t>(bytes[space + 1]) >= 0x80;
+            if (between) bytes[space] = static_cast<char>(0xA0);
+            else bytes.insert(space, 1, static_cast<char>(0xA0));
+            have += 1;
+        }
+        i += have;
+    }
+    for (size_t i = 0; i < bytes.size();) {
+        if (decodeNext(bytes, i) == kReplacement) return std::string(s);
+    }
+    return bytes;
+}
+
 }  // namespace core::utf8

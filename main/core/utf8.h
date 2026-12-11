@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace core::utf8 {
@@ -23,6 +24,11 @@ std::string_view truncate(std::string_view s, size_t maxCodePoints);
 
 // Writes the encoding of `codePoint` to `out` (room for 4 bytes); returns the byte count.
 int encode(uint32_t codePoint, char* out);
+
+// Undoes a second encoding: UTF-8 that something read as Latin-1 and encoded
+// again, so "你" (E4 BD A0) arrives as "Ã¤Â½Â ". A no-break space the sender
+// turned into a space is put back. Other text is returned as is.
+std::string repairDoubleEncoding(std::string_view s);
 
 // Ideographs, kana, hangul, CJK punctuation and full-width forms: characters that
 // may be broken between without a space.

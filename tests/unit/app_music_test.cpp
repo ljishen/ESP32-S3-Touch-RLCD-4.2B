@@ -117,7 +117,7 @@ TEST(music_status_line_follows_a_station_through_buffering_and_failure) {
     beginServices();
     runFor(50);
     host::setMediaLoadDelay(2000);
-    audio::playStation(3);  // the last station
+    audio::playStation(9);  // the last station
     runFor(300);
     audio::NowPlaying now = audio::snapshot();
     CHECK(now.state == audio::PlayState::Loading);

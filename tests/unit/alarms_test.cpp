@@ -631,6 +631,6 @@ TEST(alarms_ringing_pauses_music_and_gives_it_back) {
     CHECK_EQ(host::mediaSource(), std::string(""));
     alarms::stopRinging();
     run(300);
-    CHECK_EQ(host::mediaSource(), std::string("http://media-ice.musicradio.com/ClassicFMMP3"));
+    CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/wyzs/index.m3u8"));
     CHECK(svc::audio::snapshot().state == svc::audio::PlayState::Playing);
 }
