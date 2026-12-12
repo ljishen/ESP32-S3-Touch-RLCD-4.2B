@@ -68,14 +68,16 @@ def install(storage):
         shutil.copy(os.path.join(FIXTURES, module + ".wasm"), os.path.join(package, "app.wasm"))
         shutil.copy(os.path.join(COUNTER, "icon.pbm"), package)
         with open(os.path.join(package, "manifest.json"), "w") as f:
-            json.dump({"id": app_id, "api": 1, "name": {"zh": zh, "en": en}}, f, ensure_ascii=False)
+            json.dump({"id": app_id, "version": "1.0.0", "api": 1, "name": {"zh": zh, "en": en}}, f,
+                      ensure_ascii=False)
     # "clock" is a built-in app's id. Home has four free places: counter, deep, spin
     # and zz1 take them, so zz2 is left out.
     for app_id, zh, en in [("clock", "冒名", "Impostor"), ("zz1", "一号", "One"), ("zz2", "二号", "Two")]:
         package = os.path.join(apps, app_id)
         shutil.copytree(COUNTER, package)
         with open(os.path.join(package, "manifest.json"), "w") as f:
-            json.dump({"id": app_id, "api": 1, "name": {"zh": zh, "en": en}}, f, ensure_ascii=False)
+            json.dump({"id": app_id, "version": "1.0.0", "api": 1, "name": {"zh": zh, "en": en}}, f,
+                      ensure_ascii=False)
     broken = os.path.join(apps, "broken")
     os.makedirs(broken)
     with open(os.path.join(broken, "manifest.json"), "w") as f:

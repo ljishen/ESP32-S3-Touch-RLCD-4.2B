@@ -339,6 +339,7 @@ TEST(wasm_package_is_read_and_checked) {
     CHECK_EQ(package.id, std::string("counter"));
     CHECK_EQ(package.nameZh, std::string("计数器"));
     CHECK_EQ(package.nameEn, std::string("Counter"));
+    CHECK_EQ(package.version, std::string("1.0.0"));
     CHECK_EQ(package.glyph.width, 30);
     CHECK_EQ(package.glyphBits.size(), size_t{4 * 30});
     // The centre of the plus is ink; the corner is paper.
@@ -350,17 +351,37 @@ TEST(wasm_package_is_read_and_checked) {
     CHECK(!wasm::readPackage("/data/apps/other", package, error));
     CHECK(!error.empty());
 
-    // A broken manifest, a wrong api, a missing icon.
-    std::ofstream(dir + "/manifest.json") << "{\"id\": \"counter\", \"api\": 2, \"name\": {\"zh\": \"a\", \"en\": \"a\"}}";
-    CHECK(!wasm::readPackage("/data/apps/counter", package, error));
-    CHECK_EQ(error, std::string("manifest api is not 1"));
-    std::ofstream(dir + "/manifest.json") << "{\"id\": \"counter\", \"api\": 1, \"name\": {\"zh\": \"\", \"en\": \"a\"}}";
+    // The manifest's fields, one broken at a time.
+    auto manifest = [&](const std::string& fields) {
+        std::ofstream(dir + "/manifest.json")
+            << "{\"id\": \"counter\", \"name\": {\"zh\": \"a\", \"en\": \"a\"}, " << fields << "}";
+        return wasm::readPackage("/data/apps/counter", package, error);
+    };
+    CHECK(manifest("\"version\": \"2.10.0\", \"api\": 1"));
+    CHECK_EQ(package.version, std::string("2.10.0"));
+    CHECK(manifest("\"version\": \"1.0.0\", \"api\": 1, \"permissions\": []"));
+    // api is the lowest level the app needs: one this host does not reach is refused.
+    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 2"));
+    CHECK_EQ(error, "manifest api must be 1 to " + std::to_string(wasm::kApiLevel));
+    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 0"));
+    CHECK(!manifest("\"version\": \"1.0.0\""));
+    CHECK(manifest("\"version\": \"0.999999999.10\", \"api\": 1"));
+    for (const char* version : {"", "1.0", "1.0.0.0", "1..0", "1.0.0-beta", "v1.0.0", ".1.0", "1.0.", "01.0.0",
+                                "1.1234567890.0"}) {
+        CHECK(!manifest("\"version\": \"" + std::string(version) + "\", \"api\": 1"));
+        CHECK_EQ(error, std::string("version must be MAJOR.MINOR.PATCH"));
+    }
+    CHECK(!manifest("\"api\": 1"));
+    // permissions is reserved: asking for any is refused until the host grants one.
+    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 1, \"permissions\": [\"network\"]"));
+    CHECK_EQ(error, std::string("permissions are not supported yet"));
+    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 1, \"permissions\": \"network\""));
+    std::ofstream(dir + "/manifest.json") << "{\"id\": \"counter\", \"version\": \"1.0.0\", \"api\": 1, \"name\": {\"zh\": \"\", \"en\": \"a\"}}";
     CHECK(!wasm::readPackage("/data/apps/counter", package, error));
     std::ofstream(dir + "/manifest.json") << "not json";
     CHECK(!wasm::readPackage("/data/apps/counter", package, error));
     stdfs::remove(dir + "/icon.pbm");
-    std::ofstream(dir + "/manifest.json") << "{\"id\": \"counter\", \"api\": 1, \"name\": {\"zh\": \"a\", \"en\": \"a\"}}";
-    CHECK(!wasm::readPackage("/data/apps/counter", package, error));
+    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 1"));
     CHECK_EQ(error, std::string("icon.pbm must be a 30 x 30 binary PBM"));
 }
 

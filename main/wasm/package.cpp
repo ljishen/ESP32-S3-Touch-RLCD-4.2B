@@ -23,6 +23,25 @@ bool validId(const std::string& id) {
                        [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
 }
 
+// MAJOR.MINOR.PATCH, each part 1 to 9 digits without a leading zero: what
+// svc::update::compareVersions orders, and one spelling for each version.
+bool validVersion(const std::string& version) {
+    int parts = 0;
+    size_t digits = 0;
+    char first = 0;
+    for (char c : version) {
+        if (c >= '0' && c <= '9') {
+            if (digits == 0) first = c;
+            if (++digits > 9 || (digits == 2 && first == '0')) return false;
+        } else if (c != '.' || digits == 0 || ++parts == 3) {
+            return false;
+        } else {
+            digits = 0;
+        }
+    }
+    return parts == 2 && digits > 0;
+}
+
 bool validName(const std::string& name) {
     return !name.empty() && name.size() <= kMaxNameBytes;
 }
@@ -90,8 +109,19 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
         error = "manifest.json is not a JSON object";
         return false;
     }
-    if (manifest["api"].asInt(-1) != kApiVersion) {
-        error = "manifest api is not " + std::to_string(kApiVersion);
+    // An app built for a newer host would call imports this one lacks.
+    if (int64_t api = manifest["api"].asInt(-1); api < 1 || api > kApiLevel) {
+        error = "manifest api must be 1 to " + std::to_string(kApiLevel);
+        return false;
+    }
+    out.version = manifest["version"].asString();
+    if (!validVersion(out.version)) {
+        error = "version must be MAJOR.MINOR.PATCH";
+        return false;
+    }
+    if (const core::Json& permissions = manifest["permissions"];
+        !permissions.isNull() && (!permissions.isArray() || permissions.size() > 0)) {
+        error = "permissions are not supported yet";
         return false;
     }
     out.id = manifest["id"].asString();
