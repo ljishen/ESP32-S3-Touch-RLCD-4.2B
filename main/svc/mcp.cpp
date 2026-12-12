@@ -320,18 +320,24 @@ void addDeviceTools() {
                  {"station", integer(0, static_cast<int>(radio.size()) - 1)}},
                 {"action"}),
          musicControl});
+    // The schema and the description share kScreens; its pages are routes the apps
+    // handle in openRoute (clock and music kRoutes, settings root.cpp).
     Json screens = Json::array(), pages = Json::array();
+    std::string pagesByApp;
     for (const Screen& screen : kScreens) {
         screens.push(screen.name);
+        std::string list;
         for (const char* page : screen.pages) {
-            if (page != nullptr) pages.push(page);
+            if (page == nullptr) continue;
+            pages.push(page);
+            list += (list.empty() ? "" : ", ") + std::string(page);
         }
+        if (!list.empty()) pagesByApp += (pagesByApp.empty() ? "" : "; ") + list + " in " + screen.name;
     }
     add({"self.screen.open",
          "Show a screen on the device. home_screen is the grid of app icons (主屏幕, 桌面), standby the clock "
          "shown when the device is locked (待机, 锁屏), smart_home the app with the indoor temperature and humidity "
-         "(家居). page opens part of an app: alarm, stopwatch or timer in clock; library or radio in music; "
-         "wifi or language in settings.",
+         "(家居). page opens part of an app: " + pagesByApp + ".",
          schema({{"app", Json::object().set("type", "string").set("enum", screens)},
                  {"page", Json::object().set("type", "string").set("enum", pages)}},
                 {"app"}),

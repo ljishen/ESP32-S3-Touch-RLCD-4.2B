@@ -257,6 +257,14 @@ TEST(mcp_screen_open_names_the_screens_and_their_pages) {
         CHECK_EQ(text(call("self.screen.open", Json::object().set("app", name))), std::string("Opened"));
     }
     CHECK_EQ(errorCode(call("self.screen.open", Json::object().set("app", "home"))), -32602);
+    // The description names each app's pages, from the same table as the schema.
+    std::string description;
+    const Json listed = mcp::handle(request(1, "tools/list"));
+    for (const Json& tool : listed["result"]["tools"].items()) {
+        if (tool["name"].asString() == "self.screen.open") description = tool["description"].asString();
+    }
+    CHECK(description.find("page opens part of an app: alarm, stopwatch, timer in clock; library, radio in music; "
+                           "wifi, language in settings.") != std::string::npos);
     // Pages go to the app as its route; a page of another app is refused.
     const std::pair<const char*, const char*> pages[] = {{"clock", "timer"}, {"clock", "stopwatch"}, {"music", "radio"}, {"settings", "wifi"}};
     for (const auto& [app, page] : pages) {
