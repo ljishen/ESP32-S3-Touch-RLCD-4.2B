@@ -207,6 +207,8 @@ void Shell::syncScene() {
     bool covered = setup_ != nullptr || (locked_ && !lifted);
     bool appShows = front_ == Front::App && nav_ != nullptr;
     home_.hidden = covered || (appShows && !zooming_);
+    // While the app is the scene, Home is only a backdrop under its card: a tap must not reach its icons.
+    home_.enabled = !appShows;
     appLayer_.hidden = covered || nav_ == nullptr || (!appShows && !zooming_);
     appLayer_.stage.hidden = zooming_;
     bool chrome = !covered && !zooming_ && !(appShows && chromeHidden_);

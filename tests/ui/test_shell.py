@@ -309,6 +309,21 @@ def test_home_gesture(sim):
     expect(sim, scene="home")
 
 
+def test_tap_while_opening(sim):
+    # While an app grows from its icon, Home is still drawn under it but takes
+    # no touch: a second tap must not open the icon under the finger.
+    swipe_home(sim)
+    expect(sim, scene="home")
+    sim.settle(False)
+    sim.tap(*GRID["calendar"])
+    sim.advance(100)
+    expect(sim, scene="app", app="calendar", transitioning=True)
+    sim.tap(*GRID["photos"])
+    sim.settle(True)
+    sim.advance(600)
+    expect(sim, scene="app", app="calendar", transitioning=False)
+
+
 def test_buttons(sim):
     sim.key("home")  # BOOT on StandBy: Home
     expect(sim, scene="home")
@@ -883,6 +898,7 @@ TESTS = [
     (test_standby_low_battery, ()),
     (test_home_and_apps, ()),
     (test_home_gesture, ()),
+    (test_tap_while_opening, ()),
     (test_buttons, ()),
     (test_app_services, ()),
     (test_language, ()),
