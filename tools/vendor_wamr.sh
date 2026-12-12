@@ -50,11 +50,13 @@ files=(
 )
 # Files in the directories above that no build here uses.
 skip=(
+    core/iwasm/common/wasm_application.c
     core/iwasm/interpreter/wasm_interp_classic.c
     core/iwasm/interpreter/wasm_mini_loader.c
     core/shared/platform/common/posix/posix_clock.c
     core/shared/platform/common/posix/posix_file.c
     core/shared/platform/common/posix/posix_socket.c
+    core/shared/utils/bh_queue.c
 )
 
 rm -rf "${dest:?}"
