@@ -3,8 +3,8 @@
 
     tools/env.sh python3 tests/ui/test_shell.py [test-name ...]
 
-Runs with --placeholders, so every app is the stand-in of main/apps/placeholder.cpp
-and nothing here depends on a real app. Each test starts its own simulator, drives
+Runs on the real apps. Settings stands for an app with a second level: its root
+and its General page, found with the console's `row TITLE`. Each test starts its own simulator, drives
 the shell with touches, buttons and the console's test hooks, asserts on the
 shell's fields in `state`, and writes captures to build/host/shots/shell/.
 
@@ -28,8 +28,6 @@ ICONS = {**GRID, **DOCK}
 WEATHER_WIDGET = (344, 94)
 INDOOR_WIDGET = (344, 222)
 TIME_BLOCK = (140, 150)
-# The placeholder app's "Details" button, which pushes a second screen.
-DETAILS = (200, 234)
 # Control Center, at rest: a 236 px panel 8 px from the top right.
 CC_WIFI, CC_DND, CC_DARK, CC_LOW_POWER = (190, 42), (246, 42), (190, 98), (246, 98)
 CC_TIMER, CC_ALARM = (358, 42), (358, 98)
@@ -71,6 +69,13 @@ def setting(sim, key):
 
 def frames(sim):
     return sim.perf()["frames"]
+
+
+def open_general(sim, title="通用"):
+    """With Settings on screen at its root: taps through to General, a second level."""
+    reply = sim.request("row " + title).split()
+    sim.tap(int(reply[2]), int(reply[3]))
+    sim.advance(400)
 
 
 def swipe_home(sim):
@@ -208,15 +213,15 @@ def test_home_and_apps(sim):
     # Launch: the app grows from its icon (one capture per frame in open/).
     record(sim, "open", 400)
     sim.settle(False)
-    sim.tap(*GRID["calendar"])
+    sim.tap(*DOCK["settings"])
     expect(sim, scene="app", transitioning=True, statusBar=False)
     sim.settle(True)
     sim.advance(400)
-    expect(sim, scene="app", app="calendar", screen="日历", depth=1, transitioning=False, suspended="", statusBar=True)
+    expect(sim, scene="app", app="settings", screen="设置", depth=1, transitioning=False, suspended="", statusBar=True)
     shot(sim, "app")
 
-    sim.tap(*DETAILS)
-    expect(sim, depth=2, screen="详情")
+    open_general(sim)
+    expect(sim, depth=2, screen="通用")
     shot(sim, "app_detail")
 
     # Home: the app shrinks back into its icon (close/), and stays suspended.
@@ -226,27 +231,27 @@ def test_home_and_apps(sim):
     expect(sim, scene="home", transitioning=True)
     sim.settle(True)
     sim.advance(400)
-    expect(sim, scene="home", app="", suspended="calendar", transitioning=False)
+    expect(sim, scene="home", app="", suspended="settings", transitioning=False)
 
     # Reopening resumes where it was.
-    sim.tap(*GRID["calendar"])
-    expect(sim, scene="app", app="calendar", depth=2)
+    sim.tap(*DOCK["settings"])
+    expect(sim, scene="app", app="settings", depth=2)
     # Back by the left edge.
     sim.swipe(3, 150, 220, 150, 250)
-    expect(sim, depth=1, screen="日历")
+    expect(sim, depth=1, screen="设置")
     sim.swipe(3, 150, 220, 150, 250)  # nothing to go back to
     expect(sim, scene="app", depth=1)
 
     # Another app replaces the suspended one.
-    sim.tap(*DETAILS)
+    open_general(sim)
     sim.key("home")
-    expect(sim, scene="home", suspended="calendar")
-    sim.tap(*DOCK["settings"])
-    expect(sim, scene="app", app="settings", depth=1)
-    sim.key("home")
-    expect(sim, suspended="settings")
+    expect(sim, scene="home", suspended="settings")
     sim.tap(*GRID["calendar"])
-    expect(sim, app="calendar", depth=1)  # launched cold
+    expect(sim, scene="app", app="calendar", depth=1)
+    sim.key("home")
+    expect(sim, suspended="calendar")
+    sim.tap(*DOCK["settings"])
+    expect(sim, app="settings", depth=1)  # launched cold
 
     for name, point in ICONS.items():
         sim.key("home")
@@ -353,14 +358,15 @@ def test_language(sim):
     sim.request("home")
     sim.request("set language en")
     shot(sim, "home_en")
-    sim.tap(*GRID["calendar"])
-    expect(sim, screen="Calendar")
+    sim.tap(*DOCK["settings"])
+    expect(sim, screen="Settings")
     shot(sim, "app_en")
-    sim.tap(*DETAILS)
+    open_general(sim, "General")
     expect(sim, depth=2)
-    # The app on screen is rebuilt from its root in the new language.
+    # The app on screen is rebuilt from its root in the new language (Settings
+    # names a route only for its Language page).
     sim.request("set language zh")
-    expect(sim, scene="app", app="calendar", screen="日历", depth=1)
+    expect(sim, scene="app", app="settings", screen="设置", depth=1)
     # A suspended app is closed.
     sim.key("home")
     sim.request("set language en")
@@ -619,10 +625,10 @@ def test_assistant(sim):
     expect(sim, overlay="none")
 
     # Over an app, by the side button; a tap outside the plate dismisses it.
-    sim.request("open calendar")
+    sim.request("open settings")
     sim.key("side", long=True)
     expect(sim, overlay="assistant", scene="app")
-    sim.tap(*DETAILS)  # the plate is in the way
+    sim.tap(200, 234)  # the plate is in the way of the rows below it
     expect(sim, overlay="assistant", depth=1)
     sim.tap(200, 60)
     expect(sim, overlay="none", depth=1)
@@ -672,8 +678,8 @@ def test_assistant_unbound(sim):
 
 
 def test_ringing(sim):
-    sim.request("open calendar")
-    sim.tap(*DETAILS)
+    sim.request("open settings")
+    open_general(sim)
     pull_control_center(sim)
     sim.request("inject ring timer")
     expect(sim, overlay="ringing", scene="app")  # Control Center gave way
@@ -904,7 +910,7 @@ def main():
     for test, flags in TESTS:
         if wanted and test.__name__ not in wanted:
             continue
-        with Sim(args=["--placeholders", *flags]) as sim:
+        with Sim(args=list(flags)) as sim:
             test(sim)
         print(f"ok  {test.__name__}")
         ran += 1

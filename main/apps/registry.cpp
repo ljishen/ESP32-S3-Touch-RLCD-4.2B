@@ -1,38 +1,65 @@
-#include "apps/registry.h"
-#include "apps/home/home.h"
-#include "apps/music/music_app.h"
-#include "apps/photos/photos.h"
-
+// The app table, sys::apps().
+//
+// An app lives in main/apps/<name>/ and provides
+//   namespace app::<name> { std::unique_ptr<ui::Screen> makeRoot(); }
+// (and optionally `void openRoute(ui::NavStack&, const char* route)` with its routes). To add one,
+// include its header here and give it a row in makeTable().
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "apps/calculator/calculator_app.h"
 #include "apps/calendar/calendar.h"
 #include "apps/clock/clock_app.h"
+#include "apps/home/home.h"
+#include "apps/music/music_app.h"
+#include "apps/photos/photos.h"
 #include "apps/settings/settings_app.h"
 #include "apps/weather/weather.h"
 #include "core/l10n.h"
 #include "gfx/icons.h"
+#include "gfx/typography.h"
+#include "svc/clock.h"
 #include "svc/notify.h"
+#include "sys/app.h"
+#include "ui/metrics.h"
 
 namespace app {
 
 namespace {
 
-bool gPlaceholders = false;
 std::vector<sys::AppInfo> gInstalled;
 
-template <int... Index>
-void substitutePlaceholders(std::vector<sys::AppInfo>& table, std::integer_sequence<int, Index...>) {
-    ((table[Index].makeRoot = placeholder<Index>, table[Index].openRoute = nullptr, table[Index].route = nullptr,
-      table[Index].routes = {}), ...);
+// Today's weekday and day number, in paper on the ink squircle like every other glyph.
+void drawCalendarIcon(gfx::Canvas& c, core::Rect rect) {
+    c.fillSquircle(rect);
+    core::DateTime now = svc::clock::local();
+    c.drawTextBox({rect.x, rect.y + 7, rect.w, 15}, core::weekdayShortName(now.weekday),
+                  gfx::type::caption, gfx::Align::Center, gfx::kPaper);
+    c.drawTextBox({rect.x, rect.y + 22, rect.w, 24}, std::to_string(now.day), gfx::type::title,
+                  gfx::Align::Center, gfx::kPaper);
+}
+
+// A paper dial with ink hands showing the current time.
+void drawClockIcon(gfx::Canvas& c, core::Rect rect) {
+    c.fillSquircle(rect);
+    float cx = rect.x + rect.w / 2.0f, cy = rect.y + rect.h / 2.0f;
+    c.fillCircle(cx, cy, 20, gfx::kPaper);
+    core::DateTime now = svc::clock::local();
+    auto hand = [&](float turns, float length, float thickness) {
+        float angle = turns * 6.2831853f;
+        c.line(cx, cy, cx + std::sin(angle) * length, cy - std::cos(angle) * length, gfx::kInk, thickness);
+    };
+    hand((now.hour % 12 + now.minute / 60.0f) / 12.0f, 10, 3);
+    hand(now.minute / 60.0f, 16, 2);
+    c.fillCircle(cx, cy, 2.5f, gfx::kInk);
 }
 
 std::vector<sys::AppInfo> makeTable() {
     namespace icon = gfx::icon;
-    // Order matches AppIndex.
     std::vector<sys::AppInfo> table = {
         {"calendar", "日历", "Calendar", &icon::calendar_30, calendar::makeRoot, drawCalendarIcon, false},
         {"photos", "照片", "Photos", &icon::photo_fill_30, photos::makeRoot, nullptr, false},
@@ -46,10 +73,6 @@ std::vector<sys::AppInfo> makeTable() {
         {"settings", "设置", "Settings", &icon::gear_alt_fill_30, settings::makeRoot, nullptr, true, settings::openRoute,
          settings::route, settings::routes()},
     };
-    if (gPlaceholders) {
-        substitutePlaceholders(table, std::make_integer_sequence<int, kAppCount>{});
-        return table;
-    }
     // Home has one page: the grid rows above the dock.
     namespace m = ui::metrics;
     int slots = (m::kDockY - m::kHomeFirstY) / m::kHomeRowPitch * m::kHomeColumns;
@@ -87,10 +110,6 @@ std::vector<sys::AppInfo> makeTable() {
 }
 
 }  // namespace
-
-void usePlaceholders(bool on) {
-    gPlaceholders = on;
-}
 
 }  // namespace app
 

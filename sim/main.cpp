@@ -14,10 +14,9 @@
 //   app alert | chrome hidden|shown    the shell services of sys/app.h
 // Flags: --demo shows the toolkit demo instead of the system; --fresh boots as a
 // new device (setup flow); --unbound makes the assistant ask for a binding code;
-// --placeholders replaces every app by its placeholder (shell tests); --storage DIR
-// keeps "/data" and "/sd" in DIR (DIR/data, DIR/sd) instead of a temp directory
-// that is removed on exit, so a test can put files on the card, or installed
-// apps in DIR/data/apps.
+// --storage DIR keeps "/data" and "/sd" in DIR (DIR/data, DIR/sd) instead of a
+// temp directory that is removed on exit, so a test can put files on the card,
+// or installed apps in DIR/data/apps.
 // After each command it plays the time the command asked for ("OK <ms>") and then,
 // unless settle is off, runs until nothing animates (bounded).
 #include <algorithm>
@@ -29,7 +28,6 @@
 #include <string_view>
 #include <vector>
 
-#include "apps/registry.h"
 #include "demo/demo.h"
 #include "gfx/png.h"
 #include "hal/hal.h"
@@ -105,7 +103,7 @@ private:
 }  // namespace
 
 int main(int argc, char** argv) {
-    bool demo = false, placeholders = false;
+    bool demo = false;
     world::Options options;
     // The recorded replies live in the repository, two levels above build/host/sim.
     std::string self = argv[0];
@@ -118,12 +116,10 @@ int main(int argc, char** argv) {
             options.fresh = true;
         } else if (flag == "--unbound") {
             options.unbound = true;
-        } else if (flag == "--placeholders") {
-            placeholders = true;
         } else if (flag == "--storage" && i + 1 < argc) {
             host::setStorageRoot(argv[++i]);
         } else {
-            std::fprintf(stderr, "usage: sim [--demo] [--fresh] [--unbound] [--placeholders] [--storage DIR]\n");
+            std::fprintf(stderr, "usage: sim [--demo] [--fresh] [--unbound] [--storage DIR]\n");
             return 2;
         }
     }
@@ -134,7 +130,6 @@ int main(int argc, char** argv) {
     } else {
         world::install(options);
         world::registerCommands();
-        app::usePlaceholders(placeholders);
         wasm::installApps();
         sys::boot();
         // Let the services finish starting: join Wi-Fi, fetch the weather.

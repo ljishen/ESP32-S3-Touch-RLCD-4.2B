@@ -179,7 +179,7 @@ ota URL|self [abort]                                  write an image (or a copy 
 reboot
 ```
 
-Simulator flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bound), `--placeholders` (stand-in apps, for shell tests), `--storage DIR` (keep `/data` and `/sd` in DIR; installed apps go in `DIR/data/apps`).
+Simulator flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bound), `--storage DIR` (keep `/data` and `/sd` in DIR; installed apps go in `DIR/data/apps`).
 
 `tools/board.py` and `tools/simctl.py` expose the same Python API over the two transports, so one scenario script runs against either.
 
