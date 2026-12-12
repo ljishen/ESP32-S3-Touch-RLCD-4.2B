@@ -406,7 +406,7 @@ TEST(app_weather_city_search) {
     rig.stage.tap(374, 38);  // the search button in the bar
     rig.run(600);
     CHECK_EQ(rig.nav.depth(), size_t{2});
-    CHECK_EQ(rig.nav.top()->title, std::string("城市"));
+    CHECK_EQ(rig.nav.top()->title, std::string("地点"));
     CHECK_EQ(field("wx_search"), std::string("idle"));
 
     // Type "sz" and search.

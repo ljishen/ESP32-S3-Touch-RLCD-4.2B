@@ -33,6 +33,10 @@ constexpr uint32_t kStaleMs = 180 * kMinuteMs;
 
 constexpr const char* kIpUrl = "https://uapis.cn/api/v1/network/myip";
 constexpr const char* kIpFallbackUrl = "https://ipapi.co/json/";
+// AMap search, with the user's Web service key: addresses, estates and districts
+// across China, from pinyin or Chinese. Coordinates come in GCJ-02, a few hundred meters off WGS-84: well
+// inside a forecast cell.
+constexpr const char* kAmapTipsUrl = "https://restapi.amap.com/v3/assistant/inputtips?key=";
 // unixtime spares parsing local ISO strings; forecast_hours makes hourly start at
 // the current hour.
 constexpr const char* kForecastUrl =
@@ -94,6 +98,16 @@ std::string urlEncode(const std::string& text) {
         }
     }
     return out;
+}
+
+// AMap's "longitude,latitude".
+bool parseLongLat(const std::string& text, double& latitude, double& longitude) {
+    char* end = nullptr;
+    longitude = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || *end != ',') return false;
+    const char* start = end + 1;
+    latitude = std::strtod(start, &end);
+    return end != start && *end == '\0' && std::fabs(latitude) <= 90 && std::fabs(longitude) <= 180;
 }
 
 // Reads required numbers: one missing or mistyped value fails the whole parse.
@@ -254,19 +268,27 @@ void refresh() {
 
 void search(const std::string& query, SearchCallback callback) {
     uint32_t serial = ++searchSerial;
-    std::string url = std::string(kSearchUrl) + "&language=" +
-                      (core::language() == core::Language::Chinese ? "zh" : "en") +
-                      "&name=" + urlEncode(query);
+    std::string amapKey = settings::getString(key::kAmapKey);
+    bool amap = !amapKey.empty();
+    std::string url = amap ? kAmapTipsUrl + urlEncode(amapKey) + "&keywords=" + urlEncode(query)
+                           : std::string(kSearchUrl) + "&language=" +
+                                 (core::language() == core::Language::Chinese ? "zh" : "en") +
+                                 "&name=" + urlEncode(query);
     auto places = std::make_shared<std::vector<Place>>();
     auto ok = std::make_shared<bool>(false);
     sys::async(
         [=] {
             std::string body;
-            *ok = get(url, body) && parsePlaces(body, *places);
+            *ok = get(url, body) && (amap ? parseAmapTips(body, *places) : parsePlaces(body, *places));
         },
         [=] {
             if (serial == searchSerial) callback(*ok, *places);
         });
+}
+
+const char* searchHint() {
+    if (settings::getString(key::kAmapKey).empty()) return L("拼音或英文名称", "City name");
+    return L("拼音搜地址、小区或城市", "Pinyin for an address in China");
 }
 
 void choose(const Place& place) {
@@ -400,6 +422,25 @@ bool parseIpLocation(std::string_view body, Place& out) {
         }
     }
     out = place;
+    return true;
+}
+
+bool parseAmapTips(std::string_view body, std::vector<Place>& out) {
+    bool valid = false;
+    Json root = Json::parse(body, &valid);
+    if (!valid || root["status"].asString() != "1") return false;
+    std::vector<Place> places;
+    for (const Json& tip : root["tips"].items()) {
+        Place place;
+        place.name = tip["name"].asString();
+        place.admin1 = tip["district"].asString();  // the whole path: province, city, district
+        // Tips without a location (the query echoed back, bus lines) cannot be chosen.
+        if (place.name.empty() || !parseLongLat(tip["location"].asString(), place.latitude, place.longitude)) {
+            continue;
+        }
+        places.push_back(std::move(place));
+    }
+    out = std::move(places);
     return true;
 }
 

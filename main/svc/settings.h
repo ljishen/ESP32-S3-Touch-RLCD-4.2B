@@ -53,6 +53,7 @@ inline constexpr const char* kWeatherAuto = "wx_auto";       // bool, true (loca
 inline constexpr const char* kWeatherCity = "wx_city";       // display name, ""
 inline constexpr const char* kWeatherLat = "wx_lat";         // string decimal degrees, ""
 inline constexpr const char* kWeatherLon = "wx_lon";         // ""
+inline constexpr const char* kAmapKey = "wx_amap_key";       // AMap Web service key for place search, ""
 inline constexpr const char* kLastStation = "radio_last";    // int index, 0
 }  // namespace key
 

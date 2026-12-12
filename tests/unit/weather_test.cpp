@@ -77,7 +77,15 @@ struct Servers {
             auto has = [&](const char* part) { return url.find(part) != std::string::npos; };
             hal::http::Response response;
             response.status = 200;
-            if (has("uapis.cn") && uapis) {
+            if (has("inputtips") && has("key=down")) {
+                response.status = 503;
+            } else if (has("inputtips") && has("key=bad")) {
+                response.body = fixture("amap_bad_key.json");
+            } else if (has("inputtips") && has("keywords=kexing")) {
+                response.body = fixture("amap_tips_kexing.json");
+            } else if (has("inputtips")) {
+                response.body = fixture("amap_tips_none.json");
+            } else if (has("uapis.cn") && uapis) {
                 response.body = fixture("ip_uapis.json");
             } else if (has("ipapi.co") && ipapi) {
                 response.body = fixture("ip_ipapi.json");
@@ -100,12 +108,13 @@ struct Servers {
 };
 
 // Boots with Wi-Fi in range; the connection comes up about a second into run().
-void boot(Servers& servers) {
+void boot(Servers& servers, const std::string& amapKey = "") {
     host::reset();
     host::setWallClock(1796735000);  // inside the fixture's first hour
     host::setNetworks({{"Home", "", -55}});
     servers.install();
     svc::settings::begin();
+    svc::settings::setString(key::kAmapKey, amapKey);
     svc::battery::begin();  // low power mode follows the battery too
     svc::network::begin();
     weather::begin();
@@ -285,6 +294,70 @@ TEST(weather_parses_places_and_ip_location) {
     CHECK(!weather::parseIpLocation("{\"error\":true,\"reason\":\"RateLimited\"}", place));
     CHECK(!weather::parseIpLocation("{\"latitude\":\"31.2\",\"longitude\":121.5}", place));
     CHECK_EQ(place.name, std::string("杭州"));
+}
+
+TEST(weather_parses_amap) {
+    std::vector<weather::Place> places;
+    CHECK(weather::parseAmapTips(fixture("amap_tips_kexing.json"), places));
+    CHECK_EQ(places.size(), size_t{10});
+    CHECK_EQ(places[0].name, std::string("南山科兴科学园"));
+    CHECK_EQ(places[0].admin1, std::string("广东省深圳市南山区"));
+    CHECK(near(places[0].latitude, 22.548276));
+    CHECK(near(places[0].longitude, 113.943406));
+    CHECK(weather::parseAmapTips(fixture("amap_tips_none.json"), places));
+    CHECK(places.empty());
+    CHECK(!weather::parseAmapTips(fixture("amap_bad_key.json"), places));
+    CHECK(!weather::parseAmapTips("{\"status\":\"1\",\"tips\":[", places));
+    // A tip that only echoes the query has no location; neither may a broken one.
+    CHECK(weather::parseAmapTips("{\"status\":\"1\",\"tips\":[{\"name\":\"X\",\"location\":[]},"
+                                 "{\"name\":\"Y\",\"location\":\"113.9,\"}]}",
+                                 places));
+    CHECK(places.empty());
+}
+
+TEST(weather_search_with_an_amap_key) {
+    Servers servers;
+    boot(servers, "k+1");
+    run(2000);
+    CHECK_EQ(weather::snapshot().place, std::string("上海"));  // located by IP all the same
+    CHECK_EQ(servers.count("amap.com"), 0);
+
+    std::vector<weather::Place> found;
+    bool searchOk = false;
+    auto collect = [&](bool ok, const std::vector<weather::Place>& places) {
+        searchOk = ok;
+        found = places;
+    };
+    // With a key, AMap alone, from pinyin.
+    weather::search("kexing", collect);
+    CHECK(searchOk);
+    CHECK_EQ(found.size(), size_t{10});
+    CHECK_EQ(found[0].name, std::string("南山科兴科学园"));
+    CHECK(servers.last("inputtips").find("key=k%2B1&keywords=kexing") != std::string::npos);
+    weather::search("zzzzqqqq", collect);
+    CHECK(searchOk);
+    CHECK(found.empty());
+    CHECK_EQ(servers.count("amap.com"), 2);
+    CHECK_EQ(servers.count("geocoding-api"), 0);
+
+    // A key AMap refuses, or AMap out of reach: the search fails, to be tried again.
+    svc::settings::setString(key::kAmapKey, "bad");
+    weather::search("kexing", collect);
+    CHECK(!searchOk);
+    svc::settings::setString(key::kAmapKey, "down");
+    weather::search("kexing", collect);
+    CHECK(!searchOk);
+
+    // No key: AMap is not asked.
+    svc::settings::setString(key::kAmapKey, "");
+    weather::search("shenzhen", collect);
+    CHECK(searchOk);
+    CHECK(!found.empty() && found[0].name == "深圳");
+    CHECK_EQ(servers.count("amap.com"), 4);
+
+    weather::choose(weather::Place{"南山科兴科学园", "", "", 22.548276, 113.943406});
+    CHECK_EQ(weather::snapshot().place, std::string("南山科兴科学园"));
+    CHECK(servers.last("/v1/forecast").find("latitude=22.5483&longitude=113.9434") != std::string::npos);
 }
 
 TEST(weather_fetches_on_connect) {

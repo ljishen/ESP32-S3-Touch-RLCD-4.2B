@@ -52,6 +52,7 @@ constexpr Entry kTable[] = {
     {key::kWeatherCity, true, 0, ""},
     {key::kWeatherLat, true, 0, ""},
     {key::kWeatherLon, true, 0, ""},
+    {key::kAmapKey, true, 0, ""},
     {key::kLastStation, false, 0, ""},
 };
 constexpr size_t kCount = sizeof(kTable) / sizeof(kTable[0]);

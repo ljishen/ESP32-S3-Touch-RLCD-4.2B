@@ -111,7 +111,7 @@ Each service is a singleton with `begin()`, a mutex-protected state, `snapshot()
 | `Settings` | typed key/value over `hal::kv`, defaults, change notification |
 | `Clock` | time, timezone, 12/24 h, RTC sync, SNTP |
 | `Network` | Wi-Fi scan, join, known networks, connection state |
-| `Weather` | Open-Meteo forecast, air quality, geocoding, IP location |
+| `Weather` | Open-Meteo forecast, air quality, geocoding, IP location; AMap place search with the user's key |
 | `Climate` | indoor temperature and humidity, 7-day history on `/data` |
 | `Battery` | level, charging, low power mode |
 | `Audio` | volume, system sounds, media playback (files and radio) |

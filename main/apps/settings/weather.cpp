@@ -1,5 +1,5 @@
-// Weather: where the forecast is for (found by IP, or a city the user searches
-// for) and the temperature unit.
+// Weather: where the forecast is for (found by IP, or a place the user searches
+// for), the temperature unit and the AMap key that makes the search more precise.
 #include <cstdlib>
 
 #include "apps/settings/pages.h"
@@ -28,7 +28,7 @@ std::string regionOf(const weather::Place& place) {
 class CityResultsPage : public Page {
 public:
     explicit CityResultsPage(std::string query)
-        : Page(L("选择城市", "Choose a City")), query_(std::move(query)), alive_(std::make_shared<bool>(true)) {
+        : Page(L("选择地点", "Choose a Place")), query_(std::move(query)), alive_(std::make_shared<bool>(true)) {
         search();
     }
     ~CityResultsPage() override { *alive_ = false; }
@@ -43,9 +43,15 @@ public:
             return;
         }
         if (places_.empty()) {
-            b.section(header, failed_ ? L("搜索失败。请检查网络连接后重试。", "The search failed. Check the connection and try again.")
-                                      : L("没有找到这个城市。请尝试用拼音或英文名称搜索。",
-                                          "No city found. Try another spelling."));
+            b.section(header, failed_ ? (svc::settings::getString(key::kAmapKey).empty()
+                                                     ? L("搜索失败。请检查网络连接后重试。",
+                                                         "The search failed. Check the connection and try again.")
+                                                     : L("搜索失败。请检查网络连接和高德 Key 后重试。",
+                                                         "The search failed. Check the connection and the AMap key, "
+                                                         "then try again."))
+                                      : std::string(L("没有找到这个地点。请换个名称搜索：", "No place found. Try another "
+                                                                                                "name: ")) +
+                                            weather::searchHint());
             if (failed_) {
                 b.row({.title = L("重试", "Try Again"), .destructive = true, .onTap = [this] { search(); }});
             } else {
@@ -93,11 +99,11 @@ public:
         auto data = weather::snapshot();
         b.section(L("位置", "Location"),
                   data.automatic ? L("根据网络位置自动确定城市。", "The city is found from the network's location.")
-                                 : L("轻点城市可以搜索其他城市。", "Tap the city to search for another."));
+                                 : L("轻点地点可以搜索其他地点。", "Tap the place to search for another."));
         b.row({.title = L("自动定位", "Locate Automatically"),
                .accessory = ui::Accessory::toggle(data.automatic, [this](bool on) { setAutomatic(on); })});
         std::string place = !data.place.empty() ? data.place : svc::settings::getString(key::kWeatherCity);
-        b.row({.title = L("城市", "City"),
+        b.row({.title = L("地点", "Place"),
                .value = place.empty() ? L("未设置", "Not Set") : place,
                .accessory = ui::Accessory::chevron(),
                .onTap = [this] { askCity(); }});
@@ -110,12 +116,34 @@ public:
         b.row({.title = L("华氏度 °F", "Fahrenheit °F"), .accessory = ui::Accessory::checkmark(fahrenheit), .onTap = [] {
                    svc::settings::setBool(key::kFahrenheit, true);
                }});
+
+        b.section(L("高德地图", "AMap"),
+                  L("填写高德 Web 服务 Key 后，用拼音可以搜到国内的地址、小区和区县，比只搜城市更精确；"
+                    "但搜不到国外的城市。",
+                    "With an AMap Web service key, search finds addresses, estates and districts in China "
+                    "from pinyin, for a more precise place, but no cities abroad."));
+        b.row({.title = L("高德 Key", "AMap Key"),
+               .value = svc::settings::getString(key::kAmapKey).empty() ? L("未填写", "Not Set") : L("已填写", "Set"),
+               .accessory = ui::Accessory::chevron(),
+               .onTap = [] { askAmapKey(); }});
     }
 
 private:
+    static void askAmapKey() {
+        ui::presentTextEntry({.title = L("高德 Key", "AMap Key"),
+                              .placeholder = L("Web 服务 Key，留空则不用", "Web service key, empty for none"),
+                              .text = svc::settings::getString(key::kAmapKey),
+                              .secure = true,
+                              .maxLength = 64},
+                             [](std::string text) {
+                                 std::erase(text, ' ');
+                                 svc::settings::setString(key::kAmapKey, text);
+                             });
+    }
+
     void askCity() {
-        ui::presentTextEntry({.title = L("搜索城市", "Search for a City"),
-                              .placeholder = L("拼音或英文名称", "City name"),
+        ui::presentTextEntry({.title = L("搜索地点", "Search for a Place"),
+                              .placeholder = weather::searchHint(),
                               .returnLabel = L("搜索", "Search"),
                               .maxLength = 40,
                               .minLength = 2},

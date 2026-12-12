@@ -41,6 +41,7 @@ constexpr Licence kLicences[] = {
     {"esp_audio_effects", "Espressif Systems · Espressif Modified MIT"},
     {"ESP-SR", "Espressif Systems · Espressif MIT"},
     {"Open-Meteo", "open-meteo.com · CC BY 4.0"},
+    {"AMap (高德地图)", "lbs.amap.com · AMap open platform terms"},
     {"Inter", "The Inter Project Authors · SIL OFL 1.1"},
     {"Noto Sans CJK SC", "Adobe · SIL OFL 1.1"},
     {"Framework7 Icons", "Vladimir Kharlampidi · MIT"},

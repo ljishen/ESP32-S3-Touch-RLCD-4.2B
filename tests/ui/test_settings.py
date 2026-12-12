@@ -447,7 +447,7 @@ def test_weather(sim):
     open_settings(sim, "天气")
     located = sim.state()["st_place"]
     expect(sim, st_wx_auto=True)
-    assert rows(sim) == {"自动定位": "[on]", "城市": located, "摄氏度 °C": "[x]", "华氏度 °F": ""}
+    assert rows(sim) == {"自动定位": "[on]", "地点": located, "摄氏度 °C": "[x]", "华氏度 °F": "", "高德 Key": "未填写"}
     shot(sim, "weather")
     expect_idle(sim)
 
@@ -461,10 +461,10 @@ def test_weather(sim):
     assert rows(sim)["自动定位"] == "[on]"
 
     # Search and choose.
-    tap_row(sim, "城市")
+    tap_row(sim, "地点")
     type_and_return(sim, "shenzhen")
     sim.advance(600)
-    expect(sim, screen="选择城市", depth=3, overlay="none")
+    expect(sim, screen="选择地点", depth=3, overlay="none")
     found = list(rows(sim))
     assert found and found[0] == "深圳", found
     shot(sim, "weather_results")
@@ -473,7 +473,7 @@ def test_weather(sim):
     expect(sim, screen="天气", depth=2, st_wx_auto=False, st_place="深圳")
     assert get(sim, "wx_city") == "深圳" and get(sim, "wx_auto") == "0"
     shown = rows(sim)
-    assert shown["自动定位"] == "[off]" and shown["城市"] == "深圳", shown
+    assert shown["自动定位"] == "[off]" and shown["地点"] == "深圳", shown
     shot(sim, "weather_manual")
 
     # Back to automatic, and off again: the chosen city is remembered, nothing is asked.

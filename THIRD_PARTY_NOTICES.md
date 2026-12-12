@@ -51,6 +51,12 @@ These are Espressif components that the build downloads from the ESP Component R
 - Weather data by Open-Meteo.com, under the Creative Commons Attribution 4.0 International licence (CC BY 4.0).
 - The Weather app and the StandBy weather widget show its forecast, air-quality and geocoding results, fetched at run time; the Weather screen names the source under the forecast. No data is in this repository except recorded replies used by the tests (`tests/fixtures/`).
 
+### AMap (高德地图)
+
+- https://lbs.amap.com
+- Place search (`restapi.amap.com/v3/assistant/inputtips`), under the AMap open platform terms, with the user's own Web service key.
+- Weather settings and the Weather app's place search list its results, fetched at run time, when a key is set. No data is in this repository except recorded replies used by the tests (`tests/fixtures/amap_*.json`).
+
 ## Fonts
 
 ### Inter

@@ -42,7 +42,7 @@ public:
         core::Rect area{m::kTextFieldInset + glyph.width + 8, 0, r.w - 2 * m::kTextFieldInset - glyph.width - 8, r.h};
         if (text.empty()) {
             // As in TextField: the placeholder is a size smaller rather than grey.
-            ui::draw::text(c, area, L("搜索城市（拼音或英文）", "Search for a city"), type::footnote);
+            ui::draw::text(c, area, wx::searchHint(), type::footnote);
         } else {
             ui::draw::text(c, area, text, type::body);
         }
@@ -65,7 +65,7 @@ CitiesScreen* gCities = nullptr;  // for the console's `state`
 class CitiesScreen : public ui::Screen {
 public:
     CitiesScreen() {
-        title = L("城市", "Cities");
+        title = L("地点", "Places");
         add(&field_);
         add(&scroll_);
         list_.attach(scroll_);
@@ -142,7 +142,7 @@ private:
         if (search_ == Search::Searching) {
             b.row({.title = L("正在搜索…", "Searching…"), .accessory = ui::Accessory::spinner()});
         } else if (search_ == Search::Empty) {
-            b.row({.title = L("未找到城市", "No cities found")});
+            b.row({.title = L("未找到地点", "No places found")});
         } else if (search_ == Search::Failed) {
             b.row({.title = L("搜索失败", "Search failed"),
                    .value = L("轻点重试", "Tap to retry"),
@@ -164,8 +164,8 @@ private:
 
     void edit() {
         ui::TextEntryOptions options;
-        options.title = L("搜索城市", "Search City");
-        options.placeholder = L("城市拼音或英文名", "City name");
+        options.title = L("搜索地点", "Search Place");
+        options.placeholder = wx::searchHint();
         options.text = query_;
         options.returnLabel = L("搜索", "Search");
         options.minLength = 1;

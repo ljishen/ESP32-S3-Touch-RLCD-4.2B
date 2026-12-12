@@ -80,7 +80,7 @@ size_t dayAt(const Forecast& forecast, int64_t now);
 
 struct Place {
     std::string name;
-    std::string admin1;   // province or state, may be empty
+    std::string admin1;   // province or state (AMap: province, city and district), may be empty
     std::string country;  // may be empty
     double latitude = 0;
     double longitude = 0;
@@ -107,10 +107,14 @@ uint32_t version();
 // and every 30 minutes.
 void refresh();
 
-// City search by name ("shenzhen", "Paris"), in the UI language. Only the latest
-// search reports back; ok is false when the request failed.
+// Place search. With an AMap key in settings, AMap finds addresses, estates and
+// districts in China from pinyin ("kexingkexueyuan"); without one, Open-Meteo finds
+// cities ("shenzhen", "Paris") in the UI language. Only the latest search reports
+// back; ok is false when the request failed.
 using SearchCallback = std::function<void(bool ok, const std::vector<Place>& places)>;
 void search(const std::string& query, SearchCallback callback);
+// What search() takes, for a search field's placeholder.
+const char* searchHint();
 void choose(const Place& place);
 void useAutomatic();
 
@@ -125,5 +129,7 @@ bool parseAir(std::string_view body, Air& out);
 bool parsePlaces(std::string_view body, std::vector<Place>& out);
 // Accepts the uapis.cn and ipapi.co response shapes.
 bool parseIpLocation(std::string_view body, Place& out);
+// AMap input tips (kAmapTipsUrl).
+bool parseAmapTips(std::string_view body, std::vector<Place>& out);
 
 }  // namespace svc::weather

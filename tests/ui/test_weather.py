@@ -154,7 +154,7 @@ def test_pull_to_refresh(sim):
 
 def test_search_and_choose(sim):
     sim.tap(*SEARCH_ITEM)
-    expect(sim, screen="城市", depth=2, wx_search="idle", wx_results=0)
+    expect(sim, screen="地点", depth=2, wx_search="idle", wx_results=0)
     shot(sim, "cities")
 
     sim.tap(*SEARCH_FIELD)
@@ -185,7 +185,7 @@ def test_search_and_choose(sim):
 
 def test_saved_city_and_my_location(sim):
     sim.tap(*SEARCH_ITEM)
-    expect(sim, screen="城市", depth=2, wx_search="idle")
+    expect(sim, screen="地点", depth=2, wx_search="idle")
     shot(sim, "cities_saved")
     sim.tap(*ROW_MY_LOCATION)
     sim.advance(600)
@@ -295,7 +295,7 @@ def test_english(sim):
     sim.advance(2500)
     shot(sim, "details_en")
     sim.tap(*SEARCH_ITEM)
-    expect(sim, screen="Cities", depth=2)
+    expect(sim, screen="Places", depth=2)
     search(sim, "paris")
     expect(sim, wx_search="results", wx_query="paris")
     shot(sim, "search_results_en")
