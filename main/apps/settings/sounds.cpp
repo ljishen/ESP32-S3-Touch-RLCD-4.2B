@@ -59,7 +59,10 @@ public:
         int width = scroll().frame.w - 2 * (m::kSectionInset + m::kRowInset);
         auto bar = std::make_unique<VolumeBar>(width);
         bar->slider.setValue(static_cast<float>(svc::audio::volume()) / 100.0f);
-        bar->slider.onChange = [this](float value) { setVolume(static_cast<int>(std::lround(value * 100.0f))); };
+        bar->slider.onChange = [this](float value) { adjustVolume(static_cast<int>(std::lround(value * 100.0f))); };
+        // Not the page: this may run while the page is destroyed. The reload the
+        // write causes comes after the finger has lifted.
+        bar->slider.onRelease = [](bool) { svc::audio::setVolume(svc::audio::volume()); };
         b.row({.accessory = ui::Accessory::custom(std::move(bar))});
 
         b.section({}, L("勿扰模式开启时不播放提示音。", "Sounds are silenced while Do Not Disturb is on."));
@@ -78,9 +81,9 @@ public:
 private:
     sys::TimerId preview_ = 0;
 
-    void setVolume(int percent) {
+    void adjustVolume(int percent) {
         if (percent == svc::audio::volume()) return;
-        svc::audio::setVolume(percent);
+        svc::audio::adjustVolume(percent);
         absorb();
         // One sample of the new level once the knob has come to rest, not a
         // stutter of them while it moves.

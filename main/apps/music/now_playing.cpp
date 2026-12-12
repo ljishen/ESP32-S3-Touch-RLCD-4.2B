@@ -51,26 +51,6 @@ constexpr int kLiveGap = 6;  // paper between the badge and the line it sits on
 // show the old one.
 constexpr uint32_t kSecondSlackMs = 10;
 
-// A slider that also says when the finger lets go: the track is sought once, at
-// the end of the gesture, not at every step of the drag.
-class Scrubber : public ui::Slider {
-public:
-    std::function<void(bool commit)> onRelease;
-    bool held() const { return held_; }
-
-    void touch(const ui::TouchEvent& e) override {
-        using Phase = ui::TouchEvent::Phase;
-        if (e.phase == Phase::Down) held_ = true;
-        ui::Slider::touch(e);
-        if (e.phase != Phase::Up && e.phase != Phase::Cancel) return;
-        held_ = false;
-        if (onRelease) onRelease(e.phase == Phase::Up);
-    }
-
-private:
-    bool held_ = false;
-};
-
 class NowPlayingView;
 NowPlayingView* gView = nullptr;
 
@@ -98,11 +78,15 @@ public:
             if (commit) audio::seek(scrubPosition(scrubber_.value(), now_.durationMs));
             refresh();
         };
-        volume_.onChange = [](float value) { audio::setVolume(static_cast<int>(std::lround(value * 100))); };
+        volume_.onChange = [](float value) { audio::adjustVolume(static_cast<int>(std::lround(value * 100))); };
+        volume_.onRelease = [](bool) { audio::setVolume(audio::volume()); };
         gView = this;
         refresh();
     }
     ~NowPlayingView() override {
+        // The scrubber, destroyed last and maybe under the finger, would call
+        // refresh() on members already gone.
+        scrubber_.onRelease = nullptr;
         sys::cancel(second_);
         if (gView == this) gView = nullptr;
     }
@@ -169,7 +153,7 @@ public:
     }
 
 private:
-    Scrubber scrubber_;
+    ui::Slider scrubber_;
     ui::Slider volume_;
     ui::IconButton previous_, play_, next_, shuffle_, repeat_;
     ui::Spinner spinner_;

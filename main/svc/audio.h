@@ -44,6 +44,10 @@ NowPlaying snapshot();
 int volume();
 // Stores and applies the volume. Makes no sound of its own.
 void setVolume(int percent);
+// Applies the volume while a slider moves, and volume() reports it, without
+// storing it: a flash write stalls both cores, and a drag would make one per
+// step. The slider calls setVolume(volume()) when the finger lifts.
+void adjustVolume(int percent);
 // The speaker plays at least this loud, whatever the volume, until set back to
 // 0: there is one volume for everything, and music turned all the way down must
 // not leave an alarm silent.

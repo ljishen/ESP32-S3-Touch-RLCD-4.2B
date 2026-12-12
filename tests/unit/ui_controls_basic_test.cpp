@@ -140,6 +140,41 @@ TEST(ui_controls_slider_maps_position_to_value) {
     CHECK_EQ(slider.value(), 0.25f);
 }
 
+TEST(ui_controls_sliders_report_the_release) {
+    Stage s;
+    ui::Slider slider;
+    slider.frame = {50, 100, 218, 36};
+    ui::LevelSlider level;
+    level.frame = {300, 50, 56, 200};
+    s.root.add(&slider);
+    s.root.add(&level);
+    std::string log;
+    slider.onRelease = [&](bool commit) { log += commit ? "S" : "s"; };
+    level.onRelease = [&](bool commit) { log += commit ? "L" : "l"; };
+    s.drag(70, 118, 50, 0);
+    CHECK(!slider.held());
+    s.drag(328, 150, 0, -50);
+    s.finger.down(70, 118);
+    CHECK(slider.held());
+    s.finger.dispatcher.cancel();
+    s.finger.up();
+    s.finger.down(328, 150);
+    s.finger.dispatcher.cancel();
+    s.finger.up();
+    CHECK_EQ(log, std::string("SLsl"));
+
+    // Destroyed under the finger (a page rebuilt): still released, once.
+    auto held = std::make_unique<ui::Slider>();
+    held->frame = {50, 200, 218, 36};
+    held->onRelease = [&](bool commit) { log += commit ? "D" : "d"; };
+    s.root.add(held.get());
+    s.finger.down(70, 218);
+    held->removeFromParent();
+    held.reset();
+    s.finger.up();
+    CHECK_EQ(log, std::string("SLsld"));
+}
+
 TEST(ui_controls_level_slider_follows_vertical_travel) {
     Stage s;
     ui::LevelSlider level;

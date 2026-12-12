@@ -72,6 +72,7 @@ struct State {
     std::vector<int> order;     // play order over tracks; a permutation when shuffling
     int interruptions = 0;
     int volumeFloor = 0;
+    int adjusting = -1;         // the volume a slider is moving, not yet stored
     hal::media::State seen = hal::media::State::Stopped;
     std::string seenTitle;
     std::string activity;       // title in the live activity, empty when there is none
@@ -443,20 +444,39 @@ NowPlaying snapshot() {
     return now;
 }
 
-int volume() { return std::clamp(settings::getInt(key::kVolume), 0, 100); }
+namespace {
+
+int volumeLocked() {
+    return g.adjusting >= 0 ? g.adjusting : std::clamp(settings::getInt(key::kVolume), 0, 100);
+}
+
+}  // namespace
+
+int volume() {
+    std::lock_guard lock(gMutex);
+    return volumeLocked();
+}
 
 void setVolume(int percent) {
     percent = std::clamp(percent, 0, 100);
     settings::setInt(key::kVolume, percent);
     std::lock_guard lock(gMutex);
+    g.adjusting = -1;
     hal::audio::setVolume(std::max(percent, g.volumeFloor));
+    bumpLocked();
+}
+
+void adjustVolume(int percent) {
+    std::lock_guard lock(gMutex);
+    g.adjusting = std::clamp(percent, 0, 100);
+    hal::audio::setVolume(std::max(g.adjusting, g.volumeFloor));
     bumpLocked();
 }
 
 void setVolumeFloor(int percent) {
     std::lock_guard lock(gMutex);
     g.volumeFloor = percent;
-    hal::audio::setVolume(std::max(volume(), percent));
+    hal::audio::setVolume(std::max(volumeLocked(), percent));
 }
 
 std::vector<Track> library() {

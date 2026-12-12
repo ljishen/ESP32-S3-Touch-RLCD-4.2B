@@ -38,7 +38,8 @@ ControlCenter::ControlCenter()
     : ui::View({0, 0, m::kScreenWidth, m::kScreenHeight}), volume_(&gfx::icon::speaker_2_fill_20) {
     hidden = true;
     add(&volume_);
-    volume_.onChange = [](float value) { svc::audio::setVolume(static_cast<int>(std::lround(value * 100))); };
+    volume_.onChange = [](float value) { svc::audio::adjustVolume(static_cast<int>(std::lround(value * 100))); };
+    volume_.onRelease = [](bool) { svc::audio::setVolume(svc::audio::volume()); };
     open_.onFinish = [this] {
         if (open_.value() < 0.01f) hidden = true;
     };

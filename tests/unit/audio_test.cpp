@@ -165,6 +165,29 @@ TEST(audio_volume) {
     CHECK_EQ(host::volume(), 0);  // remembered
 }
 
+TEST(audio_volume_adjusted_by_a_slider_is_stored_on_release) {
+    boot({});
+    audio::setVolume(30);
+    uint32_t before = audio::version();
+    audio::adjustVolume(45);
+    CHECK_EQ(host::volume(), 45);  // heard at once
+    CHECK_EQ(audio::volume(), 45);
+    CHECK(audio::version() != before);
+    CHECK_EQ(svc::settings::getInt(svc::settings::key::kVolume), 30);  // not written while it moves
+    audio::adjustVolume(200);
+    CHECK_EQ(audio::volume(), 100);
+    audio::setVolumeFloor(20);
+    audio::adjustVolume(5);
+    CHECK_EQ(host::volume(), 20);  // the floor still holds
+    audio::setVolumeFloor(0);
+    CHECK_EQ(host::volume(), 5);
+    audio::setVolume(audio::volume());  // the finger lifts
+    CHECK_EQ(svc::settings::getInt(svc::settings::key::kVolume), 5);
+    audio::adjustVolume(70);
+    audio::begin();  // a restart before the release keeps the stored volume
+    CHECK_EQ(audio::volume(), 5);
+}
+
 TEST(audio_tracks_advance_and_stop_at_the_end) {
     boot({"a.mp3", "b - c.mp3", "c.mp3"});
     host::setMediaDuration(10000);

@@ -16,6 +16,10 @@ Slider::Slider() {
     frame.h = metrics::kMinTouchTarget;
 }
 
+Slider::~Slider() {
+    if (touched_ && onRelease) onRelease(false);
+}
+
 void Slider::setValue(float value) {
     value = std::clamp(value, 0.0f, 1.0f);
     if (value == value_) return;
@@ -64,7 +68,9 @@ void Slider::touch(const TouchEvent& e) {
             [[fallthrough]];
         case Phase::Cancel:
             touched_ = dragging_ = false;
-            break;
+            invalidate();
+            if (onRelease) onRelease(e.phase == Phase::Up);
+            return;
     }
     invalidate();
 }
@@ -87,6 +93,10 @@ void Slider::draw(gfx::Canvas& c) {
 
 LevelSlider::LevelSlider(const gfx::Bitmap* icon) : icon(icon) {}
 
+LevelSlider::~LevelSlider() {
+    if (touched_ && onRelease) onRelease(false);
+}
+
 void LevelSlider::setValue(float value) {
     value = std::clamp(value, 0.0f, 1.0f);
     if (value == value_) return;
@@ -108,6 +118,7 @@ void LevelSlider::touch(const TouchEvent& e) {
         return;
     }
     touched_ = false;
+    if (onRelease) onRelease(e.phase == Phase::Up);
 }
 
 void LevelSlider::draw(gfx::Canvas& c) {
