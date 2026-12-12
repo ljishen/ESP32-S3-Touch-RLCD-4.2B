@@ -768,3 +768,32 @@ TEST(alarms_ringing_pauses_music_and_gives_it_back) {
     CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/wyzs/index.m3u8"));
     CHECK(svc::audio::snapshot().state == svc::audio::PlayState::Playing);
 }
+
+TEST(alarms_one_ring_hands_over_to_the_next_without_the_music) {
+    boot(7, 29, 59);
+    svc::audio::playStation(3);
+    run(300);
+    const int first = addAlarm(7, 30, kEveryDay);
+    const int second = addAlarm(7, 31, kEveryDay);
+    run(62 * 1000);  // 07:31:01: the second waits
+    CHECK_EQ(alarms::ringing().alarmId, first);
+    // At once, not at the next check, and the radio does not come back in between.
+    alarms::stopRinging();
+    CHECK_EQ(alarms::ringing().alarmId, second);
+    CHECK_EQ(host::mediaSource(), std::string(""));
+    run(300);
+    CHECK_EQ(host::mediaSource(), std::string(""));
+    CHECK(!stopAndNext().active);
+    run(300);
+    CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/wyzs/index.m3u8"));
+}
+
+TEST(alarms_hourly_chime_does_not_sound_over_an_alarm) {
+    boot(8, 59, 50);
+    svc::settings::setBool(key::kHourlyChime, true);
+    alarms::begin();
+    addAlarm(9, 0, kEveryDay);
+    run(10500);  // 09:00:00.5
+    CHECK(alarms::ringing().active);
+    CHECK_EQ(host::activePcmVoices(), 1);  // the alarm alone
+}
