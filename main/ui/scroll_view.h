@@ -78,6 +78,7 @@ private:
     float dragRaw_ = 0;    // where 1:1 tracking would put the offset, unbounded
     int lastTouch_ = 0;    // finger position along the axis at the previous event
     int restPage_ = 0;
+    int dragPage_ = 0;     // paging: the page the drag started from (or was heading for)
     bool dragging_ = false;
     bool refreshing_ = false;
     bool coasting_ = false;  // pos_ is in free decay and must be caught at the ends

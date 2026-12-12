@@ -209,6 +209,20 @@ TEST(ui_scroll_paging_snaps_to_pages) {
     f.scroll.setPage(0);
     settle();
     CHECK_EQ(f.scroll.offset(), 0);
+
+    // Two quick flicks turn two pages: the second catches the first in flight.
+    changed = -1;
+    f.finger.down(300, 150);
+    f.finger.move(-60, 0, 6);
+    f.finger.up();
+    run(60);
+    CHECK(f.scroll.offset() > 0 && f.scroll.offset() < 400);
+    f.finger.down(300, 150);
+    f.finger.move(-60, 0, 6);
+    f.finger.up();
+    settle();
+    CHECK_EQ(f.scroll.offset(), 800);
+    CHECK_EQ(changed, 2);
 }
 
 TEST(ui_scroll_pull_to_refresh) {

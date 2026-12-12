@@ -150,6 +150,13 @@ float ScrollView::banded(float raw) const {
 void ScrollView::beginDrag(const TouchEvent& e) {
     dragging_ = true;
     coasting_ = false;
+    if (paging) {
+        // A flick turns one page on from where the view was resting or heading:
+        // a second flick before the first has settled turns a second page.
+        int view = std::max(1, viewLength());
+        float heading = pos_.running() ? pos_.target() : pos_.value();
+        dragPage_ = std::clamp(static_cast<int>(std::lround(heading / view)), 0, pageCount() - 1);
+    }
     pos_.stop();
     // Invert banded() so that picking up an overscrolled view does not jump.
     float lo = minRest(), hi = static_cast<float>(maxOffset());
@@ -185,7 +192,7 @@ void ScrollView::endDrag(float velocity) {
     if (paging) {
         int view = std::max(1, viewLength());
         int target = static_cast<int>(std::lround(v / view));
-        if (std::fabs(velocity) > kPageFlick) target = restPage_ + (velocity > 0 ? 1 : -1);
+        if (std::fabs(velocity) > kPageFlick) target = dragPage_ + (velocity > 0 ? 1 : -1);
         target = std::clamp(target, 0, pageCount() - 1);
         pos_.springTo(static_cast<float>(std::min(target * view, maxOffset())),
                       motion::kScrollSpring, velocity);
