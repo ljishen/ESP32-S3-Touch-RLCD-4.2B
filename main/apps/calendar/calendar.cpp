@@ -95,16 +95,28 @@ public:
         core::Point d = e.delta();
         switch (e.phase) {
             case Phase::Down:
-                // Interaction never waits: a slide still running lands at once.
-                finishSlide();
+                // A slide to the next or previous month is caught in flight and
+                // carries on from where it is, the month sliding out still beside
+                // it. A jump of several months, or a page that looks landed (a tap
+                // on a day), lands at once.
+                if ((other_ && std::abs(monthIndex(*other_) - monthIndex(model_)) != 1) ||
+                    std::fabs(offset_.value()) <= ui::motion::kTouchSlop) {
+                    finishSlide();
+                }
+                offset_.stop();
+                dragBase_ = offset_.value();
+                dragging_ = std::fabs(dragBase_) > 0.5f;
+                invalidate();
                 break;
             case Phase::Move:
                 if (!dragging_ && std::abs(d.x) > ui::motion::kTouchSlop && std::abs(d.x) > std::abs(d.y)) {
                     dragging_ = true;
                 }
                 if (dragging_) {
-                    bool open = model_.canStep(d.x < 0 ? 1 : -1);
-                    offset_.set(open ? static_cast<float>(d.x) : d.x * kEndResistance);
+                    // At most a page off: only the month and one neighbour are drawn.
+                    float raw = std::clamp(dragBase_ + static_cast<float>(d.x), -1.0f * frame.w, 1.0f * frame.w);
+                    bool open = model_.canStep(raw < 0 ? 1 : -1);
+                    offset_.set(open ? raw : raw * kEndResistance);
                     invalidate();
                 }
                 break;
@@ -126,13 +138,15 @@ public:
     void draw(gfx::Canvas& c) override {
         int x = static_cast<int>(std::lround(offset_.value()));
         drawMonth(c, model_, x);
-        if (other_) {
-            drawMonth(c, *other_, x + otherSide_ * frame.w);
-        } else if (x != 0) {
-            // Under the finger: the month the drag is heading for.
-            int delta = x < 0 ? 1 : -1;
-            MonthModel neighbour = model_;
-            if (neighbour.step(delta)) drawMonth(c, neighbour, x + delta * frame.w);
+        if (x == 0) return;
+        // Beside it: the month sliding out, or under the finger the month the
+        // drag is heading for.
+        int delta = x < 0 ? 1 : -1;
+        MonthModel neighbour = model_;
+        if (other_ && otherSide_ == delta) {
+            drawMonth(c, *other_, x + delta * frame.w);
+        } else if (neighbour.step(delta)) {
+            drawMonth(c, neighbour, x + delta * frame.w);
         }
     }
 
@@ -142,6 +156,7 @@ private:
     int otherSide_ = 0;                // -1: left of the shown month, 1: right
     ui::Animated offset_;              // x of the shown month's page
     bool dragging_ = false;
+    float dragBase_ = 0;               // offset_ when the finger came down
 
     void finishSlide() {
         offset_.set(0);
@@ -176,10 +191,17 @@ private:
 
     void release(float velocityX) {
         float x = offset_.value();
-        int delta = x < 0 ? 1 : -1;
-        bool flick = std::fabs(velocityX) > ui::motion::kBackSwipeFlick && (velocityX < 0) == (x < 0);
-        MonthModel next = model_;
-        if ((std::fabs(x) > frame.w / 3.0f || flick) && next.step(delta)) {
+        int delta = x < 0 ? 1 : -1;  // the side the neighbour shows on
+        // A flick goes the way it was flicked. Otherwise a drag from rest turns
+        // the page past a third, and a page caught in flight (a tap on it, too)
+        // goes to whichever month shows more.
+        bool turn = std::fabs(velocityX) > ui::motion::kBackSwipeFlick
+                        ? (velocityX < 0) == (x < 0)
+                        : std::fabs(x) > (std::fabs(dragBase_) > 0.5f ? frame.w / 2.0f : frame.w / 3.0f);
+        // The month beside the page: the one sliding out keeps its selected day.
+        bool beside = other_ && otherSide_ == delta;
+        MonthModel next = beside ? *other_ : model_;
+        if (turn && (beside || next.step(delta))) {
             slideTo(next, x, velocityX);
         } else {
             // Past the first or last month the page moved slower than the finger.

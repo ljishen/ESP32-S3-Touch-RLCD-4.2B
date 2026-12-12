@@ -137,6 +137,57 @@ def test_swipe_months(sim):
     expect(sim, cal_month=12, cal_selected="2026-12-08")
 
 
+def test_catch_slide(sim):
+    # A month sliding in can be caught and pulled back: the finger takes the
+    # page where it is, and the month sliding out keeps the day picked in it.
+    sim.tap(*cell(5, 3, 1))  # the 22nd
+    expect(sim, cal_selected="2026-12-22")
+    sim.settle(False)
+    sim.swipe(300, 160, 240, 160, 80)  # a short flick to January: most of the slide is left
+    sim.touch("down", 200, 160)
+    expect(sim, cal_year=2027, cal_month=1, cal_sliding=True)
+    sim.touch("move", 230, 160)
+    sim.touch("move", 300, 160)
+    sim.advance(200)
+    sim.touch("move", 301, 160)
+    sim.touch("up", 301, 160)
+    sim.settle(True)
+    sim.advance(600)
+    expect(sim, cal_year=2026, cal_month=12, cal_selected="2026-12-22", cal_sliding=False)
+
+    # Caught, a flick toward the month coming in takes it there, even with the
+    # page still mostly on December's side.
+    sim.settle(False)
+    sim.swipe(300, 160, 240, 160, 80)
+    sim.swipe(200, 160, 150, 160, 40)  # its touch catches the page
+    sim.settle(True)
+    sim.advance(600)
+    expect(sim, cal_year=2027, cal_month=1, cal_sliding=False)
+    sim.tap(*TODAY_BUTTON)
+    expect(sim, cal_month=12, cal_selected="2026-12-08")
+
+    # Caught by a tap while less than half of December shows, it goes on to
+    # January: the month that shows more.
+    sim.settle(False)
+    sim.swipe(300, 160, 80, 160)
+    sim.tap(200, 160)
+    sim.settle(True)
+    sim.advance(600)
+    expect(sim, cal_year=2027, cal_month=1, cal_selected="2027-01-01", cal_sliding=False)
+    sim.tap(*TODAY_BUTTON)
+    expect(sim, cal_month=12, cal_selected="2026-12-08")
+
+    # Near the end of a slide the page looks landed: a tap there picks its day.
+    sim.settle(False)
+    sim.swipe(300, 160, 80, 160)
+    sim.advance(210)  # a few pixels from rest
+    sim.tap(*cell(5, 3, 1))
+    sim.settle(True)
+    expect(sim, cal_month=1, cal_selected="2027-01-19")
+    sim.tap(*TODAY_BUTTON)
+    expect(sim, cal_month=12, cal_selected="2026-12-08")
+
+
 def test_jump(sim):
     sim.tap(*MONTH_TITLE)
     expect(sim, overlay="modal", cal_month=12)
@@ -206,7 +257,7 @@ def test_english(sim):
 def main():
     shutil.rmtree(SHOTS, ignore_errors=True)
     tests = [test_opens_on_today, test_idle_draws_nothing, test_select_days, test_neighbouring_month_day,
-             test_today_button, test_swipe_months, test_jump, test_dark, test_english, test_midnight]
+             test_today_button, test_swipe_months, test_catch_slide, test_jump, test_dark, test_english, test_midnight]
     with Sim() as sim:
         for test in tests:
             test(sim)
