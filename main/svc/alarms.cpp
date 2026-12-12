@@ -31,6 +31,11 @@ constexpr uint32_t kTickMs = 30000;   // longest gap between checks: bounds how 
 constexpr int64_t kLateSeconds = 60;  // an alarm missed by less than this still goes off
 constexpr int kChimeFromHour = 7, kChimeToHour = 22;
 
+struct Snoozed {
+    Ringing ring;
+    uint32_t at = 0;  // hal::millis() when it comes back
+};
+
 struct Entry {
     Alarm alarm;
     int64_t firedMinute = -1;  // local minute it last went off (or was set) in: never twice in one
@@ -41,9 +46,9 @@ struct State {
     Ringing ring;
     int ringHandle = 0;
     uint32_t ringSince = 0;
-    bool snoozed = false;  // `snoozedRing` comes back at snoozeAt, unless its alarm is changed first
-    Ringing snoozedRing;
-    uint32_t snoozeAt = 0;
+    // Each comes back at its time, unless its alarm is changed first; one that is due
+    // while something else rings waits for that to end.
+    std::vector<Snoozed> snoozed;
 
     TimerState timerState = TimerState::Idle;
     uint32_t timerSeconds = 0;
@@ -148,7 +153,7 @@ void placeLocked(Entry& entry, const Alarm& alarm) {
 // A snoozed alarm that is deleted, switched off or edited does not come back,
 // and one that is ringing meanwhile (changed by voice) can only be stopped.
 void cancelSnoozeLocked(int id) {
-    if (g.snoozedRing.alarmId == id) g.snoozed = false;
+    std::erase_if(g.snoozed, [&](const Snoozed& s) { return s.ring.alarmId == id; });
     if (g.ring.active && g.ring.alarmId == id) g.ring.canSnooze = false;
 }
 
@@ -209,10 +214,15 @@ void evaluate() {
         const auto wake = [&](int64_t ms) { wait = std::clamp<int64_t>(ms, 1, wait); };
 
         if (g.ring.active && msUntil(g.ringSince + kAutoSilenceMs) <= 0) stopRingLocked();
-        if (g.snoozed && msUntil(g.snoozeAt) <= 0) {
-            g.snoozed = false;
-            startRingLocked(g.snoozedRing);
-            rang = true;
+        if (!g.ring.active) {
+            const auto due = std::find_if(g.snoozed.begin(), g.snoozed.end(),
+                                          [](const Snoozed& s) { return msUntil(s.at) <= 0; });
+            if (due != g.snoozed.end()) {
+                const Ringing ring = due->ring;
+                g.snoozed.erase(due);
+                startRingLocked(ring);
+                rang = true;
+            }
         }
         if (g.timerState == TimerState::Running && msUntil(g.timerEnd) <= 0) {
             g.timerState = TimerState::Done;
@@ -254,7 +264,9 @@ void evaluate() {
         }
 
         if (g.ring.active) wake(msUntil(g.ringSince + kAutoSilenceMs));
-        if (g.snoozed) wake(msUntil(g.snoozeAt));
+        if (!g.ring.active) {
+            for (const Snoozed& s : g.snoozed) wake(msUntil(s.at));
+        }
         if (g.timerState == TimerState::Running) wake(msUntil(g.timerEnd));
         sys::cancel(gWake);
         gWake = sys::after(static_cast<uint32_t>(wait), evaluate);
@@ -391,9 +403,7 @@ void snooze() {
     {
         std::lock_guard lock(gMutex);
         if (!g.ring.active || !g.ring.canSnooze) return;
-        g.snoozedRing = g.ring;
-        g.snoozed = true;
-        g.snoozeAt = hal::millis() + kSnoozeMs;
+        g.snoozed.push_back({g.ring, hal::millis() + kSnoozeMs});
         stopRingLocked();
     }
     changed();

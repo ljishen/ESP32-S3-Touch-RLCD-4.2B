@@ -338,6 +338,42 @@ TEST(alarms_snooze_ends_with_the_alarm) {
     CHECK(!alarms::ringing().active);
 }
 
+TEST(alarms_every_snoozed_alarm_comes_back) {
+    // Two alarms snoozed in turn: snoozing the second does not lose the first.
+    boot(7, 29, 59);
+    int first = addAlarm(7, 30, kEveryDay);
+    const int second = addAlarm(7, 33, kEveryDay);
+    run(2000);  // 07:30:01
+    CHECK_EQ(alarms::ringing().alarmId, first);
+    alarms::snooze();  // back at 07:39:01
+    run(3 * 60 * 1000);
+    CHECK_EQ(alarms::ringing().alarmId, second);
+    alarms::snooze();  // back at 07:42:01
+    run(6 * 60 * 1000 - 2000);
+    CHECK(!alarms::ringing().active);
+    run(3000);
+    CHECK_EQ(alarms::ringing().alarmId, first);
+    alarms::stopRinging();
+    run(3 * 60 * 1000);
+    CHECK_EQ(alarms::ringing().alarmId, second);
+    alarms::stopRinging();
+    run(alarms::kSnoozeMs + 60 * 1000);
+    CHECK(!alarms::ringing().active);
+
+    // One that comes back while another rings waits for it to end, then rings.
+    boot(7, 29, 59);
+    first = addAlarm(7, 30, kEveryDay);
+    const int third = addAlarm(7, 39, kEveryDay);
+    run(2000);
+    alarms::snooze();  // back at 07:39:01, while the 07:39 alarm rings
+    run(alarms::kSnoozeMs + 5000);
+    CHECK_EQ(alarms::ringing().alarmId, third);
+    alarms::stopRinging();
+    run(100);
+    CHECK_EQ(alarms::ringing().alarmId, first);
+    CHECK(alarms::ringing().canSnooze);
+}
+
 TEST(alarms_in_the_hour_daylight_time_skips_ring_after_it) {
     boot(12, 0, 0);
     svc::settings::setString(key::kTimeZone, "America/New_York");

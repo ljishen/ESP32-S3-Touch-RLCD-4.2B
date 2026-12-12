@@ -74,7 +74,7 @@ bool setEnabled(int id, bool enabled);
 
 Ringing ringing();
 void stopRinging();
-void snooze();  // alarms that allow it: quiet now, ring again in nine minutes
+void snooze();  // alarms that allow it: quiet now, ring again in nine minutes, or after whatever rings then
 
 namespace timer {
 void start(uint32_t seconds);
