@@ -11,7 +11,7 @@
 //   internet down|up    whether HTTP requests are answered (Wi-Fi stays connected)
 //   media duration MS | loading MS | fail [TEXT]    the fake media player
 //   card in|out         the microSD card
-//   app alert | fullscreen | dismiss | chrome hidden|shown    the shell services of sys/app.h
+//   app alert | chrome hidden|shown    the shell services of sys/app.h
 // Flags: --demo shows the toolkit demo instead of the system; --fresh boots as a
 // new device (setup flow); --unbound makes the assistant ask for a binding code;
 // --placeholders replaces every app by its placeholder (shell tests); --storage DIR

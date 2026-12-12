@@ -336,18 +336,6 @@ def test_app_services(sim):
     sim.key("home")  # modals do not outlive the app's time in the foreground
     expect(sim, scene="home", overlay="none")
 
-    sim.request("open calendar")
-    sim.request("app fullscreen")
-    expect(sim, overlay="modal")
-    shot(sim, "app_full_screen")
-    sim.swipe(3, 150, 220, 150, 250)  # no Back under a cover
-    expect(sim, overlay="modal", depth=1)
-    sim.request("app dismiss")
-    expect(sim, overlay="none")
-    sim.request("app fullscreen")
-    swipe_home(sim)
-    expect(sim, scene="home", overlay="none")
-
     sim.request("open photos")
     sim.request("app chrome hidden")
     expect(sim, statusBar=False, homeIndicator=False)

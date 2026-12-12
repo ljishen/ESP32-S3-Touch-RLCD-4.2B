@@ -13,7 +13,6 @@
 #include "sys/app.h"
 #include "sys/console.h"
 #include "ui/controls/alert.h"
-#include "gfx/typography.h"
 
 namespace world {
 
@@ -77,17 +76,6 @@ hal::http::Response serve(const hal::http::Request& request) {
     return response;
 }
 
-// What an app would cover the screen with: a text entry, a player.
-class Cover : public ui::View {
-public:
-    void draw(gfx::Canvas& c) override {
-        c.fillRect(bounds(), gfx::kPaper);
-        c.strokeRoundRect(bounds().inset(8), 16);
-        c.drawTextBox(bounds(), "Full screen", gfx::type::title, gfx::Align::Center);
-    }
-    bool wantsTouch() const override { return true; }
-};
-
 void push(const core::Json& message) {
     host::pushIncoming({false, message.dump()});
 }
@@ -128,14 +116,10 @@ void cmdApp(const sys::console::Args& args, sys::console::Writer& out) {
     std::string what = args.size() > 1 ? std::string(args[1]) : "";
     if (what == "alert") {
         ui::Alert::show("Alert", "Presented by the app.", {}, &sys::modals());
-    } else if (what == "fullscreen") {
-        sys::presentFullScreen(std::make_unique<Cover>());
-    } else if (what == "dismiss") {
-        sys::dismissFullScreen();
     } else if (what == "chrome" && args.size() == 3) {
         sys::setChromeHidden(args[2] == "hidden");
     } else {
-        out.line("ERR usage: app alert | fullscreen | dismiss | chrome hidden|shown");
+        out.line("ERR usage: app alert | chrome hidden|shown");
         return;
     }
     out.line("OK");

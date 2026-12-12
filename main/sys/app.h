@@ -96,13 +96,6 @@ void quitApp(const char* id);
 // system overlays. Modals are dismissed when the app leaves the foreground.
 ui::ModalHost& modals();
 
-// Covers the whole screen, status bar included, with `view` (text entry, a
-// full-screen player). Its frame is set to the screen. It stays until
-// dismissFullScreen(), or until the app leaves the foreground. One at a time:
-// presenting again replaces the current one.
-void presentFullScreen(std::unique_ptr<ui::View> view);
-void dismissFullScreen();
-
 // Hides the status bar and home indicator over the current app (a photo shown full
 // screen). Reset when the app leaves the foreground.
 void setChromeHidden(bool hidden);

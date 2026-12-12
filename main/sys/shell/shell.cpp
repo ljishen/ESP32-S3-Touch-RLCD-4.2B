@@ -55,8 +55,6 @@ public:
     void quit(const char* id);
     const char* foreground() const { return !locked_ && front_ == Front::App && app_ != nullptr ? app_->id : ""; }
     ui::ModalHost& modals() { return modals_; }
-    void presentFullScreen(std::unique_ptr<ui::View> view);
-    void dismissFullScreen();
     void setChromeHidden(bool hidden);
     void noteActivity() { lastInput_ = hal::millis(); }
 
@@ -101,7 +99,6 @@ private:
     shell::HomeView home_;
     AppLayer appLayer_{*this};
     shell::StatusBar statusBar_;
-    ui::View fullHost_{kScreen};
     ui::ModalHost modals_;
     shell::HomeIndicator indicator_;
     shell::StandByView standby_;
@@ -114,7 +111,6 @@ private:
     const AppInfo* app_ = nullptr;
     std::unique_ptr<ui::NavStack> nav_;
     std::vector<std::unique_ptr<ui::View>> trash_;  // replaced stacks and views, destroyed on the next tick
-    ui::View* fullScreen_ = nullptr;
     Front front_ = Front::Home;
     bool locked_ = true;       // StandBy is the scene
     bool appActive_ = false;   // the app's top screen has been told it is visible
@@ -170,7 +166,7 @@ Shell* gShell = nullptr;
 
 Shell::Shell() : ui::View(kScreen), language_(core::language()) {
     modals_.frame = kScreen;
-    for (ui::View* layer : std::initializer_list<ui::View*>{&home_, &appLayer_, &statusBar_, &fullHost_, &modals_,
+    for (ui::View* layer : std::initializer_list<ui::View*>{&home_, &appLayer_, &statusBar_, &modals_,
                                                             &indicator_, &standby_, &banner_, &cc_, &assistant_,
                                                             &ringing_}) {
         add(layer);
@@ -216,7 +212,6 @@ void Shell::syncScene() {
     // A banner takes the status bar's place: half-covered indicators at its ends are noise.
     statusBar_.hidden = !chrome || banner_.showing();
     indicator_.hidden = !chrome;
-    fullHost_.hidden = covered || !appShows || zooming_;
     modals_.hidden = covered;
     standby_.hidden = setup_ != nullptr || (!locked_ && lift_.value() >= 1);
     standby_.frame.y = -static_cast<int>(std::lround(std::clamp(lift_.value(), 0.0f, 1.0f) * m::kScreenHeight));
@@ -261,7 +256,6 @@ void Shell::closeApp() {
 // What an app loses when it stops being the foreground app.
 void Shell::leaveApp() {
     modals_.dismissAll();
-    dismissFullScreen();
     chromeHidden_ = false;
     if (nav_ != nullptr) nav_->cancelBackSwipe();
 }
@@ -351,21 +345,6 @@ void Shell::settleLift(float target, float speed) {
                     ui::easeOutMs(remaining * m::kScreenHeight, speed, ui::motion::kSettleMinMs, ms));
 }
 
-void Shell::presentFullScreen(std::unique_ptr<ui::View> view) {
-    dismissFullScreen();
-    view->frame = kScreen;
-    fullScreen_ = fullHost_.addOwned(std::move(view));
-    invalidate();
-}
-
-void Shell::dismissFullScreen() {
-    if (fullScreen_ == nullptr) return;
-    // The view may be asking for this from its own callback.
-    trash_.push_back(fullHost_.release(fullScreen_));
-    fullScreen_ = nullptr;
-    invalidate();
-}
-
 void Shell::setChromeHidden(bool hidden) {
     chromeHidden_ = hidden;
     syncScene();
@@ -438,7 +417,7 @@ void Shell::drawCard(gfx::Canvas& c) {
 // go back in now.
 ui::NavStack* Shell::backStack() {
     if (setup_ != nullptr) return shell::setupBackStack(*setup_);
-    bool free = inApp() && !zooming_ && modals_.count() == 0 && fullScreen_ == nullptr;
+    bool free = inApp() && !zooming_ && modals_.count() == 0;
     return free ? nav_.get() : nullptr;
 }
 
@@ -710,7 +689,7 @@ void Shell::describe(console::Fields& f) {
                           : assistant_.visible() ? "assistant"
                           : cc_.isOpen()         ? "cc"
                           : banner_.showing()    ? "banner"
-                          : modals_.count() > 0 || fullScreen_ != nullptr ? "modal"
+                          : modals_.count() > 0  ? "modal"
                                                  : "none";
     f.text("overlay", overlay);
     f.text("suspended", !inApp() && app_ != nullptr ? app_->id : "");
@@ -748,14 +727,6 @@ ui::ModalHost& modals() {
     // Before boot there is nothing to present on; a host that is in no tree shows nothing.
     static ui::ModalHost detached;
     return gShell != nullptr ? gShell->modals() : detached;
-}
-
-void presentFullScreen(std::unique_ptr<ui::View> view) {
-    if (gShell != nullptr) gShell->presentFullScreen(std::move(view));
-}
-
-void dismissFullScreen() {
-    if (gShell != nullptr) gShell->dismissFullScreen();
 }
 
 void setChromeHidden(bool hidden) {

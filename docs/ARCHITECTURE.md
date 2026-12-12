@@ -164,7 +164,7 @@ voice wake | hello | heard TEXT | say TEXT | stop | end   the wake word; the ass
 media duration MS | loading MS | fail [TEXT]          the fake player
 card in|out | battery MILLIVOLTS | room TEMPERATURE_C HUMIDITY_PERCENT | room off
 internet down|up | release VERSION                    the network and the update server
-app alert | fullscreen | dismiss | chrome hidden|shown
+app alert | chrome hidden|shown
 gallery PAGE                                          with --demo
 ```
 
