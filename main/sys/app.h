@@ -19,6 +19,7 @@
 // system, and so is a long press on the home indicator (the bottom 16 px).
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,7 +43,7 @@ struct AppInfo {
     const char* nameEn;
     const gfx::Bitmap* glyph;  // 30 px, drawn in paper on the ink squircle
     // Root screen of the app's NavStack. Called each time the app is launched cold.
-    std::unique_ptr<ui::Screen> (*makeRoot)();
+    std::function<std::unique_ptr<ui::Screen>()> makeRoot;
     // Optional live icon (Calendar's date, Clock's hands): draws the whole 54 x 54
     // icon into `rect`. Null = ink squircle with the glyph. It is redrawn when the
     // minute changes.
@@ -65,6 +66,11 @@ struct AppInfo {
 // Defined in apps/registry.cpp.
 const std::vector<AppInfo>& apps();
 const AppInfo* findApp(const char* id);  // null for an unknown id
+// Apps installed on the device (main/wasm), placed on the grid after the built-in
+// ones. Only those that fit on Home's one page are kept, and none whose id is
+// already taken; the first apps() call names the others in a banner. Takes effect
+// only before that call; what the rows point to must outlive the program.
+void setInstalledApps(std::vector<AppInfo> installed);
 
 // The standard icon: ink squircle with `glyph` centred in paper.
 void drawAppIcon(gfx::Canvas& c, core::Rect rect, const gfx::Bitmap& glyph);
@@ -80,6 +86,9 @@ void drawAppIcon(gfx::Canvas& c, core::Rect rect, const AppInfo& app);
 bool openApp(const char* id, const char* route = nullptr);
 // Id of the app in the foreground, or "" at Home and on StandBy.
 const char* foregroundApp();
+// Destroys app `id` if it is in the foreground (going Home) or suspended: an
+// installed app that has stopped. Safe to call from the app's own callbacks.
+void quitApp(const char* id);
 
 // Alerts, action sheets and sheets presented above the current app, below the
 // system overlays. Modals are dismissed when the app leaves the foreground.

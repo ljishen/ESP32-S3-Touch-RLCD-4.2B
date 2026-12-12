@@ -11,13 +11,16 @@ COMPILER := $(shell $(CXX) -dumpmachine) $(shell $(CXX) -dumpfullversion)
 ifneq ($(COMPILER),$(file < $(BUILD)/compiler))
 $(shell rm -rf $(BUILD) && mkdir -p $(BUILD) && echo '$(COMPILER)' > $(BUILD)/compiler)
 endif
-CXXFLAGS := -std=c++20 -O2 -g -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I$(ROOT)/main
+CXXFLAGS := -std=c++20 -O2 -g -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I$(ROOT)/main \
+            -I$(ROOT)/third_party/wamr/core/iwasm/include
 DEPFLAGS  = -MMD -MP
 
 # Portable source directories (relative to the repo root).
 LIB_DIRS  := main/core main/gfx main/gfx/assets main/ui main/ui/controls main/sys main/svc main/platform/host
 # The shell, the app registry and one directory per app.
 LIB_DIRS  += main/sys/shell main/apps $(patsubst $(ROOT)/%/,%,$(wildcard $(ROOT)/main/apps/*/))
+# Installed apps: the WebAssembly host. Only the simulator builds it so far.
+LIB_DIRS  += main/wasm
 TEST_DIR  := tests/unit
 # Sources in TEST_DIR that carry their own main() instead of joining the test runner.
 TEST_PROGRAMS := gfx_specimen
@@ -32,7 +35,27 @@ SIM_SRCS  := $(wildcard $(ROOT)/sim/*.cpp $(ROOT)/sim/demo/*.cpp $(ROOT)/sim/dem
 objs = $(patsubst $(ROOT)/%.cpp,$(1)/obj/%.o,$(2))
 # Vendored C (see THIRD_PARTY_NOTICES.md): built as C, without this project's warnings.
 C_SRCS := $(ROOT)/third_party/tjpgd/tjpgd.c
-cobjs = $(patsubst $(ROOT)/%.c,$(1)/obj/%.o,$(C_SRCS))
+# WebAssembly Micro Runtime (tools/vendor_wamr.sh): the fast interpreter with
+# instruction metering, and no WASI or libc, so an app reaches the system only
+# through main/wasm. No bulk memory: one memory.fill or memory.copy of any
+# length counts as one instruction, which would let an app slip its budget.
+# Bounds are checked in software, as they will be on the board (Xtensa has no
+# guard pages), which also keeps it working under ASan.
+WAMR      := $(ROOT)/third_party/wamr
+WAMR_ARCH := $(if $(findstring aarch64,$(COMPILER)),AARCH64,X86_64)
+# The native-call bridge is assembly, one file per architecture.
+WAMR_ASM  := $(WAMR)/core/iwasm/common/arch/invokeNative_$(if $(findstring aarch64,$(COMPILER)),aarch64,em64).s
+WAMR_SRCS := $(sort $(shell find $(WAMR) -name '*.c'))
+WAMR_CFLAGS := -DBUILD_TARGET_$(WAMR_ARCH) -DBH_PLATFORM_LINUX -D_GNU_SOURCE \
+    -DWASM_ENABLE_INTERP=1 -DWASM_ENABLE_FAST_INTERP=1 -DWASM_ENABLE_INSTRUCTION_METERING=1 \
+    -DWASM_ENABLE_BULK_MEMORY=0 -DWASM_ENABLE_SHRUNK_MEMORY=1 -DWASM_ENABLE_MULTI_MODULE=0 \
+    -DWASM_ENABLE_SHARED_MEMORY=0 -DWASM_ENABLE_MINI_LOADER=0 -DWASM_HAVE_MREMAP=1 \
+    -DWASM_DISABLE_HW_BOUND_CHECK=1 -DWASM_DISABLE_STACK_HW_BOUND_CHECK=1 -DWASM_DISABLE_WRITE_GS_BASE=1 \
+    -DBH_MALLOC=wasm_runtime_malloc -DBH_FREE=wasm_runtime_free \
+    $(addprefix -I$(WAMR)/core/,iwasm/include iwasm/common iwasm/interpreter shared/platform/linux \
+                                shared/platform/include shared/mem-alloc shared/utils)
+C_SRCS += $(WAMR_SRCS)
+cobjs = $(patsubst $(ROOT)/%.c,$(1)/obj/%.o,$(C_SRCS)) $(patsubst $(ROOT)/%.s,$(1)/obj/%.o,$(WAMR_ASM))
 
 .PHONY: all test test-asan specimen clean
 all: test
@@ -46,7 +69,13 @@ $(1)/obj/%.o: $(ROOT)/%.cpp
 
 $(1)/obj/%.o: $(ROOT)/%.c
 	@mkdir -p $$(@D)
-	$$(CC) -O2 -g -w $(2) -c $$< -o $$@
+	$$(CC) -O2 -g -w $(2) $$(VENDOR_CFLAGS) -c $$< -o $$@
+
+$(1)/obj/%.o: $(ROOT)/%.s
+	@mkdir -p $$(@D)
+	$$(CC) -Wa,--noexecstack $(2) -c $$< -o $$@
+
+$$(patsubst $(ROOT)/%.c,$(1)/obj/%.o,$$(WAMR_SRCS)): VENDOR_CFLAGS := $$(WAMR_CFLAGS)
 
 $(1)/unit_tests: $$(call objs,$(1),$$(LIB_SRCS) $$(TEST_SRCS)) $$(call cobjs,$(1))
 	$$(CXX) $$(CXXFLAGS) $(2) $$^ -o $$@
@@ -63,6 +92,11 @@ endef
 
 $(eval $(call variant,$(BUILD),))
 $(eval $(call variant,$(BUILD)/asan,-fsanitize=address$(comma)undefined -fno-omit-frame-pointer))
+# WAMR finds a native stack overflow by comparing a local's address with the
+# thread's stack, which ASan's frames for use-after-return move to the heap; and
+# its fast interpreter reads unaligned operands on purpose where the CPU allows it.
+$(patsubst $(ROOT)/%.c,$(BUILD)/asan/obj/%.o,$(WAMR_SRCS)): \
+    VENDOR_CFLAGS := $(WAMR_CFLAGS) --param asan-use-after-return=0 -fno-sanitize=alignment
 
 test: $(BUILD)/unit_tests
 	cd $(BUILD) && ./unit_tests

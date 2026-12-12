@@ -52,6 +52,7 @@ public:
     // --- sys/app.h ---
     bool open(const AppInfo& app, const char* route);
     void goHome();
+    void quit(const char* id);
     const char* foreground() const { return !locked_ && front_ == Front::App && app_ != nullptr ? app_->id : ""; }
     ui::ModalHost& modals() { return modals_; }
     void presentFullScreen(std::unique_ptr<ui::View> view);
@@ -304,6 +305,16 @@ void Shell::goHome() {
         startZoom(from, shell::HomeView::iconRect(*app_));
     }
     syncAppActive();
+    syncScene();
+}
+
+void Shell::quit(const char* id) {
+    if (app_ == nullptr || std::strcmp(app_->id, id) != 0) return;
+    if (front_ == Front::App) {
+        if (locked_) front_ = Front::Home;
+        else goHome();
+    }
+    closeApp();
     syncScene();
 }
 
@@ -716,6 +727,10 @@ bool openApp(const char* id, const char* route) {
 
 const char* foregroundApp() {
     return gShell != nullptr ? gShell->foreground() : "";
+}
+
+void quitApp(const char* id) {
+    if (gShell != nullptr) gShell->quit(id);
 }
 
 ui::ModalHost& modals() {

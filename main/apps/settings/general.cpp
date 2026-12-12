@@ -57,6 +57,7 @@ public:
                .subtitle = L("公有领域作品 · Wikimedia Commons", "Public domain · Wikimedia Commons")});
         b.row({.title = "stb_image", .subtitle = "Sean Barrett · MIT / Unlicense"});
         b.row({.title = "TJpgDec", .subtitle = "ChaN · free software"});
+        b.row({.title = "WAMR", .subtitle = "Intel · Apache 2.0 with LLVM exception"});
     }
 };
 

@@ -16,7 +16,8 @@
 // new device (setup flow); --unbound makes the assistant ask for a binding code;
 // --placeholders replaces every app by its placeholder (shell tests); --storage DIR
 // keeps "/data" and "/sd" in DIR (DIR/data, DIR/sd) instead of a temp directory
-// that is removed on exit, so a test can put files on the card.
+// that is removed on exit, so a test can put files on the card, or installed
+// apps in DIR/data/apps.
 // After each command it plays the time the command asked for ("OK <ms>") and then,
 // unless settle is off, runs until nothing animates (bounded).
 #include <algorithm>
@@ -38,6 +39,7 @@
 #include "sys/ui_loop.h"
 #include "ui/animation.h"
 #include "ui/view.h"
+#include "wasm/package.h"
 #include "world.h"
 
 namespace {
@@ -133,6 +135,7 @@ int main(int argc, char** argv) {
         world::install(options);
         world::registerCommands();
         app::usePlaceholders(placeholders);
+        wasm::installApps();
         sys::boot();
         // Let the services finish starting: join Wi-Fi, fetch the weather.
         advance(3000);

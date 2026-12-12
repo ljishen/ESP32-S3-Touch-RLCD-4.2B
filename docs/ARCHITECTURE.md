@@ -16,19 +16,21 @@ main/
     shell/    StandBy, Home, status bar, Control Center, banners, assistant, ringing, setup, gestures
   svc/        services: settings, clock, network, weather, climate, battery, audio, sounds, alarms, assistant (and its MCP tools), update, photos, notify
   apps/       registry.cpp (the app table) and one directory per app
+  wasm/       installed apps: WebAssembly packages under /data/apps, run by WAMR (simulator only so far)
   platform/
     esp32/    board drivers and ESP-IDF glue (the only code that includes ESP-IDF headers)
     host/     simulator platform (virtual clock, fake devices and network, a directory as storage)
+sdk/          rlcd.h (the interface of installed apps, for C) and examples/ (packages built by tools/build_wasm.sh)
 sim/          simulator entry point, the fake world it runs in, Makefile
   demo/       toolkit demo and control gallery (sim --demo)
 tools/        asset generators, board and simulator drivers, release packaging
 assets/       sources for generated assets (fonts, icons and their list, photos)
-third_party/  vendored C: stb_image, TJpgDec (see THIRD_PARTY_NOTICES.md)
-tests/        unit/ (host C++), ui/ (simulator scenarios), fixtures/ (recorded replies, pictures), board/ (on-device end to end)
+third_party/  vendored C: stb_image, TJpgDec, WAMR (see THIRD_PARTY_NOTICES.md)
+tests/        unit/ (host C++), ui/ (simulator scenarios), fixtures/ (recorded replies, pictures, wasm modules), board/ (on-device end to end)
 docs/
 ```
 
-Dependency direction: `core ← gfx ← ui ← sys ← apps`, `svc` uses `core`, `hal`, the scheduling calls in `sys/runtime.h` and no other part of `sys`, and `gfx` in `Photos` (decoding, scaling and dithering pictures); `apps` use `ui`, `sys` and `svc`. Nothing outside `platform/` may include platform headers. `gfx` and `ui` do not know about services.
+Dependency direction: `core ← gfx ← ui ← sys ← apps` (and `wasm`, which sits where `apps` does), `svc` uses `core`, `hal`, the scheduling calls in `sys/runtime.h` and no other part of `sys`, and `gfx` in `Photos` (decoding, scaling and dithering pictures); `apps` use `ui`, `sys` and `svc`. Nothing outside `platform/` may include platform headers. `gfx` and `ui` do not know about services.
 
 ## Conventions
 
@@ -119,6 +121,14 @@ Each service is a singleton with `begin()`, a mutex-protected state, `snapshot()
 | `Photos` | built-in pictures and the JPEG and PNG files in `/sd/photos`, decode and dither |
 | `Notify` | banners and live activities posted by other services |
 
+## Installed apps (`wasm`)
+
+Apps that are not part of the firmware: one directory per app under `/data/apps`, with `manifest.json` (id, API version, Chinese and English names), `app.wasm` and a 30 × 30 `icon.pbm` (`wasm/package.h`). Before boot, `wasm::installApps()` reads them and `sys::setInstalledApps` adds them to the app table after the built-in apps, as many as Home's one page has room for and none whose id a built-in app has; those left out are named in a banner when Home is first shown. A package that cannot be read is left out with a line on stderr.
+
+The module runs in WAMR's fast interpreter (`third_party/wamr`, copied by `tools/vendor_wamr.sh`), with no WASI and no libc: it reaches the system only through the imports in `wasm/runtime.h`, which describe a screen as a list (title, sections, rows with a chevron, switch or checkmark) and ask to push, pop or redraw. `wasm/screen.cpp` turns each described screen into a `ui::ListScreen`, so an installed app looks and moves like Settings. Every call into the app runs on the UI thread with an instruction budget; an app that runs past it, touches memory outside its own, breaks a limit or imports what the system lacks is stopped, and the shell quits it (`sys::quitApp`) with a banner. A module that would run code while it is instantiated (a start function) is refused, so every call into an app has a budget. One pool holds the modules, instances and runtime structures; linear memory is mapped on its own, at most `kMaxMemoryPages`.
+
+Apps are written in C against `sdk/rlcd.h` and built by `tools/build_wasm.sh` with wasi-sdk in its own container; `sdk/examples/counter` is the example, and `tests/fixtures/wasm/src` holds the modules that each break one rule for the tests. The built modules are committed, so a normal build needs no wasm compiler. There is no signature check yet: these are apps the owner put on the device. The firmware does not build this layer yet.
+
 ## HAL (`hal/hal.h`)
 
 Free functions grouped by namespace, implemented once per platform:
@@ -142,6 +152,7 @@ open APP-ID [ROUTE] | home | standby [PAGE [FACE]] | cc | assistant
 set KEY VALUE | get KEY   settings by key
 inject banner [critical] [icon=NAME] TITLE|MESSAGE | ring alarm|timer | timer SECONDS | alarm MINUTES | radio
 srow TITLE|#INDEX | srows | mrow INDEX     where a Settings or Music row is, for scripts that tap rows
+arow TITLE|#INDEX | arows                   the same for the installed app on screen (state adds wasmError)
 ```
 
 The simulator (`sim/main.cpp`, `sim/world.cpp`) adds what only a fake world can do:
@@ -169,7 +180,7 @@ ota URL|self [abort]                                  write an image (or a copy 
 reboot
 ```
 
-Simulator flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bound), `--placeholders` (stand-in apps, for shell tests), `--storage DIR` (keep `/data` and `/sd` in DIR).
+Simulator flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bound), `--placeholders` (stand-in apps, for shell tests), `--storage DIR` (keep `/data` and `/sd` in DIR; installed apps go in `DIR/data/apps`).
 
 `tools/board.py` and `tools/simctl.py` expose the same Python API over the two transports, so one scenario script runs against either.
 
@@ -181,7 +192,7 @@ Simulator flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bo
 
 ## Storage
 
-Partition table: `nvs` (settings, known networks, alarms, assistant binding), two OTA slots, `storage` (2 MB FAT with wear levelling, mounted at `/data`: climate history; a device updated over the air from the earlier LVGL firmware (v2, v3) keeps its old table, where this partition is called `assets`, and it is mounted from there), `model` (wake-word model). The microSD card mounts at `/sd`: `/sd/music` (MP3), `/sd/photos` (JPEG, PNG).
+Partition table: `nvs` (settings, known networks, alarms, assistant binding), two OTA slots, `storage` (2 MB FAT with wear levelling, mounted at `/data`: climate history, installed apps; a device updated over the air from the earlier LVGL firmware (v2, v3) keeps its old table, where this partition is called `assets`, and it is mounted from there), `model` (wake-word model). The microSD card mounts at `/sd`: `/sd/music` (MP3), `/sd/photos` (JPEG, PNG).
 
 ## Build
 

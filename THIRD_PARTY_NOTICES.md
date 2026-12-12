@@ -94,3 +94,12 @@ These are Espressif components that the build downloads from the ESP Component R
 - Release 0.03, http://elm-chan.org/fsw/tjpgd/ (archive `arc/tjpgd3.zip`)
 - Copyright (C) 2021, ChaN, all right reserved. Free software with no restriction on use; redistributions of source code must retain the copyright notice, which is the header of `third_party/tjpgd/tjpgd.c`.
 - In this repository: `third_party/tjpgd/tjpgd.c` and `tjpgd.h`, unmodified, and the library's configuration file `tjpgdcnf.h` with three values changed: `JD_SZBUF` 2048 (was 512), `JD_FORMAT` 2 (greyscale output, was 0), `JD_FASTDECODE` 2 (table-driven Huffman decoding, was 0). Decodes baseline JPEG, scaling by 1/2, 1/4 or 1/8 while it decodes.
+
+## Installed apps
+
+### WAMR
+
+- WebAssembly Micro Runtime, release WAMR-2.4.6 (commit `0fa421193212b3fb45c7f59ec53662cc2851fcc7`), https://github.com/bytecodealliance/wasm-micro-runtime
+- Copyright (C) 2019 Intel Corporation and the WAMR contributors
+- Apache License 2.0 with LLVM Exception, in `third_party/wamr/LICENSE`
+- In this repository: the part of `third_party/wamr/` that `tools/vendor_wamr.sh` copies (the fast interpreter, the common runtime, the EMS allocator, the shared utilities, the Linux platform layer, the native-call bridges), unmodified. Runs installed apps (`main/wasm/`). Only the simulator builds it so far.
