@@ -39,10 +39,14 @@ struct WASMExecEnv;
 namespace wasm {
 
 // Limits that keep one app from taking the device or the UI thread.
-inline constexpr size_t kMaxModuleBytes = 256 * 1024;
-inline constexpr uint32_t kMaxMemoryPages = 16;      // 1 MiB of linear memory
+inline constexpr size_t kMaxModuleBytes = 64 * 1024;
+inline constexpr uint32_t kMaxMemoryPages = 4;       // 256 KiB of linear memory, in PSRAM
 inline constexpr uint32_t kStackBytes = 16 * 1024;   // the interpreter's operand and call stack
-inline constexpr int kCallBudget = 2'000'000;        // interpreted instructions per call
+// Interpreted instructions per call: about 43 ms on the board, which runs
+// about 5.8 million a second (a loop of loads, adds and stores). A call into
+// the system counts as one, so a loop that only calls imports runs about ten
+// times longer: about 0.4 s measured with a short log line, more with long texts.
+inline constexpr int kCallBudget = 250'000;
 inline constexpr size_t kMaxTextBytes = 256;         // a title, value, header or footer
 inline constexpr size_t kMaxSections = 16;           // per screen
 inline constexpr size_t kMaxRows = 64;               // per screen, across its sections

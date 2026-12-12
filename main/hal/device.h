@@ -38,6 +38,9 @@ struct Heap {
     size_t internalFree;
 };
 Heap heap();
+// A large buffer that lives as long as the program: PSRAM on the board, so it
+// never takes internal RAM. Null when there is no room.
+void* allocLarge(size_t bytes);
 [[noreturn]] void reboot();
 const char* version();        // e.g. "v1.0.0"
 const char* buildDate();      // "YYYY-MM-DD"

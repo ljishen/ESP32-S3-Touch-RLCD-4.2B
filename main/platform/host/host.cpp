@@ -276,6 +276,10 @@ Heap heap() {
     return {200 * 1024};
 }
 
+void* allocLarge(size_t bytes) {
+    return std::malloc(bytes);
+}
+
 void reboot() {
     g.rebootRequested = true;
     if (gRebootTrap != nullptr) std::longjmp(*gRebootTrap, 1);

@@ -234,6 +234,10 @@ Heap heap() {
     return {heap_caps_get_free_size(MALLOC_CAP_INTERNAL)};
 }
 
+void* allocLarge(size_t bytes) {
+    return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+}
+
 void reboot() { esp_restart(); }
 
 const char* version() { return esp_app_get_description()->version; }

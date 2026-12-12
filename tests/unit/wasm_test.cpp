@@ -228,6 +228,8 @@ TEST(wasm_counter_follows_the_language) {
 
 TEST(wasm_app_that_breaks_a_rule_stops) {
     CHECK_EQ(buildError("loop.wasm"), std::string("instruction limit exceeded"));
+    // A call into the system counts as one instruction: a loop of them stops too.
+    CHECK_EQ(buildError("import_loop.wasm"), std::string("instruction limit exceeded"));
     CHECK_EQ(buildError("outside.wasm"), std::string("out of bounds memory access"));
     CHECK_EQ(buildError("long_text.wasm"), std::string("text longer than 256 bytes"));
     CHECK_EQ(buildError("many_rows.wasm"), std::string("more than 64 rows"));
@@ -297,26 +299,28 @@ TEST(wasm_module_that_would_run_unbudgeted_or_map_too_much_is_refused) {
 }
 
 TEST(wasm_two_largest_apps_fit_at_once) {
-    // A change of language loads the app again before the old launch is gone.
-    // Code, not data, is what the loader keeps in the pool.
-    Shape largest{.functions = 1000, .loadsPerFunction = 25};
-    size_t size = module(largest).size();
-    CHECK(size <= wasm::kMaxModuleBytes && size > wasm::kMaxModuleBytes * 9 / 10);
-    std::string error;
-    // The runtime starts with the first load; before that there is no pool to read.
-    CHECK(wasm::App::load(module({}), error) != nullptr);
-    mem_alloc_info_t before{}, after{};
-    CHECK(wasm_runtime_get_mem_alloc_info(&before));
-    auto first = wasm::App::load(module(largest), error);
-    CHECK_EQ(error, std::string());
-    wasm_runtime_get_mem_alloc_info(&after);
-    // The test means something only if one copy takes a good part of the pool.
-    CHECK(before.total_free_size - after.total_free_size > 512 * 1024);
-    auto second = wasm::App::load(module(largest), error);
-    CHECK_EQ(error, std::string());
-    CHECK(first != nullptr && second != nullptr);
-    wasm::Page page;
-    CHECK(second != nullptr && second->build(0, page));
+    // A change of language launches the app again before the old launch is gone.
+    // Code, not data, is what the loader keeps in the pool: a module of
+    // kMaxModuleBytes as a few long functions, and as many short ones.
+    for (Shape largest : {Shape{.functions = 250, .loadsPerFunction = 25}, Shape{.functions = 1450, .loadsPerFunction = 4}}) {
+        size_t size = module(largest).size();
+        CHECK(size <= wasm::kMaxModuleBytes && size > wasm::kMaxModuleBytes * 9 / 10);
+        std::string error;
+        // The runtime starts with the first load; before that there is no pool to read.
+        CHECK(wasm::App::load(module({}), error) != nullptr);
+        mem_alloc_info_t before{}, after{};
+        CHECK(wasm_runtime_get_mem_alloc_info(&before));
+        auto first = wasm::App::load(module(largest), error);
+        CHECK_EQ(error, std::string());
+        wasm_runtime_get_mem_alloc_info(&after);
+        // The test means something only if one copy takes a good part of the pool.
+        CHECK(before.total_free_size - after.total_free_size > before.total_size / 5);
+        auto second = wasm::App::load(module(largest), error);
+        CHECK_EQ(error, std::string());
+        CHECK(first != nullptr && second != nullptr);
+        wasm::Page page;
+        CHECK(second != nullptr && second->build(0, page));
+    }
 }
 
 TEST(wasm_compiler_calls_link_against_the_sdk) {

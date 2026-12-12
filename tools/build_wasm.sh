@@ -11,7 +11,7 @@
 # The flags match main/wasm/runtime.h: no libc and no WASI (only sdk/rlcd.h),
 # WebAssembly 1.0 plus the features the runtime is built with (sign extension,
 # mutable globals; not bulk memory), an 8 KiB stack, one 64 KiB page to start and
-# no more than the runtime's limit of 16.
+# no more than the runtime's limit of 4 (kMaxMemoryPages).
 #
 # Environment:
 #   WASI_SDK_IMAGE  container image (default: wasi-sdk-25, pinned by digest)
@@ -27,7 +27,7 @@ flags=(
     -mcpu=mvp -msign-ext -mmutable-globals
     -nostdlib -I/project/sdk
     -Wl,--no-entry -Wl,-z,stack-size=8192
-    -Wl,--initial-memory=65536 -Wl,--max-memory=1048576
+    -Wl,--initial-memory=65536 -Wl,--max-memory=262144
 )
 
 # Runs clang in the container on paths relative to the repository root.
