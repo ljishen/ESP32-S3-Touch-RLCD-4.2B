@@ -123,7 +123,7 @@ Each service is a singleton with `begin()`, a mutex-protected state, `snapshot()
 
 Free functions grouped by namespace, implemented once per platform:
 
-`hal::millis`, `hal::wakeUi`, `hal::worker`; `hal::display` (present, idle/active refresh mode); `hal::touch`; `hal::buttons`; `hal::rtc`; `hal::climate`; `hal::battery`; `hal::kv`; `hal::fs` (`/data` internal, `/sd` card); `hal::wifi`; `hal::http` (request with streaming body); `hal::ws` (WebSocket client); `hal::sntp`; `hal::audio` (48 kHz output mixer, system sounds, media decode, microphone, Opus, wake word); `hal::ota`; `hal::sys` (reboot, heap, MAC, random, app version).
+`hal::millis`, `hal::wakeUi`, `hal::worker`, `hal::sleep`; `hal::display` (present, idle/active refresh mode); `hal::touch`; `hal::buttons`; `hal::rtc`; `hal::climate`; `hal::battery`; `hal::kv`; `hal::fs` (`/data` internal, `/sd` card); `hal::wifi`; `hal::http` (request with streaming body); `hal::ws` (WebSocket client); `hal::sntp`; `hal::audio` (48 kHz output mixer, system sounds, media decode, microphone, Opus, wake word); `hal::ota`; `hal::sys` (reboot, heap, MAC, random, app version).
 
 The ESP32 platform keeps the framebuffer in the panel's native layout (column pairs, four rows per byte, bottom-up) and converts only the columns that changed; the panel accepts partial writes as full-height column strips.
 

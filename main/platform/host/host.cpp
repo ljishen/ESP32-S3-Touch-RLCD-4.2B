@@ -167,6 +167,8 @@ void waitForUi(uint32_t) {}
 
 void wakeUi() {}
 
+void sleep(uint32_t ms) { host::advance(ms); }
+
 void worker(std::function<void()> fn) {
     if (g.holdWorkers) {
         g.heldWorkers.push_back(std::move(fn));

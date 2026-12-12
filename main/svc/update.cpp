@@ -1,9 +1,11 @@
 #include "svc/update.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <memory>
 #include <mutex>
+#include <string>
 
 #include "core/json.h"
 #include "core/l10n.h"
@@ -89,21 +91,53 @@ Version parseVersion(std::string_view text) {
     return v;
 }
 
+// A connection that brings no data for kStallMs is dropped, and the download
+// resumes at once where it stopped, with a Range request. Attempts that bring no
+// new byte (no network, no connection, a server error) are spaced by pauses that
+// double up to kMaxPauseMs; after kGiveUpMs without a new byte the download fails.
+// A slow link that keeps trickling therefore gets there, and a Wi-Fi rejoin or a
+// run of failed connections does not end it.
+constexpr uint32_t kStallMs = 15'000;
+constexpr uint32_t kMaxPauseMs = 15'000;
+constexpr uint32_t kGiveUpMs = 180'000;
+
+// Waits before the next attempt. False if the download was cancelled meanwhile.
+bool pause(uint32_t ms) {
+    for (uint32_t waited = 0; waited < ms && !cancelRequested; waited += 100) hal::sleep(100);
+    return !cancelRequested;
+}
+
 Outcome transfer(const Manifest& target) {
     if (!hal::ota::begin(target.size)) return {State::Failed, Failure::DownloadFailed};
     core::Sha256 sha;
-    size_t received = 0;
+    size_t received = 0;  // bytes of the image written, from its start
+    size_t skip = 0;      // bytes of this response that were written already
     size_t rateBytes = 0;
     uint32_t rateMs = hal::millis();
-    bool writeFailed = false;
+    bool fatal = false;  // the slot refused a write, or the server sent too much
 
     hal::http::Request request;
     request.url = target.url;
-    request.timeoutMs = 15'000;
+    request.timeoutMs = kStallMs;
     request.cancelled = [] { return cancelRequested.load(); };
+    request.onStatus = [&](int status) {
+        // 206 continues at the requested offset; a server that ignores the Range
+        // answers 200 with the whole image, whose start is skipped.
+        if (status == 206 && received > 0) skip = 0;
+        else if (status == 200) skip = received;
+        else return false;
+        return true;
+    };
     request.onData = [&](const uint8_t* bytes, size_t length) {
-        if (!hal::ota::write(bytes, length)) {
-            writeFailed = true;
+        if (skip > 0) {
+            size_t drop = std::min(skip, length);
+            skip -= drop;
+            bytes += drop;
+            length -= drop;
+            if (length == 0) return true;
+        }
+        if ((target.size != 0 && received + length > target.size) || !hal::ota::write(bytes, length)) {
+            fatal = true;
             return false;
         }
         sha.update(bytes, length);
@@ -126,11 +160,27 @@ Outcome transfer(const Manifest& target) {
         if (notify) changed();
         return true;
     };
-    hal::http::Response response = hal::http::perform(request);
 
-    if (cancelRequested) return {State::Available, Failure::None};
-    if (!response.ok() || writeFailed || (target.size != 0 && received != target.size)) {
-        return {State::Failed, Failure::DownloadFailed};
+    uint32_t pauseMs = 0;
+    uint32_t progressMs = hal::millis();  // when the last new byte arrived
+    for (;;) {
+        // Offsets count bytes as stored, so the transfer must not be compressed.
+        request.headers = {{"Accept-Encoding", "identity"}};
+        if (received > 0) request.headers.emplace_back("Range", "bytes=" + std::to_string(received) + "-");
+        size_t before = received;
+        hal::http::Response response = hal::http::perform(request);
+        if (cancelRequested) return {State::Available, Failure::None};
+        if (fatal || (response.status >= 400 && response.status < 500)) return {State::Failed, Failure::DownloadFailed};
+        // All the promised bytes are in even if the connection broke after them.
+        if (target.size != 0 ? received == target.size : response.ok()) break;
+        if (received > before) {
+            progressMs = hal::millis();
+            pauseMs = 0;
+            continue;
+        }
+        if (hal::millis() - progressMs >= kGiveUpMs) return {State::Failed, Failure::DownloadFailed};
+        pauseMs = std::min(pauseMs ? pauseMs * 2 : 1'000, kMaxPauseMs);
+        if (!pause(pauseMs)) return {State::Available, Failure::None};
     }
     set(State::Verifying);
     std::string hex = sha.finishHex();

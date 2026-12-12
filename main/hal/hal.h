@@ -23,6 +23,8 @@ void waitForUi(uint32_t timeoutMs);
 void wakeUi();
 // Runs fn on a background worker thread (inline on the host).
 void worker(std::function<void()> fn);
+// Blocks the calling worker for ms. On the host it moves the virtual clock instead.
+void sleep(uint32_t ms);
 
 namespace display {
 // Refresh behaviour of the panel. Active while animating or touched; Idle otherwise.

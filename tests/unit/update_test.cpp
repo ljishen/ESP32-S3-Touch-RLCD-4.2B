@@ -1,13 +1,17 @@
 #include <algorithm>
+#include <string>
+#include <vector>
 
 #include "core/json.h"
 #include "core/sha256.h"
+#include "hal/hal.h"
 #include "platform/host/host.h"
 #include "svc/battery.h"
 #include "svc/network.h"
 #include "svc/settings.h"
 #include "svc/update.h"
 #include "sys/runtime.h"
+#include "sim_run.h"
 #include "test.h"
 
 namespace {
@@ -35,12 +39,21 @@ std::string sha256(const std::string& data) {
     return sha.finishHex();
 }
 
+// A transfer that stalls after `keep` bytes of the response.
+void stallAfter(hal::http::Response& response, size_t keep) {
+    response.body.resize(std::min(keep, response.body.size()));
+    response.error = "timeout";
+}
+
 // The release server: a manifest and the image it points to.
 struct Server {
     std::string image = std::string(10'000, 'F') + "firmware image tail";
     std::string manifest;
     int manifestRequests = 0;
     int imageRequests = 0;
+    bool honorRange = true;            // answer "Range: bytes=N-" with 206 and the rest
+    std::vector<std::string> ranges;   // the Range header of each image request, "" if none
+    std::vector<std::string> encodings;  // its Accept-Encoding header
     // Called with the image request, to misbehave mid-transfer.
     std::function<void(hal::http::Response&)> tamper;
 
@@ -64,7 +77,15 @@ struct Server {
                 response.body = manifest;
             } else if (request.url == kImageUrl) {
                 ++imageRequests;
+                ranges.push_back(header(request.headers, "Range"));
+                encodings.push_back(header(request.headers, "Accept-Encoding"));
                 response.body = image;
+                const std::string& range = ranges.back();
+                if (honorRange && range.starts_with("bytes=") && range.ends_with("-")) {
+                    size_t from = std::stoul(range.substr(6));
+                    response.status = 206;
+                    response.body = image.substr(std::min(from, image.size()));
+                }
                 if (tamper) tamper(response);
             } else {
                 response.status = 404;
@@ -303,31 +324,172 @@ TEST(update_rejects_a_wrong_image_version) {
     CHECK(!host::catchReboot([] { update::restart(); }));
 }
 
-TEST(update_survives_a_broken_transfer) {
+TEST(update_fails_on_a_client_error) {
     Server server;
     boot(server);
     server.tamper = [](hal::http::Response& response) {
-        response.body.resize(6000);
-        response.error = "connection reset";
+        response.status = 404;
+        response.body = "Not Found";
     };
     update::install();
     CHECK(update::snapshot().state == State::Failed);
     CHECK(update::snapshot().failure == Failure::DownloadFailed);
-    CHECK(!host::otaFinished());
-
-    // A short body that the transport did not flag is caught by the size.
-    server.tamper = [](hal::http::Response& response) { response.body.resize(6000); };
-    update::install();
-    CHECK(update::snapshot().failure == Failure::DownloadFailed);
-
-    server.tamper = [](hal::http::Response& response) { response.status = 404; };
-    update::install();
-    CHECK(update::snapshot().failure == Failure::DownloadFailed);
+    CHECK_EQ(server.imageRequests, 1);  // not retried
+    CHECK_EQ(host::otaBytesWritten(), size_t(0));  // the error page is not written
     CHECK(!host::otaFinished());
 
     server.tamper = nullptr;
     update::install();
     CHECK(update::snapshot().state == State::ReadyToRestart);
+}
+
+TEST(update_resumes_a_stalled_transfer) {
+    Server server;
+    boot(server);
+    server.tamper = [&](hal::http::Response& response) {
+        if (server.imageRequests == 1) stallAfter(response, 6000);
+    };
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+    CHECK_EQ(server.imageRequests, 2);
+    CHECK_EQ(server.ranges[0], std::string());
+    CHECK_EQ(server.ranges[1], std::string("bytes=6000-"));
+    for (const std::string& encoding : server.encodings) CHECK_EQ(encoding, std::string("identity"));
+    CHECK_EQ(host::otaBytesWritten(), server.image.size());
+    CHECK(host::otaActivated());
+}
+
+TEST(update_keeps_resuming_while_bytes_trickle_in) {
+    Server server;
+    boot(server);
+    // Every connection stalls after 700 bytes: many attempts, but each one moves
+    // the download on, so none of them waits. The last one brings the image's
+    // final bytes and then breaks: that is the end, not a retry.
+    server.tamper = [](hal::http::Response& response) { stallAfter(response, 700); };
+    uint32_t startMs = hal::millis();
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+    CHECK_EQ(hal::millis() - startMs, uint32_t(0));
+    CHECK_EQ(server.imageRequests, int((server.image.size() + 699) / 700));
+    CHECK_EQ(server.ranges.back(), "bytes=" + std::to_string(server.image.size() / 700 * 700) + "-");
+    CHECK_EQ(update::snapshot().progress, 1.0f);
+}
+
+TEST(update_resumes_from_a_server_that_ignores_ranges) {
+    Server server;
+    boot(server);
+    server.honorRange = false;  // every answer is 200 with the whole image
+    server.tamper = [&](hal::http::Response& response) {
+        if (server.imageRequests <= 2) stallAfter(response, 4000 * server.imageRequests);
+    };
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+    CHECK_EQ(server.imageRequests, 3);
+    CHECK_EQ(server.ranges[2], std::string("bytes=8000-"));
+    CHECK_EQ(host::otaBytesWritten(), server.image.size());
+}
+
+TEST(update_resumes_a_short_body_and_a_server_error) {
+    Server server;
+    boot(server);
+    // A body the transport did not flag as cut, then a 503 that brings nothing.
+    server.tamper = [&](hal::http::Response& response) {
+        if (server.imageRequests == 1) response.body.resize(6000);
+        if (server.imageRequests == 2) {
+            response.status = 503;
+            response.body = "Service Unavailable";
+        }
+    };
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+    CHECK_EQ(server.imageRequests, 3);
+    CHECK_EQ(server.ranges[2], std::string("bytes=6000-"));
+}
+
+TEST(update_waits_out_a_long_outage) {
+    Server server;
+    boot(server);
+    // The connection breaks after 6000 bytes, then nothing gets through for two
+    // minutes (Wi-Fi rejoining, connections refused), then the server answers.
+    uint32_t backMs = 0;
+    server.tamper = [&](hal::http::Response& response) {
+        if (server.imageRequests == 1) {
+            stallAfter(response, 6000);
+            backMs = hal::millis() + 120'000;
+        } else if (hal::millis() < backMs) {
+            response = {};
+            response.error = "connect failed";
+        }
+    };
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+    CHECK_EQ(server.ranges.back(), std::string("bytes=6000-"));
+    CHECK_EQ(host::otaBytesWritten(), server.image.size());
+}
+
+TEST(update_gives_up_when_no_bytes_arrive) {
+    Server server;
+    boot(server);
+    server.tamper = [&](hal::http::Response& response) {
+        if (server.imageRequests == 1) {
+            stallAfter(response, 6000);
+        } else {
+            response = {};
+            response.error = "connect failed";
+        }
+    };
+    uint32_t startMs = hal::millis();
+    update::install();
+    CHECK(update::snapshot().state == State::Failed);
+    CHECK(update::snapshot().failure == Failure::DownloadFailed);
+    CHECK(!host::otaFinished());
+    // The stall, then attempts without progress spaced by 1, 2, 4, 8 and then
+    // 15 s, until three minutes have passed without a new byte.
+    CHECK_EQ(server.imageRequests, 17);
+    CHECK_EQ(hal::millis() - startMs, uint32_t(180'000));
+    // A failed download starts over.
+    server.tamper = nullptr;
+    update::install();
+    CHECK(update::snapshot().state == State::ReadyToRestart);
+    CHECK_EQ(server.ranges.back(), std::string());
+}
+
+TEST(update_rejects_a_corrupt_resumed_part) {
+    Server server;
+    boot(server);
+    // The hash covers the image across attempts: a bad byte after the resume is caught.
+    server.tamper = [&](hal::http::Response& response) {
+        if (server.imageRequests == 1) stallAfter(response, 6000);
+        if (server.imageRequests == 2) response.body[100] ^= 1;
+    };
+    update::install();
+    CHECK(update::snapshot().state == State::Failed);
+    CHECK(update::snapshot().failure == Failure::Corrupt);
+    CHECK(!host::otaActivated());
+}
+
+TEST(update_rejects_more_bytes_than_the_manifest_says) {
+    Server server;
+    boot(server);
+    server.tamper = [](hal::http::Response& response) { response.body += "extra"; };
+    update::install();
+    CHECK(update::snapshot().state == State::Failed);
+    CHECK(update::snapshot().failure == Failure::DownloadFailed);
+    CHECK_EQ(server.imageRequests, 1);
+    CHECK(!host::otaFinished());
+}
+
+TEST(update_cancel_while_resuming) {
+    Server server;
+    boot(server);
+    server.tamper = [&](hal::http::Response& response) {
+        stallAfter(response, 3000);
+        if (server.imageRequests == 2) update::cancel();
+    };
+    update::install();
+    CHECK(update::snapshot().state == State::Available);
+    CHECK_EQ(server.imageRequests, 2);
+    CHECK(!host::otaFinished());
 }
 
 TEST(update_cancel) {

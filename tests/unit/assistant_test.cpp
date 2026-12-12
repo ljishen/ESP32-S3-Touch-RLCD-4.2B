@@ -16,6 +16,7 @@
 #include "svc/notify.h"
 #include "svc/settings.h"
 #include "sys/runtime.h"
+#include "sim_run.h"
 #include "test.h"
 
 namespace {
@@ -78,13 +79,6 @@ struct Service {
     }
 };
 Service service;
-
-std::string header(const hal::http::Headers& headers, const char* name) {
-    for (const auto& [k, v] : headers) {
-        if (k == name) return v;
-    }
-    return "";
-}
 
 void push(const Json& message) { host::pushIncoming({false, message.dump()}); }
 void pushTts(const char* state, const char* text = nullptr) {

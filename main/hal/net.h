@@ -49,6 +49,9 @@ struct Request {
     size_t maxBodyBytes = 64 * 1024;  // larger responses fail unless onData is set
     // Streaming: receives body chunks instead of collecting them; return false to stop.
     std::function<bool(const uint8_t* data, size_t length)> onData;
+    // Called with the final status (after redirects), before any onData; return false
+    // to stop without reading the body.
+    std::function<bool(int status)> onStatus;
     // Polled during the transfer; return true to abort.
     std::function<bool()> cancelled;
 };

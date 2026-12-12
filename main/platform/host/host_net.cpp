@@ -210,6 +210,9 @@ Response perform(const Request& request) {
     if (request.cancelled && request.cancelled()) {
         response.body.clear();
         response.error = "cancelled";
+    } else if (response.status != 0 && request.onStatus && !request.onStatus(response.status)) {
+        response.body.clear();
+        response.error = "stopped";
     } else if (request.onData) {
         constexpr size_t kChunk = 4096;
         for (size_t offset = 0; offset < response.body.size(); offset += kChunk) {

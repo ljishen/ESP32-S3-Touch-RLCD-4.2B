@@ -260,7 +260,11 @@ Response perform(const Request& request) {
         error = sendRequest(client, request, exchange, status);
         if (!error[0]) {
             response.status = status;
-            if (request.method != "HEAD") error = readBody(client, request, exchange.gzip, response);
+            if (request.onStatus && !request.onStatus(status)) {
+                error = "stopped";
+            } else if (request.method != "HEAD") {
+                error = readBody(client, request, exchange.gzip, response);
+            }
         }
         // Always torn down: a failed transfer leaves a half-read response in the client.
         esp_http_client_cleanup(client);
