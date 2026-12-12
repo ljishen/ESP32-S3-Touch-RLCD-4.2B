@@ -149,18 +149,26 @@ private:
         invalidate();
     }
 
-    void settle() { offset_.animateTo(0, ui::motion::kPushCurve, ui::motion::kPushMs); }
+    // Slides the page home. `velocityX`: a released drag's, so the page goes on
+    // at the finger's pace.
+    void settle(float velocityX = 0) {
+        static_assert(ui::motion::kPushCurve == ui::Curve::EaseOut, "easeOutMs assumes it");
+        float x = offset_.value();
+        offset_.animateTo(0, ui::motion::kPushCurve,
+                          ui::easeOutMs(x, x > 0 ? -velocityX : velocityX, ui::motion::kSettleMinMs,
+                                        ui::motion::kPushMs));
+    }
 
     // Makes `next` the shown month. A different month slides in from its side of
     // the calendar, starting `lead` pixels along (where a swipe left the pages).
-    void slideTo(const MonthModel& next, float lead = 0) {
+    void slideTo(const MonthModel& next, float lead = 0, float velocityX = 0) {
         int direction = monthIndex(next) - monthIndex(model_);
         if (direction != 0) {
             int side = direction > 0 ? 1 : -1;
             other_ = model_;
             otherSide_ = -side;
             offset_.set(side * frame.w + lead);
-            settle();
+            settle(velocityX);
         }
         model_ = next;
         invalidate();
@@ -172,9 +180,10 @@ private:
         bool flick = std::fabs(velocityX) > ui::motion::kBackSwipeFlick && (velocityX < 0) == (x < 0);
         MonthModel next = model_;
         if ((std::fabs(x) > frame.w / 3.0f || flick) && next.step(delta)) {
-            slideTo(next, x);
+            slideTo(next, x, velocityX);
         } else {
-            settle();
+            // Past the first or last month the page moved slower than the finger.
+            settle(model_.canStep(delta) ? velocityX : velocityX * kEndResistance);
         }
     }
 

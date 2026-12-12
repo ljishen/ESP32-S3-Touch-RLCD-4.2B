@@ -109,14 +109,18 @@ void ControlCenter::activate(int item) {
     }
 }
 
-void ControlCenter::open() {
+void ControlCenter::open(float velocity) {
     pulling_ = false;
     hidden = false;
     sync();
-    open_.springTo(1, {ui::motion::kControlCenterSpring.response, ui::motion::kControlCenterSpring.damping, 0.002f});
+    if (velocity != 0) {
+        open_.springTo(1, ui::motion::kControlCenterSpring, velocity);
+    } else {
+        open_.springTo(1, ui::motion::kControlCenterSpring);  // a retarget keeps its speed
+    }
 }
 
-void ControlCenter::close() {
+void ControlCenter::close(float velocity) {
     pulling_ = false;
     if (hidden) return;
     if (open_.value() < 0.01f) {
@@ -124,7 +128,11 @@ void ControlCenter::close() {
         hidden = true;
         return;
     }
-    open_.springTo(0, {ui::motion::kControlCenterSpring.response, ui::motion::kControlCenterSpring.damping, 0.002f});
+    if (velocity != 0) {
+        open_.springTo(0, ui::motion::kControlCenterSpring, velocity);
+    } else {
+        open_.springTo(0, ui::motion::kControlCenterSpring);
+    }
 }
 
 void ControlCenter::pull(int dy) {
@@ -138,9 +146,9 @@ void ControlCenter::pull(int dy) {
 void ControlCenter::endPull(float vy) {
     float distance = static_cast<float>(panelRect().bottom());
     if (panCompletes(open_.value() * distance, vy, distance)) {
-        open();
+        open(vy / distance);
     } else {
-        close();
+        close(vy / distance);
     }
 }
 
@@ -245,9 +253,9 @@ void ControlCenter::touch(const ui::TouchEvent& e) {
             swiping_ = false;
             float distance = static_cast<float>(panel.bottom());
             if (panCompletes((1 - open_.value()) * distance, -e.vy, distance)) {
-                close();
+                close(e.vy / distance);
             } else {
-                open();
+                open(e.vy / distance);
             }
         }
     } else if (e.phase == Phase::Move) {

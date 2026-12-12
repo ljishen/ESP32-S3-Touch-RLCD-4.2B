@@ -173,6 +173,28 @@ TEST(ui_nav_back_swipe_completes_by_distance_or_velocity) {
     CHECK(!s.nav.beginBackSwipe());  // at the root there is nothing to swipe to
 }
 
+TEST(ui_nav_back_swipe_goes_on_at_the_fingers_pace) {
+    Stack s;
+    s.nav.push(std::make_unique<Page>("B"), false);
+    s.nav.push(std::make_unique<Page>("C"), false);
+    CHECK(s.nav.beginBackSwipe());
+    s.nav.updateBackSwipe(200);  // half way: 200 px left
+    s.nav.endBackSwipe(6000);    // 100 ms at 6000 px/s, raised to the least, 120 ms
+    s.frames(80);
+    CHECK(s.nav.transitioning());
+    s.frames(40);
+    CHECK(!s.nav.transitioning());
+
+    s.nav.push(std::make_unique<Page>("C"), false);
+    CHECK(s.nav.beginBackSwipe());
+    s.nav.updateBackSwipe(200);
+    s.nav.endBackSwipe(0);  // let go: the rest of the push's time, 160 ms
+    s.frames(140);
+    CHECK(s.nav.transitioning());
+    s.frames(40);
+    CHECK(!s.nav.transitioning());
+}
+
 TEST(ui_nav_back_button_and_bar_items) {
     Stack s;
     Page* b = s.nav.push(std::make_unique<Page>("B"), false);

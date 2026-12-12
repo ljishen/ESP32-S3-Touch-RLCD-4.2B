@@ -24,6 +24,14 @@ constexpr float kDecayRestSpeed = 6.0f;
 
 }  // namespace
 
+uint32_t easeOutMs(float distance, float speed, uint32_t minMs, uint32_t maxMs) {
+    maxMs = std::max(minMs, maxMs);
+    if (speed <= 0) return maxMs;
+    // The cubic starts at three times its average speed.
+    float ms = 3000.0f * std::fabs(distance) / speed;
+    return static_cast<uint32_t>(std::clamp(ms, static_cast<float>(minMs), static_cast<float>(maxMs)));
+}
+
 float ease(Curve curve, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     switch (curve) {

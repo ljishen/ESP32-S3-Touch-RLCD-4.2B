@@ -13,6 +13,12 @@ enum class Curve : uint8_t { Linear, EaseIn, EaseOut, EaseInOut };  // cubic
 // Maps linear progress t in [0, 1] to eased progress.
 float ease(Curve curve, float t);
 
+// How long an EaseOut tween over `distance` runs when it starts at `speed`
+// (distance per second, toward the target), so that a released drag goes on at
+// the finger's pace instead of a fixed time. Clamped to [minMs, maxMs]; a speed
+// of 0 or away from the target gives maxMs.
+uint32_t easeOutMs(float distance, float speed, uint32_t minMs, uint32_t maxMs);
+
 struct SpringParams {
     float response;          // seconds: the period of the undamped oscillation
     float damping;           // damping ratio: 1 = critical, below 1 overshoots

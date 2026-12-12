@@ -62,7 +62,8 @@ public:
 
     // --- shell.h and parts.h ---
     void lock();
-    void unlock();
+    void unlock(float speed = 0);  // the finger's release speed upward, px/s
+    void settleLift(float target, float speed);
     void toggleControlCenter();
     void setStandByPage(int page, int face);
     void describe(console::Fields& f);
@@ -325,19 +326,29 @@ void Shell::lock() {
     cc_.close();
     standby_.hidden = false;
     standby_.wake();
-    lift_.animateTo(0, ui::motion::kAppOpenCurve, ui::motion::kAppOpenMs);
+    settleLift(0, 0);
     syncAppActive();
     syncScene();
 }
 
-void Shell::unlock() {
+void Shell::unlock(float speed) {
     locked_ = false;
     lifting_ = false;
     lastInput_ = hal::millis();
-    lift_.animateTo(1, ui::motion::kAppOpenCurve, ui::motion::kAppOpenMs);
+    settleLift(1, speed);
     armAutoLock();
     syncAppActive();
     syncScene();
+}
+
+// StandBy goes the rest of the way in the share of the full lift's time that is
+// left, sooner when a flick carries it.
+void Shell::settleLift(float target, float speed) {
+    static_assert(ui::motion::kAppOpenCurve == ui::Curve::EaseOut, "easeOutMs assumes it");
+    float remaining = std::fabs(target - std::clamp(lift_.value(), 0.0f, 1.0f));
+    auto ms = static_cast<uint32_t>(ui::motion::kAppOpenMs * remaining);
+    lift_.animateTo(target, ui::motion::kAppOpenCurve,
+                    ui::easeOutMs(remaining * m::kScreenHeight, speed, ui::motion::kSettleMinMs, ms));
 }
 
 void Shell::presentFullScreen(std::unique_ptr<ui::View> view) {
@@ -483,10 +494,10 @@ void Shell::onPan(const EdgePan& pan) {
                 if (!end) {
                     lift_.set(std::clamp(-dy / static_cast<float>(m::kScreenHeight), 0.0f, 1.0f));
                 } else if (completes) {
-                    unlock();
+                    unlock(-pan.vy);
                 } else {
                     lifting_ = false;
-                    lift_.animateTo(0, ui::motion::kAppOpenCurve, ui::motion::kAppOpenMs);
+                    settleLift(0, pan.vy);
                 }
             } else if (inApp() && nav_ != nullptr) {
                 // The app shrinks to a card under the finger; let go to send it Home.

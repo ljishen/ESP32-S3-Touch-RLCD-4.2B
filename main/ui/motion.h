@@ -14,6 +14,8 @@ inline constexpr Curve kPushCurve = Curve::EaseOut;
 inline constexpr float kPushParallax = 1.0f / 3.0f;
 // A back swipe completes past half way, or when released faster than this (px/s).
 inline constexpr float kBackSwipeFlick = 300.0f;
+// The shortest settle after a released drag, however fast the flick.
+inline constexpr uint32_t kSettleMinMs = 120;
 
 // Sheets rise and settle on a spring; drag down past 30 % or flick to dismiss.
 inline constexpr SpringParams kSheetSpring{0.36f, 0.86f};
@@ -23,7 +25,7 @@ inline constexpr float kSheetDismissFlick = 400.0f;  // px/s
 inline constexpr uint32_t kAppOpenMs = 300;
 inline constexpr Curve kAppOpenCurve = Curve::EaseOut;
 
-inline constexpr SpringParams kControlCenterSpring{0.30f, 0.90f};
+inline constexpr SpringParams kControlCenterSpring{0.30f, 0.90f, 0.002f};  // on 0..1
 
 inline constexpr uint32_t kBannerMs = 300;
 

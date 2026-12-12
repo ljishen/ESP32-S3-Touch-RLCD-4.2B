@@ -17,7 +17,6 @@ constexpr uint32_t kBarTitleMs = 160;
 constexpr int kBarTitleRise = 12;      // px the bar title travels as it appears
 constexpr int kLargeTitleTop = 3;      // large title line box below the bar
 constexpr int kTextItemPadding = 6;    // around a text bar item
-constexpr uint32_t kSwipeSettleMinMs = 120;
 
 }  // namespace
 
@@ -171,9 +170,10 @@ void NavStack::endBackSwipe(float velocityX) {
     reverting_ = !commit;
     float remaining = commit ? 1 - p : p;
     auto ms = static_cast<uint32_t>(motion::kPushMs * remaining);
+    ms = easeOutMs(remaining * frame.w, commit ? velocityX : -velocityX, motion::kSettleMinMs, ms);
     // Reversing means running the same transition back to its start.
-    progress_.animateTo(commit ? 1.0f : 0.0f, motion::kPushCurve,
-                        std::max(kSwipeSettleMinMs, ms));
+    static_assert(motion::kPushCurve == Curve::EaseOut, "easeOutMs assumes it");
+    progress_.animateTo(commit ? 1.0f : 0.0f, motion::kPushCurve, ms);
 }
 
 void NavStack::cancelBackSwipe() {

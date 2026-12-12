@@ -184,8 +184,10 @@ class ControlCenter : public ui::View {
 public:
     ControlCenter();
     bool isOpen() const { return open_.target() > 0.5f || pulling_; }
-    void open();
-    void close();
+    // `velocity`: the finger's release speed, in panel heights per second, down;
+    // 0 keeps the speed the panel already has.
+    void open(float velocity = 0);
+    void close(float velocity = 0);
     // The interactive pull from the top edge: travel in px, then the release speed.
     void pull(int dy);
     void endPull(float vy);

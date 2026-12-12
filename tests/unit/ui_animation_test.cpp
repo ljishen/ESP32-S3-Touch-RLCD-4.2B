@@ -161,6 +161,17 @@ TEST(ui_animation_destroyed_or_restarted_in_callbacks) {
     CHECK(!ui::animator::active());
 }
 
+TEST(ui_ease_out_ms_starts_at_the_given_speed) {
+    // The cubic starts at three times its average speed.
+    CHECK_EQ(ui::easeOutMs(100, 1000, 50, 400), 300u);
+    CHECK_EQ(ui::easeOutMs(-100, 1000, 50, 400), 300u);  // the way does not matter
+    CHECK_EQ(ui::easeOutMs(100, 10000, 50, 400), 50u);    // at least minMs
+    CHECK_EQ(ui::easeOutMs(100, 100, 50, 400), 400u);     // at most maxMs
+    CHECK_EQ(ui::easeOutMs(100, 0, 50, 400), 400u);
+    CHECK_EQ(ui::easeOutMs(100, -900, 50, 400), 400u);    // heading away
+    CHECK_EQ(ui::easeOutMs(10, 0, 50, 20), 50u);          // minMs wins over maxMs
+}
+
 TEST(ui_press_highlight_lingers_after_release) {
     ui::PressHighlight press;
     CHECK(!press.active());
