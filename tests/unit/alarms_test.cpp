@@ -831,7 +831,7 @@ TEST(alarms_one_ring_hands_over_to_the_next_without_the_music) {
     CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/wyzs/index.m3u8"));
 }
 
-TEST(alarms_hourly_chime_does_not_sound_over_an_alarm) {
+TEST(alarms_hourly_chime_gives_way_to_an_alarm_for_that_hour) {
     boot(8, 59, 50);
     svc::settings::setBool(key::kHourlyChime, true);
     alarms::begin();
@@ -839,4 +839,11 @@ TEST(alarms_hourly_chime_does_not_sound_over_an_alarm) {
     run(10500);  // 09:00:00.5
     CHECK(alarms::ringing().active);
     CHECK_EQ(host::activePcmVoices(), 1);  // the alarm alone
+    // Stopped within the minute, it does not chime late: the alarm stood in for it.
+    run(5000);
+    alarms::stopRinging();
+    CHECK(!soundWithin(60 * 1000));
+    // The next hour chimes as usual.
+    run(3600 * 1000 - 68000);  // 09:59:57.5
+    CHECK(soundWithin(4000));  // the chime comes at 10:00:00.5, on the checks' phase
 }
