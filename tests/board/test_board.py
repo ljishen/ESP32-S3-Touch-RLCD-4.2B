@@ -22,7 +22,7 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from board import Board  # noqa: E402
-from devctl import write_png  # noqa: E402
+from devctl import CommandError, write_png  # noqa: E402
 
 SHOTS = os.path.join(ROOT, "build", "board", "shots")
 
@@ -37,6 +37,8 @@ RING_STOP_ONLY, RING_STOP = (200, 236), (284, 236)
 # now. TLS and the Wi-Fi driver need tens of kilobytes of internal RAM at once.
 INTERNAL_FLOOR = 32 * 1024
 PSRAM_FLOOR = 4 * 1024 * 1024
+# The installed app step_memory runs, when the board has it (sdk/examples/counter).
+INSTALLED_APP = "counter"
 
 
 def shot(board, name):
@@ -233,17 +235,45 @@ def step_idle(board):
     assert frames == 0, f"{frames} frames presented while idle"
 
 
+def open_installed_app(board):
+    """Opens INSTALLED_APP and waits until it has drawn its own rows; False if the board has none."""
+    try:
+        board.request(f"open {INSTALLED_APP}")
+    except CommandError:
+        return False
+    wait_state(board, scene="app", app=INSTALLED_APP, depth=1)
+    # The module compiles on a worker, which network jobs can hold for a while.
+    # An app that fails to load quits, and its screen with it.
+    deadline = time.monotonic() + 30.0
+    while True:
+        try:
+            rows = board.request("rows")
+        except CommandError:
+            raise AssertionError(f"{INSTALLED_APP} quit: {board.state()['wasmError']}")
+        if rows not in ("OK 正在载入…=", "OK Loading…="):
+            break
+        assert time.monotonic() < deadline, "the installed app is still loading"
+        time.sleep(0.5)
+    assert "计数=" in rows or "Count=" in rows, rows
+    return True
+
+
 def step_memory(board):
-    """After everything above: memory floors, stacks, and no display or touch errors."""
+    """After everything above, with an installed app running if there is one: memory
+    floors, stacks, and no display or touch errors."""
+    running = open_installed_app(board)
     s = stat(board)
-    print("    internal free %d, least ever %d; PSRAM free %d; UI stack left %d, workers %d" % (
-        s["internal_free"], s["internal_min"], s["psram_free"], s["ui_stack_left"], s["worker_stack_left"]))
+    print("    %s; internal free %d, least ever %d; PSRAM free %d, least ever %d; UI stack left %d, workers %d" % (
+        f"{INSTALLED_APP} running" if running else "no installed app", s["internal_free"], s["internal_min"],
+        s["psram_free"], s["psram_min"], s["ui_stack_left"], s["worker_stack_left"]))
     assert s["internal_min"] >= INTERNAL_FLOOR, s
-    assert s["psram_free"] >= PSRAM_FLOOR, s
+    assert s["psram_free"] >= PSRAM_FLOOR and s["psram_min"] >= PSRAM_FLOOR, s
     assert s["ui_stack_left"] >= 2048 and s["worker_stack_left"] >= 1024, s
     assert s["display_errors"] == 0 and s["touch_errors"] <= 3 + s["touch_polls"] // 100 and s["display_selftest"] == 1, s
     stacks = dict(item.rsplit(":", 1) for item in board.request("tasks").split()[1:])
     low = {name: int(left) for name, left in stacks.items() if int(left) < 400}
+    if running:
+        board.request("home")
     assert not low, f"tasks close to the end of their stacks: {low}"
 
 
