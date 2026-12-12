@@ -15,6 +15,9 @@
 #   --no-build  skip the firmware build (the size guard then reads the last build)
 #   --allow-partitions  the user agreed to a partitions.csv change (otherwise it fails)
 #
+# SHELLCHECK_IMAGE is the image that runs shellcheck when it is not installed
+# (default: the shellcheck_image line in tools/review.sh).
+#
 # Exit status: 0 when every check and guard passes, 1 when one fails, 2 on usage.
 set -euo pipefail
 
@@ -25,6 +28,8 @@ brief=$out/brief.md
 purpose="(purpose: one paragraph, what the change is for and the symptom it fixes)"
 quick=0 build=1 allow_partitions=0 range=""
 image_limit_pct=90
+# Used when shellcheck is not installed. Pinned, so a new release cannot change the result.
+shellcheck_image=${SHELLCHECK_IMAGE:-koalaman/shellcheck:v0.12.0}
 
 while [ $# -gt 0 ]; do
     case $1 in
@@ -33,7 +38,7 @@ while [ $# -gt 0 ]; do
         --quick) quick=1; shift ;;
         --no-build) build=0; shift ;;
         --allow-partitions) allow_partitions=1; shift ;;
-        -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) echo "review.sh: unknown option $1" >&2; exit 2 ;;
         *) range=$1; shift ;;
     esac
@@ -123,7 +128,9 @@ fi
 mapfile -t shs < <(printf '%s\n' "${files[@]}" | grep -E '\.sh$' | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 if [ ${#shs[@]} -gt 0 ]; then
     if command -v shellcheck > /dev/null; then run_check shellcheck shellcheck "${shs[@]}"
-    else record shellcheck SKIP "shellcheck not installed"; fi
+    elif command -v docker > /dev/null; then
+        run_check shellcheck docker run --rm -v "$root:/mnt:ro" -w /mnt "$shellcheck_image" "${shs[@]}"
+    else record shellcheck SKIP "neither shellcheck nor docker installed"; fi
 fi
 
 # --- Guards -----------------------------------------------------------------
