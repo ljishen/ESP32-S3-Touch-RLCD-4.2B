@@ -259,7 +259,7 @@ TEST(wasm_stopped_app_frees_its_memory) {
 }
 
 TEST(wasm_app_compiles_then_instantiates) {
-    // The shell compiles on a worker and instantiates on the UI thread.
+    // The shell compiles on hal::compute's task and instantiates on the UI thread.
     std::string error;
     auto app = wasm::App::compile(bytes("counter"), error);
     CHECK(app != nullptr);

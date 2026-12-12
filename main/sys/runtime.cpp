@@ -105,9 +105,11 @@ void cancel(TimerId id) {
     std::erase_if(gTimers, [id](const Timer& timer) { return timer.id == id; });
 }
 
-void async(std::function<void()> work, std::function<void()> done) {
+namespace {
+
+void runAsync(void (*run)(std::function<void()>), std::function<void()> work, std::function<void()> done) {
     ++tAsyncDepth;
-    hal::worker([work = std::move(work), done = std::move(done)]() mutable {
+    run([work = std::move(work), done = std::move(done)]() mutable {
         work();
         if (!done) return;
         if (tAsyncDepth > 0) {
@@ -117,6 +119,16 @@ void async(std::function<void()> work, std::function<void()> done) {
         }
     });
     --tAsyncDepth;
+}
+
+}  // namespace
+
+void async(std::function<void()> work, std::function<void()> done) {
+    runAsync(hal::worker, std::move(work), std::move(done));
+}
+
+void compute(std::function<void()> work, std::function<void()> done) {
+    runAsync(hal::compute, std::move(work), std::move(done));
 }
 
 void runPending() {

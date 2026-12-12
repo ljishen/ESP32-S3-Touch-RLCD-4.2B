@@ -19,6 +19,8 @@ void cancel(TimerId id);
 // Runs `work` on a worker thread, then `done` on the UI thread.
 // On the simulator both run inline, in order.
 void async(std::function<void()> work, std::function<void()> done = {});
+// As async, with `work` on hal::compute's thread: memory-only work, no flash.
+void compute(std::function<void()> work, std::function<void()> done = {});
 
 // For the UI loop: runs everything that is due, and reports how long until the
 // next timer (UINT32_MAX when there is none).

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -20,11 +21,12 @@ namespace {
 // the board), bounded by kMaxMemoryPages. The pool must hold two launches: a
 // change of language launches the app again while the old launch lives on
 // until the shell's next tick (on the simulator, where sys::async runs inline,
-// the new one is loaded by then), and two quick launches can compile on both
-// workers at once. Measured on the host (wasm_test): a launch takes about 4
-// times its code plus about 180 bytes a function, so a module of
-// kMaxModuleBytes takes 270 KB as 250 functions and 500 KB as 1500; two of
-// those fit. Past about 1700 functions a second launch no longer fits (the app
+// the new one is loaded by then, where sys::compute also runs inline).
+// Compiles run on hal::compute's task, one at a time unless it fell back to the
+// workers, and one a newer launch made stale is skipped. Measured on the host
+// (wasm_test): a launch takes about 4 times its code plus about 180 bytes a
+// function, so a module of kMaxModuleBytes takes 270 KB as 250 functions and
+// 500 KB as 1500; two of those fit. Past about 1700 functions a second launch no longer fits (the app
 // stops with a banner on a change of language), and past about 4500 one does
 // not load at all.
 constexpr size_t kPoolBytes = 1024 * 1024;
@@ -131,24 +133,31 @@ NativeSymbol kSys[] = {
     {"log", reinterpret_cast<void*>(Natives::log), "(*~)", nullptr},
 };
 
-// Once, on whichever thread compiles first: two launches can compile on both
-// workers at once, and a function-local static is initialised under a lock.
+// Once it succeeds. A pool that could not be had (PSRAM was short) is tried
+// again at the next launch. Locked: App::load can run on any thread.
 bool initRuntime() {
-    static const bool ready = [] {
-        // Never freed: an app still open when the program ends is destroyed after
-        // every function-local static, this one included.
-        static void* pool = hal::sys::allocLarge(kPoolBytes);
-        if (pool == nullptr) return false;
-        RuntimeInitArgs args{};
-        args.mem_alloc_type = Alloc_With_Pool;
-        args.mem_alloc_option.pool.heap_buf = pool;
-        args.mem_alloc_option.pool.heap_size = kPoolBytes;
-        if (!wasm_runtime_full_init(&args)) return false;
-        wasm_runtime_set_log_level(WASM_LOG_LEVEL_ERROR);
-        return wasm_runtime_register_natives("rlcd_ui_v1", kUi, sizeof kUi / sizeof kUi[0]) &&
-               wasm_runtime_register_natives("rlcd_sys_v1", kSys, sizeof kSys / sizeof kSys[0]);
-    }();
-    return ready;
+    static std::mutex mutex;
+    static bool ready = false;
+    // Never freed: an app still open when the program ends is destroyed after
+    // every function-local static, this one included.
+    static void* pool = nullptr;
+    std::lock_guard lock(mutex);
+    if (ready) return true;
+    if (pool == nullptr) pool = hal::sys::allocLarge(kPoolBytes);
+    if (pool == nullptr) return false;
+    RuntimeInitArgs args{};
+    args.mem_alloc_type = Alloc_With_Pool;
+    args.mem_alloc_option.pool.heap_buf = pool;
+    args.mem_alloc_option.pool.heap_size = kPoolBytes;
+    if (!wasm_runtime_full_init(&args)) return false;
+    wasm_runtime_set_log_level(WASM_LOG_LEVEL_ERROR);
+    if (!wasm_runtime_register_natives("rlcd_ui_v1", kUi, sizeof kUi / sizeof kUi[0]) ||
+        !wasm_runtime_register_natives("rlcd_sys_v1", kSys, sizeof kSys / sizeof kSys[0])) {
+        wasm_runtime_destroy();
+        return false;
+    }
+    ready = true;
+    return true;
 }
 
 // WebAssembly LEB128, at most 32 bits. False past `end` or on a longer encoding.

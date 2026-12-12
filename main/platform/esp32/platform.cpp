@@ -1,11 +1,14 @@
-// Platform start-up, time, the UI wake-up and the worker pool.
+// Platform start-up, time, the UI wake-up, the worker pool and the compute task.
 #include <algorithm>
+#include <deque>
 #include <functional>
+#include <mutex>
 
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pm.h"
 #include "esp_timer.h"
@@ -27,11 +30,18 @@ constexpr int kWorkerCount = 2;
 // cache off, PSRAM goes away with it, and IDF asserts on a stack there.
 constexpr uint32_t kWorkerStackBytes = 12 * 1024;
 constexpr int kWorkerQueueLength = 32;
+// hal::compute's task: memory-only work, so its stack can be in PSRAM and costs
+// no internal RAM beyond its control block. Created on first use.
+constexpr uint32_t kComputeStackBytes = 8 * 1024;
 
 SemaphoreHandle_t uiWake;
 QueueHandle_t workQueue;
 i2c_master_bus_handle_t i2c;
 TaskHandle_t workers[kWorkerCount];
+
+std::mutex computeMutex;
+std::deque<std::function<void()>> computeJobs;  // guarded by computeMutex
+TaskHandle_t computeHandle;                     // set once, under computeMutex
 
 volatile uint32_t sleepCount;
 volatile uint64_t sleepMicros;
@@ -69,6 +79,21 @@ void workerTask(void*) {
         xQueueReceive(workQueue, &job, portMAX_DELAY);
         (*job)();
         delete job;
+    }
+}
+
+void computeTask(void*) {
+    for (;;) {
+        std::function<void()> job;
+        {
+            std::lock_guard lock(computeMutex);
+            if (!computeJobs.empty()) {
+                job = std::move(computeJobs.front());
+                computeJobs.pop_front();
+            }
+        }
+        if (job) job();
+        else ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     }
 }
 
@@ -172,6 +197,25 @@ void sleep(uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
 void worker(std::function<void()> fn) {
     auto* job = new std::function<void()>(std::move(fn));
     xQueueSend(workQueue, &job, portMAX_DELAY);
+}
+
+void compute(std::function<void()> fn) {
+    {
+        std::lock_guard lock(computeMutex);
+        if (computeHandle == nullptr &&
+            xTaskCreatePinnedToCoreWithCaps(computeTask, "compute", kComputeStackBytes, nullptr,
+                                            tskIDLE_PRIORITY + 1, &computeHandle, tskNO_AFFINITY,
+                                            MALLOC_CAP_SPIRAM) != pdPASS) {
+            computeHandle = nullptr;
+        }
+        if (computeHandle != nullptr) {
+            computeJobs.push_back(std::move(fn));
+            xTaskNotifyGive(computeHandle);
+            return;
+        }
+    }
+    ESP_LOGW(kTag, "no memory for the compute task: on a worker");
+    worker(std::move(fn));
 }
 
 }  // namespace hal

@@ -23,6 +23,12 @@ void waitForUi(uint32_t timeoutMs);
 void wakeUi();
 // Runs fn on a background worker thread (inline on the host).
 void worker(std::function<void()> fn);
+// Runs fn on a thread of its own for work that only computes in memory
+// (compiling an installed app), so it never waits behind the workers. Its stack
+// is in PSRAM: fn must not touch the flash (no /data, settings or update).
+// Jobs run one at a time, in order; posting never blocks. If the task cannot be
+// created, jobs go to hal::worker instead. Inline on the host, or held with the workers.
+void compute(std::function<void()> fn);
 // Blocks the calling worker for ms. On the host it moves the virtual clock instead.
 void sleep(uint32_t ms);
 

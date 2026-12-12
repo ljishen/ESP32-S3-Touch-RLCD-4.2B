@@ -177,6 +177,8 @@ void worker(std::function<void()> fn) {
     }
 }
 
+void compute(std::function<void()> fn) { worker(std::move(fn)); }
+
 namespace display {
 
 void setMode(Mode) {}

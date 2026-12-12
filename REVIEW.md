@@ -48,7 +48,8 @@ Conventions: C++20, no exceptions, no RTTI).
 - `hal::http::perform` holds a global `transferMutex` (`platform/esp32/http.cpp`): one HTTP transfer at a time.
   A new long transfer delays weather, SNTP-adjacent fetches and update checks; check it is bounded.
 - PSRAM stacks: `xTaskCreatePinnedToCoreWithCaps(..., MALLOC_CAP_SPIRAM)` is used for `media` (16 K, media.cpp),
-  `voice` (32 K) and `speech` (24 K) (voice.cpp), and the console `fetch` task (12 K, diag.cpp). Code on these
+  `voice` (32 K) and `speech` (24 K) (voice.cpp), the console `fetch` task (12 K, diag.cpp), and `compute`
+  (8 K, platform.cpp; `hal::compute`, which compiles installed apps). Code on these
   tasks must never write or mmap flash: no `hal::kv`/settings writes, no `/data` FAT writes, no OTA, no
   `esp_srmodel_init` (done in `board::voiceInit` before the tasks start for this reason). IDF asserts
   (`s_task_stack_is_sane_when_cache_frozen`). Flag any new call path from these tasks into `svc::settings`, `hal::fs`

@@ -1,5 +1,7 @@
 #include "wasm/screen.h"
 
+#include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -36,10 +38,13 @@ struct Session {
 // and may have launched the app again, as on a change of language) is dropped:
 // the old root can outlive its launch until the shell's next tick.
 std::weak_ptr<Session> gCurrent;
+// Counts launches, so the compute task skips a compile that a newer launch made
+// stale before it started: quick relaunches queue one compile each.
+std::atomic<uint32_t> gLaunches{0};
 
 // Tells the user and leaves the app. The quit is posted: this runs inside the
 // app's own callbacks, and inside the shell's launch on the simulator, where
-// sys::async runs inline.
+// sys::compute runs inline.
 void quit(Session& s) {
     if (s.quitting) return;
     s.quitting = true;
@@ -64,7 +69,7 @@ public:
     void build(ui::ListBuilder& b) override {
         App* app = s_->app.get();
         if (app == nullptr && s_->loadError.empty()) {
-            // The module waits for a free worker, which a download can hold.
+            // The module compiles on hal::compute's task.
             b.row({.title = L("正在载入…", "Loading…")});
             return;
         }
@@ -152,21 +157,22 @@ std::unique_ptr<ui::Screen> makeRoot(const Package& package) {
     auto root = std::make_unique<AppScreen>(session, 0);
     session->root = root.get();
     gCurrent = session;
-    // Reading and compiling the module is the slow part, so a worker does it;
-    // until then the root shows the app's name over a "Loading…" row.
+    // The file is read here: /data is flash, and the compile runs on a task
+    // whose stack is in PSRAM. Compiling is the slow part; until it is done the
+    // root shows the app's name over a "Loading…" row.
     struct Compiled {
+        std::vector<uint8_t> bytes;
         std::unique_ptr<App> app;
         std::string error;
     };
     auto compiled = std::make_shared<Compiled>();
-    sys::async(
-        [compiled, dir = package.dir] {
-            std::vector<uint8_t> bytes;
-            if (!readFile(dir + "/app.wasm", kMaxModuleBytes, bytes)) {
-                compiled->error = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
-            } else {
-                compiled->app = App::compile(std::move(bytes), compiled->error);
-            }
+    if (!readFile(package.dir + "/app.wasm", kMaxModuleBytes, compiled->bytes)) {
+        compiled->error = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
+    }
+    sys::compute(
+        [compiled, launch = ++gLaunches] {
+            if (!compiled->error.empty() || gLaunches != launch) return;
+            compiled->app = App::compile(std::move(compiled->bytes), compiled->error);
         },
         [session, compiled] {
             // Destroyed here, on the UI thread, if the user has left meanwhile.

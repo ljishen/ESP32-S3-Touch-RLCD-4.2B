@@ -83,7 +83,8 @@ struct Request {
 class App {
 public:
     // Checks and compiles a module, the slow part of a launch. Any thread: the
-    // shell runs it on a worker. Returns null with the reason in `error`.
+    // shell runs it on hal::compute's task, so it must not touch the flash.
+    // Returns null with the reason in `error`.
     static std::unique_ptr<App> compile(std::vector<uint8_t> bytes, std::string& error);
     // Instantiates a compiled module, on the thread that will call it (the UI
     // thread). False with the reason in `error`; the app is then not usable.

@@ -242,7 +242,7 @@ def open_installed_app(board):
     except CommandError:
         return False
     wait_state(board, scene="app", app=INSTALLED_APP, depth=1)
-    # The module compiles on a worker, which network jobs can hold for a while.
+    # The module compiles on hal::compute's task, apart from the workers.
     # An app that fails to load quits, and its screen with it.
     deadline = time.monotonic() + 30.0
     while True:
