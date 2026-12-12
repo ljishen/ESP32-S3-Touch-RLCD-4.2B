@@ -19,7 +19,7 @@ void setRoot(ui::View* root);
 // neither draws nor presents.
 bool runFrame();
 
-// The device's main loop; never returns. 50 Hz while animating or touched,
+// The device's main loop; never returns. 32 Hz while animating or touched,
 // otherwise sleeps until the next timer, input or hal::wakeUi().
 [[noreturn]] void run();
 

@@ -12,7 +12,11 @@ namespace sys {
 
 namespace {
 
-constexpr uint32_t kFrameMs = 20;          // 50 Hz
+// About one frame per refresh of the panel in its Active mode (32 Hz,
+// display.cpp), a little faster so that it rarely shows the same frame twice
+// (nothing syncs the two): frames drawn at 50 Hz were partly never seen, and
+// motion stepped by 20 or 40 ms in turn.
+constexpr uint32_t kFrameMs = 31;
 // The panel stays in its fast refresh mode this long after the last activity, so
 // a burst of taps does not flip modes between each.
 constexpr uint32_t kIdleHysteresisMs = 400;
@@ -25,12 +29,23 @@ struct Loop {
     ui::TouchDispatcher dispatcher;
     std::function<void(const hal::buttons::Event&)> onButton;
     bool dark = false;
+    bool fast = false;  // the panel is in its Active mode
+    uint32_t lastActive = 0;
     FrameStats stats;
 };
 
 Loop& loop() {
     static Loop instance;
     return instance;
+}
+
+// Puts the panel in its Active mode before the frame that answers input is
+// presented: in Idle that frame would show at the next refresh, up to a second later.
+void markActive(Loop& l, uint32_t now) {
+    l.lastActive = now;
+    if (l.fast) return;
+    l.fast = true;
+    hal::display::setMode(hal::display::Mode::Active);
 }
 
 uint32_t microsSince(std::chrono::steady_clock::time_point start) {
@@ -94,13 +109,16 @@ void resetFrameStats() {
 bool runFrame() {
     Loop& l = loop();
 
+    bool input = false;
     hal::touch::Sample sample;
     for (int i = 0; i < kMaxSamplesPerFrame && hal::touch::read(sample); ++i) {
         l.dispatcher.feed(sample);
+        input = true;
     }
     hal::buttons::Event event;
     while (hal::buttons::poll(event)) {
         if (l.onButton) l.onButton(event);
+        input = true;
     }
 
     runPending();
@@ -108,6 +126,8 @@ bool runFrame() {
     uint32_t now = hal::millis();
     ui::animator::step(now);
     if (l.root != nullptr) l.root->tickTree(now);
+    // Not a redraw alone: the minute changing on StandBy may show a little late.
+    if (input || ui::animator::active() || l.dispatcher.touching()) markActive(l, now);
 
     if (!ui::screenInvalid()) return false;
     gfx::Canvas& canvas = screenCanvas();
@@ -141,31 +161,29 @@ bool runFrame() {
 }
 
 void run() {
-    uint32_t lastActive = hal::millis();
-    bool fast = true;
-    hal::display::setMode(hal::display::Mode::Active);
+    Loop& l = loop();
+    markActive(l, hal::millis());
     for (;;) {
         uint32_t frameStart = hal::millis();
         runFrame();
         uint32_t now = hal::millis();
         if (uiActive()) {
-            lastActive = now;
-            if (!fast) {
-                fast = true;
-                hal::display::setMode(hal::display::Mode::Active);
+            markActive(l, now);
+            // Frames on a steady beat: a wake from a service, the microphone
+            // level or a post waits for the next frame instead of drawing one
+            // early, which made motion uneven. Input waits at most one frame.
+            while (now - frameStart < kFrameMs) {
+                hal::waitForUi(kFrameMs - (now - frameStart));
+                now = hal::millis();
             }
-            // Sleep out the rest of the frame period; input may cut it short,
-            // which only makes the next frame come sooner.
-            uint32_t spent = now - frameStart;
-            if (spent < kFrameMs) hal::waitForUi(kFrameMs - spent);
             continue;
         }
-        uint32_t idleFor = now - lastActive;
+        uint32_t idleFor = now - l.lastActive;
         uint32_t wait = nextTimerDelayMs();
-        if (fast && idleFor >= kIdleHysteresisMs) {
-            fast = false;
+        if (l.fast && idleFor >= kIdleHysteresisMs) {
+            l.fast = false;
             hal::display::setMode(hal::display::Mode::Idle);
-        } else if (fast) {
+        } else if (l.fast) {
             wait = std::min(wait, kIdleHysteresisMs - idleFor);
         }
         hal::waitForUi(wait);

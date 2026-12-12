@@ -10,7 +10,7 @@ It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are F
 - **Grey is a texture.** Ordered-dither tones draw hairlines, slider tracks, dimming and disabled fills, but never text. A character no face has (outside GB 2312) is a small hollow square of its own width.
 - **Ink is the accent.** Where iOS uses a tint colour (a selected tab, a switch that is on, a primary button, today's date) this system uses solid ink with paper text.
 - **Dark appearance is the same frame inverted**, except photographs, which are drawn pre-inverted so they stay positive, and the dim behind a modal layer, which takes ink away instead of adding it so that it darkens there too.
-- **Everything moves.** The panel can show about 50 frames a second, so transitions are real: screens slide, sheets rise, apps open from their icons, and content follows the finger and settles with a spring.
+- **Everything moves.** The panel refreshes 32 times a second while anything moves, so transitions are real: screens slide, sheets rise, apps open from their icons, and content follows the finger and settles with a spring.
 
 ## Metrics (pixels)
 

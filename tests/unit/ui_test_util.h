@@ -10,7 +10,7 @@
 
 namespace uitest {
 
-// Runs the animator for `ms` of virtual time in 20 ms frames, like the UI loop.
+// Runs the animator for `ms` of virtual time in 20 ms frames.
 inline void run(uint32_t ms) {
     for (uint32_t t = 0; t < ms; t += 20) {
         host::advance(20);

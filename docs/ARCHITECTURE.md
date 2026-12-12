@@ -87,7 +87,7 @@ The UI loop (one thread):
 2. Run posted closures and timers (`sys::post`, `sys::after`, `sys::every`).
 3. Step animations; call `tick()` on visible screens (they compare service version counters and invalidate).
 4. If invalid, draw the scene and call `hal::display::present`.
-5. While animating or touched, run at 50 Hz; otherwise block until the next timer, touch, button or `hal::wakeUi()`.
+5. While animating or touched, run once per panel refresh (32 Hz); otherwise block until the next timer, touch, button or `hal::wakeUi()`.
 
 The `Shell` owns the scene:
 
