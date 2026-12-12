@@ -43,12 +43,8 @@ public:
             return;
         }
         if (places_.empty()) {
-            b.section(header, failed_ ? (svc::settings::getString(key::kAmapKey).empty()
-                                                     ? L("搜索失败。请检查网络连接后重试。",
-                                                         "The search failed. Check the connection and try again.")
-                                                     : L("搜索失败。请检查网络连接和高德 Key 后重试。",
-                                                         "The search failed. Check the connection and the AMap key, "
-                                                         "then try again."))
+            b.section(header, failed_ ? std::string(L("搜索失败。", "The search failed. ")) +
+                                            weather::searchFailureHint() + L("后重试。", ", then try again.")
                                       : std::string(L("没有找到这个地点。请换个名称搜索：", "No place found. Try another "
                                                                                                 "name: ")) +
                                             weather::searchHint());

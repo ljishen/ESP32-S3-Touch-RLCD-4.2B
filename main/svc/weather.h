@@ -115,6 +115,8 @@ using SearchCallback = std::function<void(bool ok, const std::vector<Place>& pla
 void search(const std::string& query, SearchCallback callback);
 // What search() takes, for a search field's placeholder.
 const char* searchHint();
+// What to check when a search fails: the connection, and the AMap key when one is set.
+const char* searchFailureHint();
 void choose(const Place& place);
 void useAutomatic();
 

@@ -291,6 +291,11 @@ const char* searchHint() {
     return L("拼音搜地址、小区或城市", "Pinyin for an address in China");
 }
 
+const char* searchFailureHint() {
+    if (settings::getString(key::kAmapKey).empty()) return L("请检查网络连接", "Check connection");
+    return L("请检查网络连接和高德 Key", "Check connection and AMap key");
+}
+
 void choose(const Place& place) {
     char number[24];
     settings::setString(key::kWeatherCity, place.name);

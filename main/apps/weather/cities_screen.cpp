@@ -145,6 +145,7 @@ private:
             b.row({.title = L("未找到地点", "No places found")});
         } else if (search_ == Search::Failed) {
             b.row({.title = L("搜索失败", "Search failed"),
+                   .subtitle = wx::searchFailureHint(),
                    .value = L("轻点重试", "Tap to retry"),
                    .onTap = [this] { search(query_); }});
         }
