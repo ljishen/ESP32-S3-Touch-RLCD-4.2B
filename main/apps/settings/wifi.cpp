@@ -4,9 +4,9 @@
 #include "apps/settings/format.h"
 #include "apps/settings/pages.h"
 #include "core/l10n.h"
-#include "gfx/icons.h"
 #include "svc/network.h"
 #include "ui/controls/alert.h"
+#include "ui/controls/signal_view.h"
 #include "ui/controls/text_entry.h"
 
 namespace app::settings {
@@ -16,24 +16,6 @@ namespace {
 namespace network = svc::network;
 using network::Failure;
 using network::State;
-
-// Signal strength and a lock, as the trailing accessory of a network row.
-class SignalView : public ui::View {
-public:
-    SignalView(int bars, bool secured) : ui::View({0, 0, 34, 16}), bars_(bars), secured_(secured) {}
-    void draw(gfx::Canvas& c) override {
-        if (secured_) c.drawBitmap(gfx::icon::lock_fill_12, 0, 2);
-        const gfx::Bitmap* icons[] = {&gfx::icon::wifi_1_16, &gfx::icon::wifi_2_16, &gfx::icon::wifi_16};
-        // The arcs a weak signal lacks stay as a dotted ghost, so one bar reads as
-        // a signal and not as a stray dot.
-        c.drawBitmap(gfx::icon::wifi_16, 18, 0, gfx::Paint::tone(ui::metrics::kDisabledTone));
-        c.drawBitmap(*icons[std::clamp(bars_, 1, 3) - 1], 18, 0);
-    }
-
-private:
-    int bars_;
-    bool secured_;
-};
 
 void confirmForget(const std::string& ssid, std::function<void()> then = {}) {
     ui::Alert::show(L("忽略此网络？", "Forget This Network?"),
@@ -64,7 +46,7 @@ public:
             b.row({.title = L("IP 地址", "IP Address"), .value = net.ip});
             b.row({.title = L("信号强度", "Signal"),
                    .value = signalText(net.rssi),
-                   .accessory = ui::Accessory::custom(std::make_unique<SignalView>(net.bars, false))});
+                   .accessory = ui::Accessory::custom(std::make_unique<ui::SignalView>(net.bars, false))});
         }
         bool known = std::find(net.known.begin(), net.known.end(), ssid_) != net.known.end();
         if (!known) return;
@@ -135,7 +117,7 @@ public:
             const network::Row* seen = visible(ssid);
             ui::Row row{.title = ssid, .onTap = [this, ssid, inRange = seen != nullptr] { knownOptions(ssid, inRange); }};
             if (seen != nullptr) {
-                row.accessory = ui::Accessory::custom(std::make_unique<SignalView>(seen->bars, seen->secured));
+                row.accessory = ui::Accessory::custom(std::make_unique<ui::SignalView>(seen->bars, seen->secured));
             } else {
                 row.value = L("不在范围内", "Not in Range");
             }
@@ -150,7 +132,7 @@ public:
         for (const network::Row& found : net.results) {
             if (found.known || active(found.ssid)) continue;
             b.row({.title = found.ssid,
-                   .accessory = ui::Accessory::custom(std::make_unique<SignalView>(found.bars, found.secured)),
+                   .accessory = ui::Accessory::custom(std::make_unique<ui::SignalView>(found.bars, found.secured)),
                    .onTap = [this, found] {
                        if (found.secured) {
                            askPassword(found.ssid);

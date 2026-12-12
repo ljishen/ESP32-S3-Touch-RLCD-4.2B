@@ -9,6 +9,7 @@
 #include "ui/controls/button.h"
 #include "ui/controls/draw_util.h"
 #include "ui/controls/list_screen.h"
+#include "ui/controls/signal_view.h"
 #include "ui/controls/text_entry.h"
 #include "ui/metrics.h"
 
@@ -47,21 +48,6 @@ public:
 
 private:
     ui::Button start_;
-};
-
-// Signal strength and a lock, as the trailing accessory of a network row.
-class SignalView : public ui::View {
-public:
-    SignalView(int bars, bool secured) : ui::View({0, 0, 34, 16}), bars_(bars), secured_(secured) {}
-    void draw(gfx::Canvas& c) override {
-        if (secured_) c.drawBitmap(gfx::icon::lock_fill_12, 0, 2);
-        const gfx::Bitmap* icons[] = {&gfx::icon::wifi_1_16, &gfx::icon::wifi_2_16, &gfx::icon::wifi_16};
-        c.drawBitmap(*icons[std::clamp(bars_, 1, 3) - 1], 18, 0);
-    }
-
-private:
-    int bars_;
-    bool secured_;
 };
 
 class WifiScreen : public ui::ListScreen {
@@ -106,7 +92,7 @@ public:
             } else if (current && joining) {
                 row.accessory = ui::Accessory::spinner();
             } else {
-                row.accessory = ui::Accessory::custom(std::make_unique<SignalView>(found.bars, found.secured));
+                row.accessory = ui::Accessory::custom(std::make_unique<ui::SignalView>(found.bars, found.secured));
                 row.onTap = [found] { join(found); };
             }
             b.row(std::move(row));
