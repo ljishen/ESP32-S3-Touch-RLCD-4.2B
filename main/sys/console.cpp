@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <vector>
 
 #include "core/base64.h"
 #include "hal/device.h"
@@ -72,14 +73,16 @@ void cmdPing(const Args&, Writer& out) {
 }
 
 void cmdShot(const Args&, Writer& out) {
-    static uint8_t frame[hal::kScreenStride * hal::kScreenHeight];
-    hal::display::readBack(frame);
+    // On the heap for the command's length (PSRAM on the board: it is large),
+    // not a static that would hold internal RAM for good.
+    std::vector<uint8_t> frame(hal::kScreenStride * hal::kScreenHeight);
+    hal::display::readBack(frame.data());
     char header[48];
     std::snprintf(header, sizeof header, "SHOT %d %d %08x", hal::kScreenWidth, hal::kScreenHeight,
-                  static_cast<unsigned>(crc32(frame, sizeof frame)));
+                  static_cast<unsigned>(crc32(frame.data(), frame.size())));
     out.line(header);
     for (int y = 0; y < hal::kScreenHeight; ++y) {
-        out.line(core::base64Encode(frame + y * hal::kScreenStride, hal::kScreenStride));
+        out.line(core::base64Encode(frame.data() + y * hal::kScreenStride, hal::kScreenStride));
     }
     out.line("END");
 }

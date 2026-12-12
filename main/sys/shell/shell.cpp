@@ -764,7 +764,8 @@ void noteUserActivity() {
 namespace shell {
 
 void create() {
-    static Shell instance;
+    // On the heap, so the board puts its 4 KB in PSRAM rather than internal RAM.
+    static Shell& instance = *new Shell;
     gShell = &instance;
     sys::setRoot(&instance);
     sys::setTouchFilter([](const hal::touch::Sample& sample) { return gShell->filterTouch(sample); });

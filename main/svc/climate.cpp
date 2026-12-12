@@ -56,7 +56,8 @@ struct State {
 };
 
 std::mutex gMutex;
-State gState;
+// On the heap, so the board puts its 4 KB in PSRAM rather than internal RAM.
+State& gState = *new State;
 std::mutex gFileMutex;  // one writer at a time, whatever the platform's worker pool does
 std::atomic<uint32_t> gVersion{0};
 sys::TimerId gTimer = 0;
