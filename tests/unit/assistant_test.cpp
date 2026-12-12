@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 
+#include "core/datetime.h"
 #include "core/json.h"
 #include "hal/device.h"
 #include "hal/storage.h"
@@ -698,4 +699,30 @@ TEST(assistant_gives_way_to_a_ringing_timer) {
     CHECK(svc::alarms::ringing().active);
     CHECK(!assistant::inConversation());
     svc::alarms::stopRinging();
+}
+
+TEST(assistant_gives_way_to_a_ring_that_takes_over_from_another) {
+    // An alarm rings at 07:30 and the timer goes off behind it. A conversation
+    // started over the alarm ends when the timer takes over, whether the alarm is
+    // stopped, snoozed or silences itself.
+    for (int how = 0; how < 3; ++how) {
+        boot(boundReply(), true, [] { host::setWallClock(core::fromCivil({2026, 12, 8, 7, 29, 0, 0}, 8 * 3600)); });
+        svc::alarms::Alarm alarm;
+        alarm.hour = 7;
+        alarm.minute = 30;
+        svc::alarms::add(alarm);
+        svc::alarms::timer::start(90);
+        run(97 * 1000);  // 07:30:40
+        CHECK(svc::alarms::snapshot().timer.state == svc::alarms::TimerState::Done);
+        // A conversation left alone ends by itself: start it close to the alarm's end.
+        if (how == 2) run(svc::alarms::kAutoSilenceMs - 45 * 1000);  // 07:39:55
+        CHECK(svc::alarms::ringing().kind == svc::alarms::RingKind::Alarm);
+        converse();
+        CHECK(assistant::inConversation());
+        if (how == 0) svc::alarms::stopRinging();
+        if (how == 1) svc::alarms::snooze();
+        run(how == 2 ? 10 * 1000 : 100);
+        CHECK(svc::alarms::ringing().kind == svc::alarms::RingKind::Timer);
+        CHECK(!assistant::inConversation());
+    }
 }

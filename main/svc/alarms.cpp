@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <utility>
 
 #include "core/json.h"
 #include "core/l10n.h"
@@ -46,6 +47,7 @@ struct State {
     Ringing ring;
     int ringHandle = 0;
     uint32_t ringSince = 0;
+    bool ringStarted = false;  // since the last check, also when one handed over to the next
     // Rings to come: snoozed alarms, and alarms or the timer that went off while
     // something else rang. Each rings from its time on, once nothing else rings;
     // one whose alarm is changed or whose timer is reset is dropped.
@@ -175,6 +177,7 @@ void startRingLocked(const Ringing& ring) {
     g.ring = ring;
     g.ring.active = true;
     g.ringSince = hal::millis();
+    g.ringStarted = true;
     bumpLocked();
 }
 
@@ -273,7 +276,8 @@ void evaluate() {
                 if (e.alarm.enabled) wake((localSeconds(nextFire(e.alarm, core::toCivil(now + 1))) - now) * 1000);
             }
         }
-        rang = !g.ring.active && startDueLocked();
+        if (!g.ring.active) startDueLocked();
+        rang = std::exchange(g.ringStarted, false);
 
         // After the rings: the chime does not sound over one that has just started.
         if (valid && settings::getBool(key::kHourlyChime)) {
