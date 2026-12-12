@@ -268,22 +268,23 @@ void refresh() {
 
 void search(const std::string& query, SearchCallback callback) {
     uint32_t serial = ++searchSerial;
+    auto places = std::make_shared<std::vector<Place>>();
+    auto ok = std::make_shared<bool>(false);
+    sys::async([=] { *ok = findPlaces(query, *places); },
+               [=] {
+                   if (serial == searchSerial) callback(*ok, *places);
+               });
+}
+
+bool findPlaces(const std::string& query, std::vector<Place>& out) {
     std::string amapKey = settings::getString(key::kAmapKey);
     bool amap = !amapKey.empty();
     std::string url = amap ? kAmapTipsUrl + urlEncode(amapKey) + "&keywords=" + urlEncode(query)
                            : std::string(kSearchUrl) + "&language=" +
                                  (core::language() == core::Language::Chinese ? "zh" : "en") +
                                  "&name=" + urlEncode(query);
-    auto places = std::make_shared<std::vector<Place>>();
-    auto ok = std::make_shared<bool>(false);
-    sys::async(
-        [=] {
-            std::string body;
-            *ok = get(url, body) && (amap ? parseAmapTips(body, *places) : parsePlaces(body, *places));
-        },
-        [=] {
-            if (serial == searchSerial) callback(*ok, *places);
-        });
+    std::string body;
+    return get(url, body) && (amap ? parseAmapTips(body, out) : parsePlaces(body, out));
 }
 
 const char* searchHint() {

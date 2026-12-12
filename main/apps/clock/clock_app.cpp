@@ -1,6 +1,7 @@
 #include "apps/clock/clock_app.h"
 
 #include <cstring>
+#include <iterator>
 
 #include "apps/clock/alarm_tab.h"
 #include "apps/clock/stopwatch_tab.h"
@@ -13,8 +14,6 @@
 namespace app::clock {
 
 namespace {
-
-const char* const kRoutes[] = {"alarm", "stopwatch", "timer"};  // by tab
 
 class ClockScreen;
 ClockScreen* gScreen = nullptr;  // for the console's `state`
@@ -75,7 +74,7 @@ std::unique_ptr<ui::Screen> makeRoot() {
 }
 
 void openRoute(ui::NavStack& nav, const char* route) {
-    for (int tab = 0; tab < 3; ++tab) {
+    for (int tab = 0; tab < static_cast<int>(std::size(kRoutes)); ++tab) {
         if (std::strcmp(route, kRoutes[tab]) != 0) continue;
         nav.popToRoot(false);
         // The root is the screen makeRoot() returned.

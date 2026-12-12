@@ -13,7 +13,8 @@
 namespace app::music {
 
 std::unique_ptr<ui::Screen> makeRoot();
-// "library" | "radio": shows that tab.
+// Routes, by tab: shows that tab.
+inline constexpr const char* kRoutes[] = {"library", "radio"};
 void openRoute(ui::NavStack& nav, const char* route);
 // The route of the tab showing.
 std::string route(const ui::NavStack& nav);

@@ -1,3 +1,5 @@
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -71,6 +73,15 @@ std::string text(const Json& response) {
     return (result["isError"].asBool() ? "!" : "") + result["content"][0]["text"].asString();
 }
 
+// A few apps as the shell would offer them.
+void offerScreens(std::function<void(const std::string&, const std::string&)> open) {
+    mcp::addScreenTool({{"clock", "时钟, Clock", {"timer", "alarm"}},
+                        {"weather", "天气, Weather", {}},
+                        {"home", "家居, Home", {}},
+                        {"settings", "设置, Settings", {"wifi", "weather"}}},
+                       std::move(open));
+}
+
 int errorCode(const Json& response) { return static_cast<int>(response["error"]["code"].asInt()); }
 
 }  // namespace
@@ -88,12 +99,13 @@ TEST(mcp_initialize_describes_the_server) {
 
 TEST(mcp_lists_every_tool_with_a_schema) {
     boot();
+    offerScreens({});
     const Json r = mcp::handle(Json::object().set("jsonrpc", "2.0").set("id", "abc").set("method", "tools/list"));
     CHECK_EQ(r["id"].asString(), std::string("abc"));
     const char* expected[] = {"self.get_device_status", "self.audio_speaker.set_volume", "self.alarm.add",
                               "self.alarm.list",        "self.alarm.remove",             "self.timer.start",
-                              "self.timer.cancel",      "self.music.control",            "self.screen.open",
-                              "self.display.set_appearance", "self.weather.get"};
+                              "self.timer.cancel",      "self.music.control",            "self.display.set_appearance",
+                              "self.weather.get",       "self.weather.set_location",     "self.screen.open"};
     const Json& tools = r["result"]["tools"];
     CHECK_EQ(tools.size(), std::size(expected));
     for (size_t i = 0; i < tools.size() && i < std::size(expected); ++i) {
@@ -119,6 +131,7 @@ TEST(mcp_errors_follow_json_rpc) {
     CHECK_EQ(errorCode(call("self.audio_speaker.set_volume", Json::object().set("volume", "loud"))), -32602);
     CHECK_EQ(errorCode(call("self.audio_speaker.set_volume", Json::object().set("volume", 101))), -32602);
     CHECK_EQ(errorCode(call("self.audio_speaker.set_volume", Json::object().set("volume", 12.5))), -32602);
+    offerScreens({});
     CHECK_EQ(errorCode(call("self.screen.open", Json::object().set("app", "terminal"))), -32602);
     CHECK_EQ(errorCode(call("self.alarm.add", Json::object().set("hour", 7).set("minute", 60))), -32602);
     Json params = Json::object();
@@ -234,39 +247,40 @@ TEST(mcp_music_control_drives_the_player) {
 
 TEST(mcp_screen_open_goes_through_the_shell_hook_on_the_ui_turn) {
     boot();
-    mcp::setOpenApp({});
+    offerScreens({});
     CHECK(text(call("self.screen.open", Json::object().set("app", "weather")))[0] == '!');
     std::vector<std::pair<std::string, std::string>> opened;
-    mcp::setOpenApp([&](const std::string& app, const std::string& route) { opened.emplace_back(app, route); });
+    offerScreens([&](const std::string& app, const std::string& route) { opened.emplace_back(app, route); });
     CHECK_EQ(text(call("self.screen.open", Json::object().set("app", "weather"))), std::string("Opened"));
     CHECK(opened.empty());  // posted, not called from the session's thread
     sys::runPending();
     CHECK_EQ(opened.size(), 1u);
     CHECK_EQ(opened[0].first, std::string("weather"));
     CHECK_EQ(opened[0].second, std::string(""));
-    mcp::setOpenApp({});
+    offerScreens({});
 }
 
-TEST(mcp_screen_open_names_the_screens_and_their_pages) {
+TEST(mcp_screen_open_offers_the_apps_and_routes_it_is_given) {
     boot();
     std::vector<std::pair<std::string, std::string>> opened;
-    mcp::setOpenApp([&](const std::string& app, const std::string& route) { opened.emplace_back(app, route); });
+    offerScreens([&](const std::string& app, const std::string& route) { opened.emplace_back(app, route); });
     // The app grid, StandBy and the Home app are told apart (the app's id is "home").
     const std::pair<const char*, const char*> screens[] = {{"home_screen", ""}, {"standby", "standby"}, {"smart_home", "home"}};
     for (const auto& [name, app] : screens) {
         CHECK_EQ(text(call("self.screen.open", Json::object().set("app", name))), std::string("Opened"));
     }
     CHECK_EQ(errorCode(call("self.screen.open", Json::object().set("app", "home"))), -32602);
-    // The description names each app's pages, from the same table as the schema.
+    // The description names each app and its pages, from the same list as the schema.
     std::string description;
     const Json listed = mcp::handle(request(1, "tools/list"));
     for (const Json& tool : listed["result"]["tools"].items()) {
         if (tool["name"].asString() == "self.screen.open") description = tool["description"].asString();
     }
-    CHECK(description.find("page opens part of an app: alarm, stopwatch, timer in clock; library, radio in music; "
-                           "wifi, language in settings.") != std::string::npos);
+    CHECK(description.find("weather (天气, Weather)") != std::string::npos);
+    CHECK(description.find("page opens part of an app: timer, alarm in clock; wifi, weather in settings.") !=
+          std::string::npos);
     // Pages go to the app as its route; a page of another app is refused.
-    const std::pair<const char*, const char*> pages[] = {{"clock", "timer"}, {"clock", "stopwatch"}, {"music", "radio"}, {"settings", "wifi"}};
+    const std::pair<const char*, const char*> pages[] = {{"clock", "timer"}, {"settings", "weather"}};
     for (const auto& [app, page] : pages) {
         CHECK_EQ(text(call("self.screen.open", Json::object().set("app", app).set("page", page))), std::string("Opened"));
     }
@@ -274,9 +288,9 @@ TEST(mcp_screen_open_names_the_screens_and_their_pages) {
              std::string("!weather has no page timer"));
     sys::runPending();
     const std::vector<std::pair<std::string, std::string>> expected = {
-        {"", ""}, {"standby", ""}, {"home", ""}, {"clock", "timer"}, {"clock", "stopwatch"}, {"music", "radio"}, {"settings", "wifi"}};
+        {"", ""}, {"standby", ""}, {"home", ""}, {"clock", "timer"}, {"settings", "weather"}};
     CHECK(opened == expected);
-    mcp::setOpenApp({});
+    offerScreens({});
 }
 
 TEST(mcp_set_appearance_writes_the_setting) {
@@ -291,4 +305,78 @@ TEST(mcp_set_appearance_writes_the_setting) {
 TEST(mcp_weather_reports_missing_data) {
     boot();
     CHECK_EQ(text(call("self.weather.get")), std::string("!No weather data yet"));
+}
+
+namespace {
+
+std::string fixture(const std::string& name) {
+    std::string here = __FILE__;
+    std::ifstream file(here.substr(0, here.rfind('/')) + "/../fixtures/" + name);
+    CHECK(file.good());
+    std::stringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
+
+// AMap answers the key "good" with the 科兴 tips and finds nothing otherwise;
+// Open-Meteo finds nothing; the key "down" gets no answer. Joins Wi-Fi.
+void servePlaces() {
+    host::setHttpHandler([](const hal::http::Request& request) {
+        auto has = [&](const char* part) { return request.url.find(part) != std::string::npos; };
+        hal::http::Response response;
+        response.status = 200;
+        if (has("key=down")) response.status = 503;
+        else if (has("inputtips")) response.body = fixture(has("key=good") ? "amap_tips_kexing.json" : "amap_tips_none.json");
+        else if (has("geocoding-api")) response.body = fixture("geocoding_none.json");
+        else response.status = 503;
+        return response;
+    });
+    host::setNetworks({{"Home", "", -55}});
+    svc::network::join("Home", "");
+    run(3000);
+}
+
+}  // namespace
+
+TEST(mcp_weather_set_location_searches_and_uses_the_chosen_place) {
+    boot();
+    servePlaces();
+    namespace key = svc::settings::key;
+    svc::settings::setString(key::kAmapKey, "good");
+    const Json reply = Json::parse(text(call("self.weather.set_location",
+                                             Json::object().set("place", "南山科兴科技园"))));
+    CHECK_EQ(reply["place"].asString(), std::string("南山科兴科学园"));
+    CHECK_EQ(reply["region"].asString(), std::string("广东省深圳市南山区"));
+    CHECK_EQ(reply["other_results"].size(), 9u);
+    CHECK_EQ(reply["other_results"][0]["choice"].asInt(), 2);
+    CHECK(svc::settings::getBool(key::kWeatherAuto));  // posted to the UI thread
+    sys::runPending();
+    CHECK(!svc::settings::getBool(key::kWeatherAuto));
+    CHECK_EQ(svc::settings::getString(key::kWeatherCity), std::string("南山科兴科学园"));
+    CHECK_EQ(svc::settings::getString(key::kWeatherLat), std::string("22.5483"));
+
+    // Another of the results, then back to the network's location.
+    call("self.weather.set_location", Json::object().set("place", "南山科兴科技园").set("choice", 3));
+    sys::runPending();
+    CHECK_EQ(svc::settings::getString(key::kWeatherCity), std::string("科兴科学园A1栋"));
+    CHECK(text(call("self.weather.set_location", Json::object().set("automatic", true)))[0] != '!');
+    sys::runPending();
+    CHECK(svc::settings::getBool(key::kWeatherAuto));
+}
+
+TEST(mcp_weather_set_location_says_why_it_failed) {
+    boot();
+    servePlaces();
+    namespace key = svc::settings::key;
+    const Json place = Json::object().set("place", "科兴科技园");
+    CHECK(text(call("self.weather.set_location", Json::object()))[0] == '!');
+    CHECK(text(call("self.weather.set_location", place)).starts_with("!No place found"));
+    svc::settings::setString(key::kAmapKey, "other");
+    CHECK(text(call("self.weather.set_location", place)).starts_with("!No place found"));
+    svc::settings::setString(key::kAmapKey, "down");
+    CHECK(text(call("self.weather.set_location", place)).find(svc::weather::searchFailureHint()) != std::string::npos);
+    svc::settings::setString(key::kAmapKey, "good");
+    CHECK(text(call("self.weather.set_location", Json::object().set("place", "科兴").set("choice", 10)))[0] != '!');
+    sys::runPending();
+    CHECK(!svc::settings::getBool(key::kWeatherAuto));
 }

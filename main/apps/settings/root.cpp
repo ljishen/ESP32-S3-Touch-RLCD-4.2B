@@ -1,5 +1,7 @@
 // The Settings root list, the deep link, and the debug console's view of the app.
+#include <array>
 #include <cstring>
+#include <iterator>
 
 #include "apps/settings/pages.h"
 #include "apps/settings/settings_app.h"
@@ -22,6 +24,41 @@ namespace {
 namespace icon = gfx::icon;
 namespace key = svc::settings::key;
 
+// The pages the root and General link to, by route.
+struct Destination {
+    const char* route;
+    const char* parent;  // route of the page that links here, null for the root
+    std::unique_ptr<ui::Screen> (*make)();
+};
+constexpr Destination kPages[] = {
+    {"wifi", nullptr, makeWifi},
+    {"sounds", nullptr, makeSounds},
+    {"focus", nullptr, makeFocus},
+    {"display", nullptr, makeDisplay},
+    {"assistant", nullptr, makeAssistant},
+    {"weather", nullptr, makeWeather},
+    {"battery", nullptr, makeBattery},
+    {"general", nullptr, makeGeneral},
+    {"about", "general", makeAbout},
+    {"software_update", "general", makeUpdate},
+    {"date_time", "general", makeDateTime},
+    {"language", "general", makeLanguage},
+    {"storage", "general", makeStorage},
+    {"reset", "general", makeReset},
+};
+constexpr auto kRoutes = [] {
+    std::array<const char*, std::size(kPages)> names{};
+    for (size_t i = 0; i < names.size(); ++i) names[i] = kPages[i].route;
+    return names;
+}();
+
+const Destination* find(const char* route) {
+    for (const Destination& page : kPages) {
+        if (std::strcmp(page.route, route) == 0) return &page;
+    }
+    return nullptr;
+}
+
 class RootPage : public Page {
 public:
     RootPage() : Page(L("设置", "Settings"), true) {}
@@ -36,31 +73,31 @@ public:
         std::string wifi = !net.enabled ? L("关闭", "Off")
                            : net.state == svc::network::State::Connected ? net.ssid : L("未连接", "Not Connected");
         b.section();
-        b.row(link(&icon::wifi_20, L("无线局域网", "Wi-Fi"), wifi, makeWifi));
+        b.row(link(&icon::wifi_20, L("无线局域网", "Wi-Fi"), wifi, "wifi"));
 
         bool quiet = svc::settings::getBool(key::kDoNotDisturb);
         const char* focus = quiet ? L("勿扰模式", "Do Not Disturb")
                                   : svc::settings::getBool(key::kDndScheduled) ? L("定时", "Scheduled") : "";
         int appearance = svc::settings::getInt(key::kAppearance);
         b.section();
-        b.row(link(&icon::speaker_3_fill_20, L("声音", "Sounds"), "", makeSounds));
-        b.row(link(&icon::moon_fill_20, L("专注模式", "Focus"), focus, makeFocus));
+        b.row(link(&icon::speaker_3_fill_20, L("声音", "Sounds"), "", "sounds"));
+        b.row(link(&icon::moon_fill_20, L("专注模式", "Focus"), focus, "focus"));
         b.row(link(&icon::circle_lefthalf_fill_20, L("显示", "Display"),
                    appearance == 1 ? L("深色", "Dark") : appearance == 2 ? L("自动", "Automatic") : L("浅色", "Light"),
-                   makeDisplay));
+                   "display"));
 
         auto power = svc::battery::snapshot();
         b.section();
         b.row(link(&icon::mic_fill_20, L("语音助手", "Assistant"),
-                   onOff(svc::settings::getBool(key::kAssistantEnabled)), makeAssistant));
-        b.row(link(&icon::cloud_sun_fill_20, L("天气", "Weather"), svc::weather::snapshot().place, makeWeather));
+                   onOff(svc::settings::getBool(key::kAssistantEnabled)), "assistant"));
+        b.row(link(&icon::cloud_sun_fill_20, L("天气", "Weather"), svc::weather::snapshot().place, "weather"));
         b.row(link(&icon::battery_100_20, L("电池", "Battery"),
-                   power.valid ? std::to_string(power.percent) + "%" : "", makeBattery));
+                   power.valid ? std::to_string(power.percent) + "%" : "", "battery"));
 
         auto release = svc::update::snapshot();
         b.section();
         b.row(link(&icon::gear_alt_fill_20, L("通用", "General"),
-                   release.available() ? L("有可用更新", "Update Available") : "", makeGeneral));
+                   release.available() ? L("有可用更新", "Update Available") : "", "general"));
     }
 };
 
@@ -162,17 +199,22 @@ std::unique_ptr<ui::Screen> makeRoot() {
     return std::make_unique<RootPage>();
 }
 
+std::unique_ptr<ui::Screen> makePage(const char* route) {
+    const Destination* page = find(route);
+    return page != nullptr ? page->make() : nullptr;
+}
+
+std::span<const char* const> routes() {
+    return kRoutes;
+}
+
 void openRoute(ui::NavStack& nav, const char* route) {
-    bool wifi = std::strcmp(route, "wifi") == 0;
-    if (!wifi && std::strcmp(route, "language") != 0) return;
+    const Destination* page = find(route);
+    if (page == nullptr) return;
     // Resumed somewhere else in Settings: the link leads there from the root.
     nav.popToRoot(false);
-    if (wifi) {
-        nav.push(makeWifi(), false);
-    } else {
-        nav.push(makeGeneral(), false);
-        nav.push(makeLanguage(), false);
-    }
+    if (page->parent != nullptr) nav.push(find(page->parent)->make(), false);
+    nav.push(page->make(), false);
 }
 
 std::string route(const ui::NavStack& nav) {

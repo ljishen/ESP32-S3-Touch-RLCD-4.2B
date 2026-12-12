@@ -2,6 +2,7 @@
 // screens driven on a navigation stack without the shell, for the states the
 // simulator scenario (tests/ui/test_settings.py) cannot hold still or reach.
 #include <memory>
+#include <set>
 #include <string>
 
 #include "apps/settings/format.h"
@@ -265,6 +266,31 @@ TEST(settings_app_route_opens_wifi_from_anywhere) {
     app::settings::openRoute(rig.nav, "nowhere");
     rig.run(200);
     CHECK_EQ(rig.nav.depth(), 2u);
+}
+
+// Every page the root and General lead to has a route (what the assistant opens),
+// and the route shows the same page as the row.
+TEST(settings_app_routes_reach_every_page_of_the_root_and_general) {
+    Rig rig;
+    std::set<std::string> linked;
+    auto collect = [&] {
+        Page* page = Page::current();
+        for (size_t i = 0; i < page->list().rowCount(); ++i) {
+            const ui::Row& row = page->list().row(i);
+            if (row.accessory.kind == ui::Accessory::Kind::Chevron) linked.insert(row.title);
+        }
+    };
+    collect();
+    CHECK(rig.tap("通用"));
+    collect();
+    std::set<std::string> routed;
+    for (const char* route : app::settings::routes()) {
+        app::settings::openRoute(rig.nav, route);
+        rig.run(200);
+        routed.insert(rig.screen());
+    }
+    CHECK(routed == linked);
+    CHECK_EQ(linked.size(), app::settings::routes().size());
 }
 
 TEST(settings_app_volume_slider_sets_the_volume_and_previews_it_once) {

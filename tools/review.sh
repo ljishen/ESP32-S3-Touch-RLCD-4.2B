@@ -191,6 +191,11 @@ hits=$(grep -rnE '#include *[<"](esp_[a-z0-9_]*\.h|freertos/|driver/|nvs[a-z_]*\
 hits=$(grep -rnE '#include *"(ui|apps)/|#include *"sys/' main/svc | grep -v '"sys/runtime\.h"' || true)
 [ -n "$hits" ] && guard svc-layers FAIL "main/svc includes ui, apps or sys other than sys/runtime.h (docs/ARCHITECTURE.md, Dependency direction)" "$hits"
 
+offered=$(sed -n '/^\/\/ Every key in svc\/settings.h/,/^void addDeviceTools/p' main/svc/mcp.cpp)
+hits=$(sed -n 's/^inline constexpr const char\* \(k[A-Za-z0-9]*\) = .*/\1/p' main/svc/settings.h |
+    while read -r name; do grep -q "key::$name\b" <<< "$offered" || echo "main/svc/settings.h: key::$name"; done)
+[ -n "$hits" ] && guard assistant-settings FAIL "settings keys missing from the list above addDeviceTools in main/svc/mcp.cpp (what changes each, or why the assistant does not)" "$hits"
+
 # shellcheck disable=SC2016 # the $ is literal: it matches ${IDF_IMAGE:-...} in tools/env.sh
 envimg=$(sed -n 's/^image=\${IDF_IMAGE:-\(.*\)}$/\1/p' tools/env.sh)
 if ! grep -q "container: $envimg\$" .github/workflows/ci.yml; then

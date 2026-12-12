@@ -218,6 +218,10 @@ ui::Row Page::link(const gfx::Bitmap* icon, std::string title, std::string value
             .onTap = [this, make = std::move(make)] { nav()->push(make()); }};
 }
 
+ui::Row Page::link(const gfx::Bitmap* icon, std::string title, std::string value, const char* route) {
+    return link(icon, std::move(title), std::move(value), [route] { return makePage(route); });
+}
+
 std::unique_ptr<ui::Screen> makeChoices(std::string title, std::vector<Choice> options,
                                         std::function<int()> selected, std::function<void(int)> pick,
                                         std::string footer) {

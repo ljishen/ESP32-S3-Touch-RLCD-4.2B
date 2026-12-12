@@ -21,6 +21,7 @@
 
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -51,13 +52,14 @@ struct AppInfo {
     bool dock;  // in the dock (no label) instead of the grid
     // Optional deep link: called after the app has come to the foreground (freshly
     // launched or resumed) when openApp() was given a route. Unknown routes are ignored.
-    // Routes in use: clock "alarm" | "timer" | "stopwatch"; music "library" | "radio";
-    // settings "wifi" | "language". The assistant's self.screen.open (svc/mcp.cpp) names them too.
     void (*openRoute)(ui::NavStack& nav, const char* route) = nullptr;
     // Optional: the route that leads back to where the app is now, "" for its root.
     // Screens hold their strings, so the shell relaunches the visible app when the
     // language changes, and opens this route so that the user stays in place.
     std::string (*route)(const ui::NavStack& nav) = nullptr;
+    // Every route openRoute handles. The shell offers them to the assistant
+    // (self.screen.open), so a page left out here cannot be opened by voice.
+    std::span<const char* const> routes = {};
 
     const char* name() const;  // in the current language
 };

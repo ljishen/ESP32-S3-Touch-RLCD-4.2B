@@ -38,6 +38,9 @@ protected:
     // A row with a chevron that pushes the screen `make` returns.
     ui::Row link(const gfx::Bitmap* icon, std::string title, std::string value,
                  std::function<std::unique_ptr<ui::Screen>()> make);
+    // The same, to the page of a route (kPages in root.cpp). The root and General
+    // link this way, so every page they lead to has a route the assistant can open.
+    ui::Row link(const gfx::Bitmap* icon, std::string title, std::string value, const char* route);
 
 private:
     uint32_t seen_ = 0;
@@ -51,7 +54,14 @@ std::unique_ptr<ui::Screen> makeAssistant();
 std::unique_ptr<ui::Screen> makeWeather();
 std::unique_ptr<ui::Screen> makeBattery();
 std::unique_ptr<ui::Screen> makeGeneral();
+std::unique_ptr<ui::Screen> makeAbout();
+std::unique_ptr<ui::Screen> makeUpdate();
+std::unique_ptr<ui::Screen> makeDateTime();
 std::unique_ptr<ui::Screen> makeLanguage();
+std::unique_ptr<ui::Screen> makeStorage();
+std::unique_ptr<ui::Screen> makeReset();
+// The page of a route, null for an unknown one.
+std::unique_ptr<ui::Screen> makePage(const char* route);
 // Moves StandBy to a page and face, and stores them.
 void setStandBy(int page, int face);
 

@@ -98,7 +98,7 @@ The `Shell` owns the scene:
 
 System gestures (recognised before views see the touch): swipe up from the bottom edge goes Home (from Home: StandBy); swipe down from the top-right opens Control Center; swipe right from the left edge is Back; long-press the home indicator starts the assistant. Buttons: BOOT is Home; KEY is the side button (short: StandBy / wake, long: assistant).
 
-Apps are entries in `apps/registry.cpp`: id, localized name, icon, and a factory for the root `Screen`. An app may provide a live icon (Calendar date, Clock hands), deep links (`openRoute`) and the route to where it is now (`route`). Screens hold their strings, so when the language changes the shell rebuilds the app on screen and reopens its route; a suspended app is closed and starts afresh.
+Apps are entries in `apps/registry.cpp`: id, localized name, icon, and a factory for the root `Screen`. An app may provide a live icon (Calendar date, Clock hands), deep links (`openRoute`, with every route it handles in `routes`, which the shell offers to the assistant as `self.screen.open`) and the route to where it is now (`route`). Screens hold their strings, so when the language changes the shell rebuilds the app on screen and reopens its route; a suspended app is closed and starts afresh.
 
 `sys::async(work, done)` runs `work` on a worker thread and `done` on the UI thread. On the simulator both run inline, so tests are deterministic.
 

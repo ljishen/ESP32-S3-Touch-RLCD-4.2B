@@ -763,7 +763,12 @@ void create() {
     sys::setRoot(&instance);
     sys::setTouchFilter([](const hal::touch::Sample& sample) { return gShell->filterTouch(sample); });
     sys::setButtonHandler([](const hal::buttons::Event& event) { gShell->onButton(event); });
-    svc::mcp::setOpenApp([](const std::string& app, const std::string& route) {
+    std::vector<svc::mcp::App> offered;
+    for (const AppInfo& app : apps()) {
+        offered.push_back({app.id, std::string(app.nameZh) + ", " + app.nameEn,
+                           std::vector<std::string>(app.routes.begin(), app.routes.end())});
+    }
+    svc::mcp::addScreenTool(std::move(offered), [](const std::string& app, const std::string& route) {
         if (app.empty()) gShell->goHome();
         else if (app == "standby") gShell->lock();
         else openApp(app.c_str(), route.c_str());

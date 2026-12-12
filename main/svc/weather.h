@@ -113,10 +113,14 @@ void refresh();
 // back; ok is false when the request failed.
 using SearchCallback = std::function<void(bool ok, const std::vector<Place>& places)>;
 void search(const std::string& query, SearchCallback callback);
+// The same search, blocking: for a worker (the assistant), never the UI thread.
+// Thread-safe. False when the request failed.
+bool findPlaces(const std::string& query, std::vector<Place>& out);
 // What search() takes, for a search field's placeholder.
 const char* searchHint();
 // What to check when a search fails: the connection, and the AMap key when one is set.
 const char* searchFailureHint();
+// UI thread.
 void choose(const Place& place);
 void useAutomatic();
 

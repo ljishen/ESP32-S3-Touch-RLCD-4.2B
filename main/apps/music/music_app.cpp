@@ -1,6 +1,7 @@
 #include "apps/music/music_app.h"
 
 #include <cstring>
+#include <iterator>
 #include <string>
 
 #include "apps/music/format.h"
@@ -31,8 +32,6 @@ public:
         c.hline(0, 0, frame.w, gfx::Paint::tone(m::kHairlineTone));
     }
 };
-
-const char* const kRoutes[] = {"library", "radio"};  // by tab
 
 class MusicScreen;
 MusicScreen* gScreen = nullptr;  // for the console and the routes
@@ -153,7 +152,7 @@ std::unique_ptr<ui::Screen> makeRoot() {
 
 void openRoute(ui::NavStack&, const char* route) {
     if (gScreen == nullptr) return;
-    for (int tab = 0; tab < 2; ++tab) {
+    for (int tab = 0; tab < static_cast<int>(std::size(kRoutes)); ++tab) {
         if (std::strcmp(route, kRoutes[tab]) == 0) gScreen->select(tab);
     }
 }

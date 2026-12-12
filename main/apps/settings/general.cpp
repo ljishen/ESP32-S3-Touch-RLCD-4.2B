@@ -449,21 +449,40 @@ public:
     void build(ui::ListBuilder& b) override {
         auto release = update::snapshot();
         b.section();
-        b.row(link(nullptr, L("关于本机", "About"), "", [] { return std::make_unique<AboutPage>(); }));
+        b.row(link(nullptr, L("关于本机", "About"), "", "about"));
         b.row(link(nullptr, L("软件更新", "Software Update"), release.available() ? release.version : "",
-                   [] { return std::make_unique<UpdatePage>(); }));
+                   "software_update"));
         b.section();
-        b.row(link(nullptr, L("日期与时间", "Date & Time"), "", [] { return std::make_unique<DateTimePage>(); }));
+        b.row(link(nullptr, L("日期与时间", "Date & Time"), "", "date_time"));
         b.row(link(nullptr, L("语言与地区", "Language & Region"),
-                   core::language() == core::Language::English ? "English" : "简体中文",
-                   makeLanguage));
-        b.row(link(nullptr, L("存储空间", "Storage"), "", [] { return std::make_unique<StoragePage>(); }));
+                   core::language() == core::Language::English ? "English" : "简体中文", "language"));
+        b.row(link(nullptr, L("存储空间", "Storage"), "", "storage"));
         b.section();
-        b.row(link(nullptr, L("还原", "Reset"), "", [] { return std::make_unique<ResetPage>(); }));
+        b.row(link(nullptr, L("还原", "Reset"), "", "reset"));
     }
 };
 
 }  // namespace
+
+std::unique_ptr<ui::Screen> makeAbout() {
+    return std::make_unique<AboutPage>();
+}
+
+std::unique_ptr<ui::Screen> makeUpdate() {
+    return std::make_unique<UpdatePage>();
+}
+
+std::unique_ptr<ui::Screen> makeDateTime() {
+    return std::make_unique<DateTimePage>();
+}
+
+std::unique_ptr<ui::Screen> makeStorage() {
+    return std::make_unique<StoragePage>();
+}
+
+std::unique_ptr<ui::Screen> makeReset() {
+    return std::make_unique<ResetPage>();
+}
 
 std::unique_ptr<ui::Screen> makeLanguage() {
     return std::make_unique<LanguagePage>();

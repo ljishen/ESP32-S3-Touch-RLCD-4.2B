@@ -16,6 +16,10 @@ threading rule. When a rule here names a constant, the code is the source of tru
 - a retry or timeout change that can spin, never end, or give up on a recoverable network;
 - an awake hold (`hal::sys::holdAwake`) left held, or light sleep allowed during a transfer or stream;
 - generated text the model or user reads (MCP tool descriptions) that no longer matches the table it describes;
+- something the user can do on the device that the assistant cannot reach: a screen or tab with no route in
+  `AppInfo::routes`, a Settings page linked from the root or General with a factory instead of a route, a
+  setting the assistant should change but does not (each key in `svc/settings.h` is changed by a tool or listed
+  as not offered, with why, in `svc/mcp.cpp`; the `assistant-settings` guard checks the listing);
 - a commit message that claims a board result the change did not get (see Evidence).
 
 `nit`: naming, wording, a comment that says what instead of why, a one-place style slip, a redundant
@@ -73,7 +77,7 @@ Conventions: C++20, no exceptions, no RTTI).
   pairs checked in media.cpp), JSON (`core/json.cpp`), photo dimensions, file names on `/sd`.
 - Fixed-size C fields are not NUL-terminated: `wifi_config_t` ssid is 32 bytes and password 64; copy with
   `memcpy(min(...))` as `platform/esp32/wifi.cpp` `join` does, never `strlcpy`, which truncates the last byte.
-- Index lookups must check `end()`: `svc/mcp.cpp` `kScreens` with `std::find_if` then `== std::end(kScreens)`.
+- Index lookups must check `end()`: `svc/mcp.cpp` `screenOpen` with `std::find_if` then `== gScreens.end()`.
   Model-supplied MCP arguments are untrusted input.
 - NVS strings are at most 4000 bytes: keep a `static_assert` like `svc/alarms.cpp`
   (`kMaxAlarms * (80 + kMaxLabelLength * 6) < 4000`) for any list stored as one string. Cap list sizes on load too
@@ -128,8 +132,9 @@ Conventions: C++20, no exceptions, no RTTI).
 
 ## Generated and shared tables
 
-- MCP tool schemas and descriptions in `svc/mcp.cpp` are built from `kScreens`; do not hand-copy page lists or ids
-  into description strings. The model reads them as instructions.
+- What the assistant can open comes from the app table: `self.screen.open` is built from `sys::AppInfo::routes`, and
+  Settings' routes from `kPages` in `apps/settings/root.cpp`, which the root and General link through. Do not
+  hand-copy page lists or ids into description strings; the model reads them as instructions.
 - Fonts and icons are generated (`tools/gen_fonts.py`, `gen_icons.py`); a hand edit to `main/gfx/assets/` is lost.
 
 ## Evidence a change needs

@@ -1,7 +1,6 @@
 #include "svc/mcp.h"
 
 #include <algorithm>
-#include <array>
 #include <initializer_list>
 #include <mutex>
 #include <vector>
@@ -14,6 +13,7 @@
 #include "svc/clock.h"
 #include "svc/network.h"
 #include "svc/settings.h"
+#include "svc/update.h"
 #include "svc/weather.h"
 #include "sys/runtime.h"
 
@@ -30,6 +30,13 @@ constexpr int kInternalError = -32603;
 
 std::mutex gMutex;
 std::vector<Tool> gTools;
+// self.screen.open: what it offers, and how it opens a screen.
+struct Screen {
+    std::string name;  // what the model passes
+    std::string app;   // what the shell opens
+    std::vector<std::string> pages;
+};
+std::vector<Screen> gScreens;
 std::function<void(const std::string&, const std::string&)> gOpenApp;
 
 Json reply(const Json& id, const char* member, Json value) {
@@ -208,44 +215,23 @@ Result musicControl(const Json& args) {
     return {Json::object().set("title", now.title).set("detail", now.subtitle).dump(), false, action != "pause"};
 }
 
-// What self.screen.open offers, and the app and route each one opens. The
-// names say what the user sees: the Home app's id would be read as the app grid.
-struct Screen {
-    const char* name;
-    const char* app;  // "" the app grid, "standby" StandBy
-    std::array<const char*, 3> pages;  // routes, nullptr past the last
-};
-constexpr Screen kScreens[] = {
-    {"home_screen", "", {}},
-    {"standby", "standby", {}},
-    {"clock", "clock", {"alarm", "stopwatch", "timer"}},
-    {"calendar", "calendar", {}},
-    {"weather", "weather", {}},
-    {"photos", "photos", {}},
-    {"music", "music", {"library", "radio"}},
-    {"smart_home", "home", {}},
-    {"calculator", "calculator", {}},
-    {"settings", "settings", {"wifi", "language"}},
-};
-
 Result screenOpen(const Json& args) {
     const std::string& name = args["app"].asString();
     const std::string& page = args["page"].asString();
-    const Screen* screen = std::find_if(std::begin(kScreens), std::end(kScreens),
-                                        [&](const Screen& s) { return name == s.name; });
-    if (screen == std::end(kScreens)) return {"Unknown screen: " + name, true};
-    const bool known = std::any_of(screen->pages.begin(), screen->pages.end(),
-                                   [&](const char* p) { return p != nullptr && page == p; });
-    if (!page.empty() && !known) {
-        return {name + " has no page " + page, true};
-    }
+    Screen screen;
     std::function<void(const std::string&, const std::string&)> open;
     {
         std::lock_guard lock(gMutex);
+        const auto it = std::find_if(gScreens.begin(), gScreens.end(), [&](const Screen& s) { return s.name == name; });
+        if (it == gScreens.end()) return {"Unknown screen: " + name, true};
+        screen = *it;
         open = gOpenApp;
     }
+    if (!page.empty() && std::find(screen.pages.begin(), screen.pages.end(), page) == screen.pages.end()) {
+        return {name + " has no page " + page, true};
+    }
     if (!open) return {"The screen is not available", true};
-    sys::post([open, app = std::string(screen->app), page] { open(app, page); });
+    sys::post([open, app = screen.app, page] { open(app, page); });
     return {"Opened"};
 }
 
@@ -272,6 +258,38 @@ Result weatherGet(const Json&) {
     return {text};
 }
 
+// Searches as Settings > Weather does, here on the assistant's worker, and uses
+// the result the model picked (the first by default).
+Result weatherSetLocation(const Json& args) {
+    if (args["automatic"].asBool()) {
+        sys::post([] { weather::useAutomatic(); });
+        return {"The weather now follows the device's network location"};
+    }
+    const std::string& query = args["place"].asString();
+    if (query.empty()) return {"Give place, or automatic true", true};
+    // One transfer at a time: behind a software download the search would hold the
+    // conversation for minutes.
+    if (update::snapshot().state == update::State::Downloading) {
+        return {"A software update is downloading: try again once it has finished", true};
+    }
+    std::vector<weather::Place> places;
+    if (!weather::findPlaces(query, places)) return {std::string("The search failed: ") + weather::searchFailureHint(), true};
+    if (places.empty()) {
+        return {"No place found for " + query + ". Try a shorter or more general name: the district or the city.", true};
+    }
+    const size_t choice = static_cast<size_t>(args["choice"].asInt(1));
+    if (choice > places.size()) return {"There are only " + std::to_string(places.size()) + " results", true};
+    const weather::Place place = places[choice - 1];
+    sys::post([place] { weather::choose(place); });
+    Json others = Json::array();
+    for (size_t i = 0; i < places.size(); ++i) {
+        if (i + 1 == choice) continue;
+        others.push(Json::object().set("choice", static_cast<int>(i + 1)).set("name", places[i].name)
+                        .set("region", places[i].admin1));
+    }
+    return {Json::object().set("place", place.name).set("region", place.admin1).set("other_results", others).dump()};
+}
+
 }  // namespace
 
 void add(Tool tool) {
@@ -280,11 +298,59 @@ void add(Tool tool) {
     gTools.push_back(std::move(tool));
 }
 
-void setOpenApp(std::function<void(const std::string& app, const std::string& route)> open) {
-    std::lock_guard lock(gMutex);
-    gOpenApp = std::move(open);
+void addScreenTool(std::vector<App> apps,
+                   std::function<void(const std::string& app, const std::string& route)> open) {
+    // The names say what the user sees: the Home app's id would be read as the app grid.
+    std::vector<Screen> screens = {{"home_screen", "", {}}, {"standby", "standby", {}}};
+    std::string names, pagesByApp;
+    Json pages = Json::array();
+    for (App& app : apps) {
+        std::string name = app.id == "home" ? "smart_home" : app.id;
+        const bool taken = std::any_of(screens.begin(), screens.end(), [&](const Screen& s) { return s.name == name; });
+        if (taken) continue;
+        names += (names.empty() ? "" : ", ") + name + " (" + app.name + ")";
+        std::string list;
+        for (const std::string& page : app.routes) {
+            if (std::none_of(pages.items().begin(), pages.items().end(),
+                             [&](const Json& p) { return p.asString() == page; })) {
+                pages.push(page);
+            }
+            list += (list.empty() ? "" : ", ") + page;
+        }
+        if (!list.empty()) pagesByApp += (pagesByApp.empty() ? "" : "; ") + list + " in " + name;
+        screens.push_back({std::move(name), std::move(app.id), std::move(app.routes)});
+    }
+    Json screenNames = Json::array();
+    for (const Screen& screen : screens) screenNames.push(screen.name);
+    {
+        std::lock_guard lock(gMutex);
+        gScreens = std::move(screens);
+        gOpenApp = std::move(open);
+    }
+    add({"self.screen.open",
+         "Show a screen on the device. home_screen is the grid of app icons (主屏幕, 桌面), standby the clock "
+         "shown when the device is locked (待机, 锁屏). Apps: " + names + "; smart_home shows the indoor "
+         "temperature and humidity." + (pagesByApp.empty() ? "" : " page opens part of an app: " + pagesByApp + "."),
+         pages.size() == 0 ? schema({{"app", Json::object().set("type", "string").set("enum", screenNames)}}, {"app"})
+                           : schema({{"app", Json::object().set("type", "string").set("enum", screenNames)},
+                                     {"page", Json::object().set("type", "string").set("enum", pages)}},
+                                    {"app"}),
+         screenOpen});
 }
 
+// Every key in svc/settings.h is named here: what changes it, or why the assistant
+// does not, so that a new setting is a decision about the assistant too
+// (tools/review.sh, guard assistant-settings, reads this list only):
+// - Changed by a tool: key::kVolume (set_volume), key::kAppearance (set_appearance),
+//   key::kLastStation (music.control), key::kWeatherAuto, key::kWeatherCity,
+//   key::kWeatherLat, key::kWeatherLon (weather.set_location).
+// - key::kSetupDone: first-run state, not a setting.
+// - key::kWifiEnabled, key::kAssistantEnabled: the conversation needs both.
+// - key::kAmapKey: a secret, typed on the device.
+// - Not offered yet, changed on the device only: key::kLanguage, key::kAutoLockSec,
+//   key::kStandbyPage, key::kStandbyFace, key::kStandbyPhoto, key::kTime24h, key::kTimeAuto,
+//   key::kTimeZone, key::kFahrenheit, key::kTouchSounds, key::kHourlyChime, key::kDoNotDisturb,
+//   key::kDndScheduled, key::kDndFromMin, key::kDndToMin, key::kLowPower, key::kWakeWord.
 void addDeviceTools() {
     add({"self.get_device_status",
          "Get the device's indoor temperature and humidity, battery, speaker volume, Wi-Fi and local time.",
@@ -320,32 +386,19 @@ void addDeviceTools() {
                  {"station", integer(0, static_cast<int>(radio.size()) - 1)}},
                 {"action"}),
          musicControl});
-    // The schema and the description share kScreens; its pages are routes the apps
-    // handle in openRoute (clock and music kRoutes, settings root.cpp).
-    Json screens = Json::array(), pages = Json::array();
-    std::string pagesByApp;
-    for (const Screen& screen : kScreens) {
-        screens.push(screen.name);
-        std::string list;
-        for (const char* page : screen.pages) {
-            if (page == nullptr) continue;
-            pages.push(page);
-            list += (list.empty() ? "" : ", ") + std::string(page);
-        }
-        if (!list.empty()) pagesByApp += (pagesByApp.empty() ? "" : "; ") + list + " in " + screen.name;
-    }
-    add({"self.screen.open",
-         "Show a screen on the device. home_screen is the grid of app icons (主屏幕, 桌面), standby the clock "
-         "shown when the device is locked (待机, 锁屏), smart_home the app with the indoor temperature and humidity "
-         "(家居). page opens part of an app: " + pagesByApp + ".",
-         schema({{"app", Json::object().set("type", "string").set("enum", screens)},
-                 {"page", Json::object().set("type", "string").set("enum", pages)}},
-                {"app"}),
-         screenOpen});
     add({"self.display.set_appearance", "Switch the display between light, dark and automatic (dark at night).",
          schema({{"mode", oneOf({"light", "dark", "auto"})}}, {"mode"}), setAppearance});
     add({"self.weather.get", "Get the current weather and today's forecast for the device's location.",
          schema(), weatherGet});
+    add({"self.weather.set_location",
+         "Set where the weather is for. place is searched for as the user said it (an address, estate or "
+         "district in China, or a city); choice picks another of the results, numbered from 1. automatic "
+         "true follows the device's network location instead. Tell the user the place set; when it may not "
+         "be what they meant, name the other results.",
+         schema({{"place", Json::object().set("type", "string")},
+                 {"choice", integer(1, 10)},
+                 {"automatic", Json::object().set("type", "boolean")}}),
+         weatherSetLocation});
 }
 
 Json handle(const Json& request, bool* endsConversation) {

@@ -11,7 +11,8 @@
 namespace app::clock {
 
 std::unique_ptr<ui::Screen> makeRoot();
-// "alarm" | "stopwatch" | "timer": shows that tab.
+// Routes, by tab: shows that tab.
+inline constexpr const char* kRoutes[] = {"alarm", "stopwatch", "timer"};
 void openRoute(ui::NavStack& nav, const char* route);
 // The route of the tab showing.
 std::string route(const ui::NavStack& nav);

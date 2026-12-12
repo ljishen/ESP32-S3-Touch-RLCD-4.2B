@@ -26,7 +26,8 @@ std::vector<sys::AppInfo> gInstalled;
 
 template <int... Index>
 void substitutePlaceholders(std::vector<sys::AppInfo>& table, std::integer_sequence<int, Index...>) {
-    ((table[Index].makeRoot = placeholder<Index>, table[Index].openRoute = nullptr, table[Index].route = nullptr), ...);
+    ((table[Index].makeRoot = placeholder<Index>, table[Index].openRoute = nullptr, table[Index].route = nullptr,
+      table[Index].routes = {}), ...);
 }
 
 std::vector<sys::AppInfo> makeTable() {
@@ -38,11 +39,12 @@ std::vector<sys::AppInfo> makeTable() {
         {"home", "家居", "Home", &icon::house_fill_30, home::makeRoot, nullptr, false},
         {"calculator", "计算器", "Calculator", &icon::plus_slash_minus_30, calculator::makeRoot, nullptr, false},
         {"clock", "时钟", "Clock", &icon::clock_fill_30, clock::makeRoot, drawClockIcon, true, clock::openRoute,
-         clock::route},
+         clock::route, clock::kRoutes},
         {"weather", "天气", "Weather", &icon::cloud_sun_fill_30, weather::makeRoot, nullptr, true},
-        {"music", "音乐", "Music", &icon::music_note_2_30, music::makeRoot, nullptr, true, music::openRoute, music::route},
+        {"music", "音乐", "Music", &icon::music_note_2_30, music::makeRoot, nullptr, true, music::openRoute, music::route,
+         music::kRoutes},
         {"settings", "设置", "Settings", &icon::gear_alt_fill_30, settings::makeRoot, nullptr, true, settings::openRoute,
-         settings::route},
+         settings::route, settings::routes()},
     };
     if (gPlaceholders) {
         substitutePlaceholders(table, std::make_integer_sequence<int, kAppCount>{});
