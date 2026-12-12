@@ -18,6 +18,7 @@
 #include "sys/console.h"
 #include "sys/runtime.h"
 #include "sys/ui_loop.h"
+#include "wasm/package.h"
 
 namespace {
 
@@ -85,6 +86,7 @@ extern "C" void app_main() {
     usb_serial_jtag_vfs_use_driver();
 
     hal::init();
+    wasm::installApps();
     sys::boot();
     board::registerDiagnostics();
 

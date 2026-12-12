@@ -108,4 +108,4 @@ These are Espressif components that the build downloads from the ESP Component R
 - WebAssembly Micro Runtime, release WAMR-2.4.6 (commit `0fa421193212b3fb45c7f59ec53662cc2851fcc7`), https://github.com/bytecodealliance/wasm-micro-runtime
 - Copyright (C) 2019 Intel Corporation and the WAMR contributors
 - Apache License 2.0 with LLVM Exception, in `third_party/wamr/LICENSE`
-- In this repository: the part of `third_party/wamr/` that `tools/vendor_wamr.sh` copies (the fast interpreter, the common runtime, the EMS allocator, the shared utilities, the Linux platform layer, the native-call bridges), unmodified. Runs installed apps (`main/wasm/`). Only the simulator builds it so far.
+- In this repository: the part of `third_party/wamr/` that `tools/vendor_wamr.sh` copies (the fast interpreter, the common runtime, the EMS allocator, the shared utilities, the Linux and ESP-IDF platform layers, the native-call bridges), unmodified. Runs installed apps (`main/wasm/`). On the board the ESP-IDF layer's thread functions are replaced by `main/platform/esp32/wamr_thread.c`, because its `os_self_thread` asserts on a task that is not a pthread.

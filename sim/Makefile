@@ -19,7 +19,7 @@ DEPFLAGS  = -MMD -MP
 LIB_DIRS  := main/core main/gfx main/gfx/assets main/ui main/ui/controls main/sys main/svc main/platform/host
 # The shell, the app registry and one directory per app.
 LIB_DIRS  += main/sys/shell main/apps $(patsubst $(ROOT)/%/,%,$(wildcard $(ROOT)/main/apps/*/))
-# Installed apps: the WebAssembly host. Only the simulator builds it so far.
+# Installed apps: the WebAssembly host.
 LIB_DIRS  += main/wasm
 TEST_DIR  := tests/unit
 # Sources in TEST_DIR that carry their own main() instead of joining the test runner.
@@ -35,23 +35,16 @@ SIM_SRCS  := $(wildcard $(ROOT)/sim/*.cpp $(ROOT)/sim/demo/*.cpp $(ROOT)/sim/dem
 objs = $(patsubst $(ROOT)/%.cpp,$(1)/obj/%.o,$(2))
 # Vendored C (see THIRD_PARTY_NOTICES.md): built as C, without this project's warnings.
 C_SRCS := $(ROOT)/third_party/tjpgd/tjpgd.c
-# WebAssembly Micro Runtime (tools/vendor_wamr.sh): the fast interpreter with
-# instruction metering, and no WASI or libc, so an app reaches the system only
-# through main/wasm. No bulk memory: one memory.fill or memory.copy of any
-# length counts as one instruction, which would let an app slip its budget.
-# Bounds are checked in software, as they will be on the board (Xtensa has no
-# guard pages), which also keeps it working under ASan.
+# WebAssembly Micro Runtime (tools/vendor_wamr.sh), with the options the
+# firmware uses (main/wasm/wamr_config.h) and the Linux platform layer.
 WAMR      := $(ROOT)/third_party/wamr
 WAMR_ARCH := $(if $(findstring aarch64,$(COMPILER)),AARCH64,X86_64)
 # The native-call bridge is assembly, one file per architecture.
 WAMR_ASM  := $(WAMR)/core/iwasm/common/arch/invokeNative_$(if $(findstring aarch64,$(COMPILER)),aarch64,em64).s
-WAMR_SRCS := $(sort $(shell find $(WAMR) -name '*.c'))
-WAMR_CFLAGS := -DBUILD_TARGET_$(WAMR_ARCH) -DBH_PLATFORM_LINUX -D_GNU_SOURCE \
-    -DWASM_ENABLE_INTERP=1 -DWASM_ENABLE_FAST_INTERP=1 -DWASM_ENABLE_INSTRUCTION_METERING=1 \
-    -DWASM_ENABLE_BULK_MEMORY=0 -DWASM_ENABLE_SHRUNK_MEMORY=1 -DWASM_ENABLE_MULTI_MODULE=0 \
-    -DWASM_ENABLE_SHARED_MEMORY=0 -DWASM_ENABLE_MINI_LOADER=0 -DWASM_HAVE_MREMAP=1 \
-    -DWASM_DISABLE_HW_BOUND_CHECK=1 -DWASM_DISABLE_STACK_HW_BOUND_CHECK=1 -DWASM_DISABLE_WRITE_GS_BASE=1 \
-    -DBH_MALLOC=wasm_runtime_malloc -DBH_FREE=wasm_runtime_free \
+WAMR_SRCS := $(sort $(shell find $(WAMR) -name '*.c' -not -path '*/platform/esp-idf/*'))
+WAMR_CFLAGS := -include $(ROOT)/main/wasm/wamr_config.h \
+    -DBUILD_TARGET_$(WAMR_ARCH) -DBH_PLATFORM_LINUX -D_GNU_SOURCE \
+    -DWASM_HAVE_MREMAP=1 -DWASM_DISABLE_WRITE_GS_BASE=1 \
     $(addprefix -I$(WAMR)/core/,iwasm/include iwasm/common iwasm/interpreter shared/platform/linux \
                                 shared/platform/include shared/mem-alloc shared/utils)
 C_SRCS += $(WAMR_SRCS)
@@ -76,6 +69,7 @@ $(1)/obj/%.o: $(ROOT)/%.s
 	$$(CC) -Wa,--noexecstack $(2) -c $$< -o $$@
 
 $$(patsubst $(ROOT)/%.c,$(1)/obj/%.o,$$(WAMR_SRCS)): VENDOR_CFLAGS := $$(WAMR_CFLAGS)
+$$(patsubst $(ROOT)/%.c,$(1)/obj/%.o,$$(WAMR_SRCS)): $(ROOT)/main/wasm/wamr_config.h
 
 $(1)/unit_tests: $$(call objs,$(1),$$(LIB_SRCS) $$(TEST_SRCS)) $$(call cobjs,$(1))
 	$$(CXX) $$(CXXFLAGS) $(2) $$^ -o $$@

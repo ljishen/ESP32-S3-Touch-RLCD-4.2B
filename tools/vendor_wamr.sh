@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Copies the part of WebAssembly Micro Runtime (WAMR) that this project builds
 # into third_party/wamr: the fast interpreter, the common runtime, the EMS
-# allocator, the shared utilities, and the platform layers in use. Only .c and
-# .h files are kept; the tree keeps WAMR's own layout so its includes resolve.
+# allocator, the shared utilities, and the platform layers in use (Linux for
+# the simulator, ESP-IDF for the firmware). Only .c and .h files are kept;
+# the tree keeps WAMR's own layout so its includes resolve.
 # Run it again after changing the tag below, and review the diff.
 #
 #   tools/vendor_wamr.sh
@@ -33,6 +34,7 @@ dirs=(
     core/shared/platform/include
     core/shared/platform/linux
     core/shared/platform/common/posix
+    core/shared/platform/esp-idf
     core/shared/mem-alloc
     core/shared/mem-alloc/ems
     core/shared/utils
@@ -57,6 +59,10 @@ skip=(
     core/shared/platform/common/posix/posix_file.c
     core/shared/platform/common/posix/posix_socket.c
     core/shared/utils/bh_queue.c
+    core/shared/platform/esp-idf/espidf_clock.c
+    core/shared/platform/esp-idf/espidf_file.c
+    core/shared/platform/esp-idf/espidf_socket.c
+    core/shared/platform/esp-idf/espidf_thread.c
 )
 
 rm -rf "${dest:?}"

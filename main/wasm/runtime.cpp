@@ -233,7 +233,7 @@ std::unique_ptr<App> App::load(std::vector<uint8_t> bytes, std::string& error) {
         }
     }
     // WAMR would also run these exports while it instantiates: the first
-    // always, the second when it is built with bulk memory (sim/Makefile).
+    // always, the second when it is built with bulk memory (wasm/wamr_config.h).
     for (int32_t i = 0, n = wasm_runtime_get_export_count(app->module_); i < n; ++i) {
         wasm_export_t exported{};
         wasm_runtime_get_export_type(app->module_, i, &exported);
