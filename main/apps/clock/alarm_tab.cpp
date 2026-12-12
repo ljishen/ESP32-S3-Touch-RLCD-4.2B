@@ -7,6 +7,7 @@
 
 #include "apps/clock/format.h"
 #include "apps/clock/widgets.h"
+#include "core/datetime.h"
 #include "core/l10n.h"
 #include "gfx/icons.h"
 #include "gfx/typography.h"
@@ -232,7 +233,7 @@ void AlarmTab::build(ui::ListBuilder& b) {
         } else {
             accessory = ui::Accessory::toggle(alarm.enabled, [id](bool on) { alarms::setEnabled(id, on); });
         }
-        b.row({.title = timeOfDayText(alarm.hour, alarm.minute, use24h_),
+        b.row({.title = core::formatTimeOfDay(alarm.hour * 60 + alarm.minute, use24h_),
                .subtitle = alarmSubtitle(alarm),
                .accessory = std::move(accessory),
                .onTap = [this, alarm] { openEditor(&alarm); },

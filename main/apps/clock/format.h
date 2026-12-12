@@ -15,8 +15,6 @@ inline constexpr uint8_t kEveryDay = 0x7F, kWeekdays = 0x1F, kWeekend = 0x60;
 // "每天" / "工作日" / "周末" / "周一 周三", and "永不" for an alarm that rings once.
 // Bit 0 is Monday, as in svc::alarms::Alarm::repeat.
 std::string repeatSummary(uint8_t repeat);
-// "07:30"; in 12-hour form "上午 7:30" / "7:30 AM".
-std::string timeOfDayText(int hour, int minute, bool use24h);
 // The line under an alarm's time: its label ("闹钟" if it has none), then the
 // repeat days if any.
 std::string alarmSubtitle(const svc::alarms::Alarm& alarm);

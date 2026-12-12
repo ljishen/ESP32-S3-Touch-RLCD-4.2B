@@ -26,16 +26,8 @@ std::string formatBytes(uint64_t bytes) {
     return text;
 }
 
-std::string timeOfDayText(int minutes, bool use24h) {
-    minutes = ((minutes % 1440) + 1440) % 1440;
-    core::DateTime time;
-    time.hour = minutes / 60;
-    time.minute = minutes % 60;
-    return core::formatTimeOfDay(time, use24h);
-}
-
 std::string periodEndText(int fromMinutes, int toMinutes, bool use24h) {
-    std::string text = timeOfDayText(toMinutes, use24h);
+    std::string text = core::formatTimeOfDay(toMinutes, use24h);
     if (toMinutes > fromMinutes) return text;
     return std::string(L("次日 ", "Next day ")) + text;
 }

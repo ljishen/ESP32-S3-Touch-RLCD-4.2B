@@ -159,11 +159,6 @@ TEST(settings_app_formats_sizes_times_and_intervals) {
     CHECK_EQ(formatBytes(8ull * 1024 * 1024 * 1024), "8.0 GB");
     CHECK_EQ(formatBytes(128ull * 1024 * 1024 * 1024), "128 GB");
 
-    CHECK_EQ(timeOfDayText(22 * 60, true), "22:00");
-    CHECK_EQ(timeOfDayText(7 * 60 + 5, true), "07:05");
-    CHECK_EQ(timeOfDayText(22 * 60, false), "下午10:00");
-    CHECK_EQ(timeOfDayText(0, false), "上午12:00");
-    CHECK_EQ(timeOfDayText(1440 + 61, true), "01:01");
     CHECK_EQ(periodEndText(22 * 60, 7 * 60, true), "次日 07:00");
     CHECK_EQ(periodEndText(9 * 60, 17 * 60, true), "17:00");
     CHECK_EQ(periodEndText(9 * 60, 9 * 60, true), "次日 09:00");
@@ -190,7 +185,6 @@ TEST(settings_app_formats_sizes_times_and_intervals) {
     CHECK_EQ(signalText(-48), "-48 dBm");
 
     core::setLanguage(core::Language::English);
-    CHECK_EQ(timeOfDayText(22 * 60, false), "10:00 PM");
     CHECK_EQ(periodEndText(22 * 60, 7 * 60, false), "Next day 7:00 AM");
     CHECK_EQ(autoLockText(60), "1 minute");
     CHECK_EQ(autoLockText(120), "2 minutes");

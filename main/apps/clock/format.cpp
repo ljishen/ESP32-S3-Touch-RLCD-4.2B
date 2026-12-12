@@ -23,13 +23,6 @@ std::string repeatSummary(uint8_t repeat) {
     return days;
 }
 
-std::string timeOfDayText(int hour, int minute, bool use24h) {
-    core::DateTime time;
-    time.hour = hour;
-    time.minute = minute;
-    return core::formatTimeOfDay(time, use24h);
-}
-
 std::string alarmSubtitle(const svc::alarms::Alarm& alarm) {
     std::string text = alarm.label.empty() ? L("闹钟", "Alarm") : alarm.label;
     if ((alarm.repeat & kEveryDay) != 0) text += L("，", ", ") + repeatSummary(alarm.repeat);

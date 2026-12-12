@@ -4,6 +4,7 @@
 
 #include "apps/settings/format.h"
 #include "apps/settings/pages.h"
+#include "core/datetime.h"
 #include "core/l10n.h"
 #include "gfx/icons.h"
 #include "svc/audio.h"
@@ -124,7 +125,7 @@ public:
                })});
         if (!scheduled) return;
         b.row({.title = L("开始", "From"),
-               .value = timeOfDayText(from, use24h()),
+               .value = core::formatTimeOfDay(from, use24h()),
                .accessory = ui::Accessory::chevron(),
                .onTap = [from] {
                    presentTimeSheet(L("开始时间", "From"), from,

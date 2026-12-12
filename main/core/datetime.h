@@ -58,6 +58,9 @@ std::string formatTime(const DateTime& time, bool use24h);
 const char* periodName(const DateTime& time);  // "上午" / "AM"
 // formatTime with the period in 12-hour form: "下午7:05", "7:05 PM".
 std::string formatTimeOfDay(const DateTime& time, bool use24h);
+// The same for minutes after midnight, wrapped into one day (an alarm, a Do Not
+// Disturb period): 22 * 60 -> "22:00", "下午10:00", "10:00 PM".
+std::string formatTimeOfDay(int minutes, bool use24h);
 const char* weekdayName(int weekday);          // "星期二" / "Tuesday"
 const char* weekdayShortName(int weekday);     // "周二" / "Tue"
 const char* monthName(int month);              // "12月" / "December"

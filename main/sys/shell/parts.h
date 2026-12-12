@@ -1,5 +1,5 @@
-// The views the shell is made of, and the few hooks they need back into it.
-// Internal to main/sys/shell.
+// The views the shell is made of. Internal to main/sys/shell; their hooks back
+// into the shell are in shell.h.
 #pragma once
 
 #include <cstdint>
@@ -15,6 +15,7 @@
 #include "svc/photos.h"
 #include "sys/app.h"
 #include "sys/runtime.h"
+#include "sys/shell/shell.h"
 #include "ui/animation.h"
 #include "ui/controls/button.h"
 #include "ui/controls/slider.h"
@@ -24,15 +25,6 @@
 #include "ui/view.h"
 
 namespace sys::shell {
-
-// --- Hooks into the shell (shell.cpp) ---------------------------------------------
-// hal::millis() of the last touch or button.
-uint32_t lastInputMs();
-// Setup has finished: store it and show Home.
-void finishSetup();
-// Starts a conversation and lets the assistant plate show states that are not a
-// conversation (binding code, no network).
-void summonAssistant();
 
 // --- Shared drawing (draw.cpp) ------------------------------------------------------
 // The icon a service names ("timer", "music_note", "cloud_sun"), at 12, 24 or 32 px.

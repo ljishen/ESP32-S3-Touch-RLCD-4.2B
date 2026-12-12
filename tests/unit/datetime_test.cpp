@@ -170,7 +170,22 @@ TEST(datetime_text_in_both_languages) {
     CHECK_EQ(core::formatMonthYear(2026, 12), std::string("December 2026"));
     CHECK_EQ(std::string(core::weekdayName(2)), std::string("Tuesday"));
     CHECK_EQ(std::string(core::cityName(core::zoneById("Europe/London"))), std::string("London"));
+    CHECK_EQ(core::formatTimeOfDay(19 * 60 + 5, false), std::string("7:05 PM"));
+    CHECK_EQ(core::formatTimeOfDay(19 * 60 + 5, true), std::string("19:05"));
     core::setLanguage(core::Language::Chinese);
+}
+
+// Minutes after midnight, as alarms and Do Not Disturb keep a time of day.
+TEST(datetime_time_of_day_from_minutes) {
+    core::setLanguage(core::Language::Chinese);
+    CHECK_EQ(core::formatTimeOfDay(7 * 60 + 5, true), std::string("07:05"));
+    CHECK_EQ(core::formatTimeOfDay(0, true), std::string("00:00"));
+    CHECK_EQ(core::formatTimeOfDay(7 * 60 + 5, false), std::string("上午7:05"));
+    CHECK_EQ(core::formatTimeOfDay(30, false), std::string("上午12:30"));
+    CHECK_EQ(core::formatTimeOfDay(12 * 60, false), std::string("下午12:00"));
+    CHECK_EQ(core::formatTimeOfDay(23 * 60 + 59, false), std::string("下午11:59"));
+    CHECK_EQ(core::formatTimeOfDay(1440 + 61, true), std::string("01:01"));  // past midnight: the next day's
+    CHECK_EQ(core::formatTimeOfDay(-60, true), std::string("23:00"));
 }
 
 TEST(datetime_durations_and_offsets) {

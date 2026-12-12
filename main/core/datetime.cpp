@@ -347,6 +347,14 @@ std::string formatTimeOfDay(const DateTime& time, bool use24h) {
     return chinese() ? periodName(time) + clock : clock + " " + periodName(time);
 }
 
+std::string formatTimeOfDay(int minutes, bool use24h) {
+    minutes = wrapIndex(minutes, 24 * 60);
+    DateTime time;
+    time.hour = minutes / 60;
+    time.minute = minutes % 60;
+    return formatTimeOfDay(time, use24h);
+}
+
 const char* weekdayName(int weekday) {
     const int index = wrapIndex(weekday, 7);
     return chinese() ? kWeekdaysZh[index] : kWeekdaysEn[index];

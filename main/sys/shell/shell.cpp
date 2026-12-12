@@ -58,7 +58,7 @@ public:
     void setChromeHidden(bool hidden);
     void noteActivity() { lastInput_ = hal::millis(); }
 
-    // --- shell.h and parts.h ---
+    // --- shell.h ---
     void lock();
     void unlock(float speed = 0);  // the finger's release speed upward, px/s
     void settleLift(float target, float speed);
