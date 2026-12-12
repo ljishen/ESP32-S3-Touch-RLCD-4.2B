@@ -250,7 +250,9 @@ def open_installed_app(board):
             rows = board.request("rows")
         except CommandError:
             raise AssertionError(f"{INSTALLED_APP} quit: {board.state()['wasmError']}")
-        if rows not in ("OK 正在载入…=", "OK Loading…="):
+        # No rows yet, then a "Loading…" row once the compile takes a while
+        # (INSTALLED_APP always has rows once it runs).
+        if rows.strip() not in ("OK", "OK 正在载入…=", "OK Loading…="):
             break
         assert time.monotonic() < deadline, "the installed app is still loading"
         time.sleep(0.5)

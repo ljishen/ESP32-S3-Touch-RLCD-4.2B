@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,6 +24,10 @@ namespace {
 
 std::string gLastError;
 
+// Most apps compile in well under this (13-62 ms on the board): until then the
+// root shows only its title, so a quick load does not flash a "Loading…" row.
+constexpr uint32_t kLoadingRowDelayMs = 300;
+
 class AppScreen;
 
 // One launch of an app: what all its screens share.
@@ -32,6 +37,7 @@ struct Session {
     std::string loadError;
     AppScreen* root = nullptr;  // null once the root screen is destroyed
     bool quitting = false;
+    bool slow = false;  // still compiling after kLoadingRowDelayMs: say so
 };
 
 // The newest launch. A module compiled for an older one (the shell closed it,
@@ -70,7 +76,7 @@ public:
         App* app = s_->app.get();
         if (app == nullptr && s_->loadError.empty()) {
             // The module compiles on hal::compute's task.
-            b.row({.title = L("正在载入…", "Loading…")});
+            if (s_->slow) b.row({.title = L("正在载入…", "Loading…")});
             return;
         }
         if (app == nullptr || app->stopped()) return;
@@ -159,7 +165,7 @@ std::unique_ptr<ui::Screen> makeRoot(const Package& package) {
     gCurrent = session;
     // The file is read here: /data is flash, and the compile runs on a task
     // whose stack is in PSRAM. Compiling is the slow part; until it is done the
-    // root shows the app's name over a "Loading…" row.
+    // root shows the app's name, and a "Loading…" row once it takes a while.
     struct Compiled {
         std::vector<uint8_t> bytes;
         std::unique_ptr<App> app;
@@ -169,6 +175,12 @@ std::unique_ptr<ui::Screen> makeRoot(const Package& package) {
     if (!readFile(package.dir + "/app.wasm", kMaxModuleBytes, compiled->bytes)) {
         compiled->error = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
     }
+    sys::after(kLoadingRowDelayMs, [weak = std::weak_ptr<Session>(session)] {
+        std::shared_ptr<Session> s = weak.lock();
+        if (s == nullptr || s->app != nullptr || !s->loadError.empty() || s->root == nullptr) return;
+        s->slow = true;
+        s->root->reload();
+    });
     sys::compute(
         [compiled, launch = ++gLaunches] {
             if (!compiled->error.empty() || gLaunches != launch) return;

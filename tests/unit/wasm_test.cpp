@@ -13,6 +13,9 @@
 #include "test.h"
 #include "wasm/package.h"
 #include "wasm/runtime.h"
+#include "wasm/screen.h"
+#include "sys/runtime.h"
+#include "ui/controls/list_screen.h"
 #include "wasm_export.h"
 
 namespace stdfs = std::filesystem;
@@ -331,6 +334,37 @@ TEST(wasm_compiler_calls_link_against_the_sdk) {
     wasm::Page page;
     CHECK(app->event(3, 1, 0) && app->event(3, 2, 0) && app->build(3, page));
     CHECK_EQ(page.title, std::string("1"));
+}
+
+TEST(wasm_loading_row_waits_for_a_slow_compile) {
+    core::setLanguage(core::Language::Chinese);
+    Storage storage;
+    storage.install("counter");
+    wasm::Package package;
+    std::string error;
+    CHECK(wasm::readPackage("/data/apps/counter", package, error));
+    auto titles = [](ui::Screen& screen) {
+        ui::ListView& list = screen.listScreen()->list();
+        std::string text;
+        for (size_t i = 0; i < list.rowCount(); ++i) text += list.row(i).title + "|";
+        return text;
+    };
+    host::holdWorkers(true);  // the compile waits, as behind a busy compute task
+    auto root = wasm::makeRoot(package);
+    root->frame = {0, 0, 400, 300};
+    for (int i = 0; i < 3; ++i) root->layoutIfNeeded();  // a list arranges rows once it has a width
+    CHECK_EQ(titles(*root), std::string());  // a quick load would show no "Loading…"
+    host::advance(250);
+    sys::runPending();
+    CHECK_EQ(titles(*root), std::string());
+    host::advance(100);
+    sys::runPending();
+    CHECK_EQ(titles(*root), std::string("正在载入…|"));
+    CHECK_EQ(host::heldWorkers(), size_t{1});
+    host::runHeldWorker();
+    sys::runPending();
+    CHECK_EQ(titles(*root).rfind("计数|", 0), size_t{0});
+    host::holdWorkers(false);
 }
 
 TEST(wasm_package_is_read_and_checked) {
