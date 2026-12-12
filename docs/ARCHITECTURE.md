@@ -28,7 +28,7 @@ tests/        unit/ (host C++), ui/ (simulator scenarios), fixtures/ (recorded r
 docs/
 ```
 
-Dependency direction: `core ← gfx ← ui ← sys ← apps`, `svc` uses `core` and `hal`; `apps` use `ui`, `sys` and `svc`. Nothing outside `platform/` may include platform headers. `gfx` and `ui` do not know about services.
+Dependency direction: `core ← gfx ← ui ← sys ← apps`, `svc` uses `core`, `hal`, the scheduling calls in `sys/runtime.h` and no other part of `sys`, and `gfx` in `Photos` (decoding, scaling and dithering pictures); `apps` use `ui`, `sys` and `svc`. Nothing outside `platform/` may include platform headers. `gfx` and `ui` do not know about services.
 
 ## Conventions
 
@@ -37,7 +37,7 @@ Dependency direction: `core ← gfx ← ui ← sys ← apps`, `svc` uses `core` 
 - Files `snake_case.h/.cpp`, types `PascalCase`, functions and variables `camelCase`, constants `kPascalCase`.
 - Comments say why, not what. No commented-out code, no dead options.
 - User-visible text is written inline as `L("中文", "English")` (`core/l10n.h`), which picks by the language setting. Chinese is the default.
-- All UI state is touched only on the UI thread. Services are thread-safe and never call into `ui` or `sys` directly; they bump a version counter and call `hal::wakeUi()`.
+- All UI state is touched only on the UI thread. Services are thread-safe and never call into `ui` or `apps`, nor into `sys` beyond `sys/runtime.h` (see Dependency direction); they bump a version counter and call `hal::wakeUi()`.
 - Times are UTC epoch seconds (`int64_t`) internally; the RTC stores UTC; local time comes from the timezone setting.
 
 ## Graphics (`gfx`)
