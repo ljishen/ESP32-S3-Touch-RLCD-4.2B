@@ -176,6 +176,7 @@ class ControlCenter : public ui::View {
 public:
     ControlCenter();
     bool isOpen() const { return open_.target() > 0.5f || pulling_; }
+    float openness() const { return open_.value(); }  // 0 = away, 1 = in place
     // `velocity`: the finger's release speed, in panel heights per second, down;
     // 0 keeps the speed the panel already has.
     void open(float velocity = 0);
@@ -201,6 +202,7 @@ private:
     bool pulling_ = false;
     bool playing_ = false;   // a tile for the player is shown
     bool swiping_ = false;   // the finger is pushing the panel back up
+    float swipeBase_ = 1;    // openness the push-up counts its travel from
     std::string title_;
     bool isPlaying_ = false;
 

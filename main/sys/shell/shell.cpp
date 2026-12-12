@@ -715,6 +715,7 @@ void Shell::describe(console::Fields& f) {
                           : modals_.count() > 0  ? "modal"
                                                  : "none";
     f.text("overlay", overlay);
+    f.number("ccOpen", std::lround(cc_.openness() * 100));  // percent
     f.text("suspended", !inApp() && app_ != nullptr ? app_->id : "");
     f.number("standbyPage", standby_.page());
     f.number("standbyFace", standby_.face());

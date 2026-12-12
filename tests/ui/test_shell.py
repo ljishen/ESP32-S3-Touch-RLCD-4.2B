@@ -630,6 +630,36 @@ def test_control_center(sim):
     shot(sim, "cc_standby_photo")
 
 
+def test_control_center_caught(sim):
+    # Caught while it springs away, the panel goes on from where it is under
+    # the finger: it does not jump back to rest first.
+    sim.request("home")
+    pull_control_center(sim)
+    expect(sim, overlay="cc", ccOpen=100)
+    # At rest, a push moves it with the finger from the first move.
+    sim.touch("down", 200, 150)
+    sim.touch("move", 200, 134)
+    assert expect(sim, overlay="cc")["ccOpen"] < 95
+    sim.touch("move", 200, 150)
+    sim.touch("up", 200, 150)
+    expect(sim, overlay="cc", ccOpen=100)
+    sim.settle(False)
+    sim.key("home")  # springs away
+    sim.touch("down", 200, 150)  # below the panel, clear of its controls
+    sim.advance(20)
+    landed = sim.state()["ccOpen"]  # the spring runs on until the finger moves
+    sim.touch("move", 200, 138)  # past the slop: the finger has it
+    caught = sim.state()["ccOpen"]
+    assert 5 < caught < landed < 90, (landed, caught)
+    sim.touch("move", 200, 130)
+    later = sim.state()["ccOpen"]
+    assert caught - 10 < later < caught, (caught, later)
+    sim.touch("up", 200, 130)
+    sim.settle(True)
+    sim.advance(600)
+    expect(sim, overlay="none", ccOpen=0)
+
+
 def test_assistant(sim):
     sim.request("home")
     sim.hold(*HOME_INDICATOR, 700)  # a finger resting on the home indicator
@@ -925,6 +955,7 @@ TESTS = [
     (test_status_bar, ()),
     (test_banner, ()),
     (test_control_center, ()),
+    (test_control_center_caught, ()),
     (test_assistant, ()),
     (test_assistant_unbound, ("--unbound",)),
     (test_ringing, ()),

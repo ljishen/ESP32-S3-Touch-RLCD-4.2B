@@ -243,12 +243,18 @@ void ControlCenter::touch(const ui::TouchEvent& e) {
         if (swiping_) open();
         swiping_ = false;
     } else if (swiping_ || e.delta().y < -ui::motion::kTouchSlop) {
-        // Pushing up anywhere takes the panel with the finger.
+        // Pushing up anywhere takes the panel with the finger. At rest it moves
+        // from the first move; a spring still running is caught where it is
+        // now, so it neither jumps to rest nor back to where the finger landed.
+        if (!swiping_) {
+            float dy = static_cast<float>(e.delta().y) / panel.bottom();
+            swipeBase_ = open_.running() ? open_.value() - dy : open_.value();
+        }
         swiping_ = true;
         press_.cancel();
         pressed_ = kNone;
         if (e.phase == Phase::Move) {
-            open_.set(std::clamp(1.0f + static_cast<float>(e.delta().y) / panel.bottom(), 0.0f, 1.0f));
+            open_.set(std::clamp(swipeBase_ + static_cast<float>(e.delta().y) / panel.bottom(), 0.0f, 1.0f));
         } else {
             swiping_ = false;
             float distance = static_cast<float>(panel.bottom());
