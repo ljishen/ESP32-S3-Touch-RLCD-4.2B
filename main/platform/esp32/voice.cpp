@@ -4,15 +4,16 @@
 // Two tasks, both with their stacks in PSRAM (Opus and the wake-word network
 // need tens of kilobytes, and neither task touches the flash):
 //   "voice"   takes the 16 kHz microphone signal and the speaker's loopback
-//             from the audio engine and either runs the wake word on them
-//             (ESP-SR's front end: echo canceller, then the wake-word network)
-//             or encodes the microphone;
+//             from the audio engine and either encodes the microphone for a
+//             conversation's uplink or, while there is no uplink, runs the wake
+//             word on them (ESP-SR's front end: echo canceller, then the
+//             wake-word network);
 //   "speech"  decodes the assistant's packets, brings them to 48 kHz and
 //             queues them for the mixer.
-// The echo canceller lets the wake word through music and other sound from
-// the speaker. A conversation's uplink is the plain microphone: the assistant
-// service keeps it off while the assistant speaks, and the wake word is not
-// armed during a conversation.
+// The echo canceller lets the wake word through music, the assistant's own
+// speech and other sound from the speaker, so the user can talk over a reply.
+// A conversation's uplink is the plain microphone: the assistant service keeps
+// it off while the assistant speaks.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -167,56 +168,68 @@ void encode(const int16_t* frame) {
     uplink.emplace_back(reinterpret_cast<const char*>(packet), out.encoded_bytes);
 }
 
+// What the voice task does with the microphone.
+enum class Use : uint8_t {
+    Off,
+    Wake,    // the wake word
+    Encode,  // a conversation's uplink
+    Drop,    // a conversation without uplink or wake word: keep it on, so it has
+             // settled when the uplink reopens
+};
+
 void voice(void*) {
     EXT_RAM_BSS_ATTR static int16_t pairs[kFrameSamples * 2];
     EXT_RAM_BSS_ATTR static int16_t frame[kFrameSamples];
     WakeWord wakeWord;
     size_t have = 0;  // pairs
-    bool wasInSession = false;
+    Use last = Use::Off;
     for (;;) {
-        bool listen, inSession, encodeIt;
+        Use use;
         {
             const std::lock_guard lock(mutex);
-            inSession = sessionOpen;
-            listen = wakeEnabled && !wakeUnavailable && !sessionOpen;
-            encodeIt = capturing;
+            if (sessionOpen && capturing) use = Use::Encode;
+            else if (wakeEnabled && !wakeUnavailable) use = Use::Wake;
+            else use = sessionOpen ? Use::Drop : Use::Off;
         }
-        if (!listen && !inSession) {
+        if (use == Use::Off) {
             audioio::setCapture(false);
             micLevel = 0.0f;
-            have = 0;
+            last = use;
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
             continue;
         }
-        if (listen && !wakeWord.afe && !wakeWord.load()) {
+        if (use == Use::Wake && !wakeWord.afe && !wakeWord.load()) {
             const std::lock_guard lock(mutex);
             wakeUnavailable = true;
             continue;
         }
-        if (inSession != wasInSession) {
-            have = 0;  // the two modes take different amounts
-            // What the front end holds is from before the conversation.
-            if (!inSession && wakeWord.afe) wakeWord.interface->reset_buffer(wakeWord.afe);
+        if (use != last) {
+            have = 0;  // the uses take different amounts
+            // What the front end holds is from before: an uplink, or silence.
+            if (use == Use::Wake) wakeWord.interface->reset_buffer(wakeWord.afe);
         }
-        wasInSession = inSession;
+        last = use;
         audioio::setCapture(true);
-        const size_t want = inSession ? kFrameSamples : wakeWord.chunk;
+        const size_t want = use == Use::Wake ? wakeWord.chunk : kFrameSamples;
         have += audioio::mic().read(pairs + have * 2, (want - have) * 2) / 2;
         if (have < want) {
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
         have = 0;
-        if (inSession) {
+        if (use == Use::Wake) {
+            micLevel = 0.0f;
+            if (wakeWord.detect(pairs)) {
+                ESP_LOGI(kTag, "wake word");
+                wakeEvent = true;
+                hal::wakeUi();
+            }
+        } else if (use == Use::Encode) {
             for (size_t i = 0; i < kFrameSamples; ++i) frame[i] = pairs[i * 2];
-            // The microphone stays on through the assistant's turns, so it has
-            // settled when the uplink reopens; its sound is dropped meanwhile.
-            micLevel = encodeIt ? level(frame, kFrameSamples, kMicFullScale) : 0.0f;
-            if (encodeIt) encode(frame);
-        } else if (wakeWord.detect(pairs)) {
-            ESP_LOGI(kTag, "wake word");
-            wakeEvent = true;
-            hal::wakeUi();
+            micLevel = level(frame, kFrameSamples, kMicFullScale);
+            encode(frame);
+        } else {
+            micLevel = 0.0f;
         }
         // With a backlog (a flash write holds this core up for long stretches
         // during an update) the queue never runs empty; the idle task must

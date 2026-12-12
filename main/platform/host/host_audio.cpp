@@ -108,8 +108,9 @@ void failMedia(const std::string& error) {
     g.media.error = error;
 }
 
+// As on the device: not heard while a conversation's uplink is on.
 void triggerWakeWord() {
-    if (g.wakeEnabled) g.wakePending = true;
+    if (g.wakeEnabled && !g.capturing) g.wakePending = true;
 }
 
 void pushMicFrame(const std::string& opus) {

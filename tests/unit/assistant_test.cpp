@@ -4,6 +4,7 @@
 
 #include "core/datetime.h"
 #include "core/json.h"
+#include "hal/audio.h"
 #include "hal/device.h"
 #include "hal/storage.h"
 #include "platform/host/host.h"
@@ -248,6 +249,7 @@ TEST(assistant_hello_messages) {
     CHECK_EQ(hello["transport"].asString(), std::string("websocket"));
     CHECK_EQ(hello["audio_params"].dump(), std::string(R"({"format":"opus","sample_rate":16000,"channels":1,"frame_duration":60})"));
     CHECK_EQ(protocol::listenStart("s1"), std::string(R"({"session_id":"s1","type":"listen","state":"start","mode":"auto"})"));
+    CHECK_EQ(protocol::abortSpeaking("s1"), std::string(R"({"session_id":"s1","type":"abort","reason":"wake_word_detected"})"));
 
     protocol::ServerHello h = protocol::parseServerHello(Json::parse(R"({"type":"hello","transport":"websocket","session_id":"s","audio_params":{"sample_rate":24000}})"));
     CHECK(h.ok);
@@ -580,7 +582,7 @@ TEST(assistant_wake_word) {
     host::triggerWakeWord();
     run(150);
     CHECK(assistant::inConversation());
-    // Detection is off while the conversation owns the microphone, on again after.
+    // During a conversation the wake word does not start another one.
     host::triggerWakeWord();
     assistant::dismiss();
     run(150);
@@ -622,6 +624,105 @@ TEST(assistant_wake_word) {
     run(300);
     CHECK(!assistant::inConversation());
     svc::alarms::stopRinging();
+}
+
+// Starts a reply of `frames` 60 ms frames and lets it play for a while.
+void speak(const char* heard, int frames) {
+    pushStt(heard);
+    pushTts("start");
+    pushTts("sentence_start", "从前有座山");
+    for (int i = 0; i < frames; ++i) host::pushIncoming({true, "story"});
+    run(1000);
+    CHECK(assistant::snapshot().state == State::Speaking);
+}
+
+TEST(assistant_wake_word_interrupts_the_reply) {
+    boot(boundReply());
+    svc::settings::setBool(key::kSetupDone, true);
+    converse();
+    // Not heard while the user has the turn, and the button does nothing then either.
+    host::triggerWakeWord();
+    assistant::summon();
+    run(300);
+    CHECK(assistant::snapshot().state == State::Listening);
+    CHECK(service.texts("abort").empty());
+
+    speak("讲个故事", 16);
+    const size_t played = host::playedFrames();
+    host::triggerWakeWord();
+    run(150);
+    const std::vector<Json> aborts = service.texts("abort");
+    CHECK_EQ(aborts.size(), 1u);
+    CHECK_EQ(aborts[0].dump(), protocol::abortSpeaking("sess-1"));
+    CHECK(assistant::snapshot().state == State::Listening);
+    CHECK_EQ(service.texts("listen").size(), 2u);
+    CHECK(!hal::voice::speaking());          // what was queued is gone
+    CHECK_EQ(host::activePcmVoices(), 1);  // the "listening" sound
+    host::pushMicFrame("换一首");
+    run(40);
+    CHECK_EQ(service.binaries().back(), protocol::wrapAudio(1, "换一首"));
+
+    // What is left of the cut reply, even after its "stop", neither plays nor closes the microphone.
+    pushTts("sentence_start", "山里有座庙");
+    host::pushIncoming({true, "story"});
+    pushTts("stop");
+    host::pushIncoming({true, "story"});
+    pushTts("sentence_start", "庙里有个老和尚");
+    run(1000);
+    CHECK_EQ(host::playedFrames(), played);
+    CHECK(assistant::snapshot().state == State::Listening);
+    CHECK_EQ(assistant::snapshot().replyText, std::string("从前有座山"));
+    CHECK_EQ(service.texts("listen").size(), 2u);
+    // The answer to the new words plays.
+    speak("换一首", 3);
+    CHECK_EQ(host::playedFrames(), played + 3);
+
+    // The side button does the same.
+    assistant::summon();
+    run(40);
+    CHECK_EQ(service.texts("abort").size(), 2u);
+    CHECK(assistant::snapshot().state == State::Listening);
+
+    // Over a farewell the conversation goes on.
+    speak("退出", 5);
+    pushTts("stop");
+    host::triggerWakeWord();
+    run(150);
+    CHECK(assistant::snapshot().state == State::Listening);
+    run(16000);
+    CHECK(assistant::inConversation());
+
+    // The service hangs up after the user talked over its goodbye: connect again.
+    speak("退出", 30);
+    host::triggerWakeWord();
+    run(150);
+    CHECK(assistant::snapshot().state == State::Listening);
+    host::closeWsFromPeer();
+    run(100);
+    CHECK(assistant::inConversation());
+    CHECK(assistant::snapshot().state == State::Connecting);
+    CHECK_EQ(assistant::snapshot().userText, std::string(""));
+    pushHello();
+    run(40);
+    CHECK(assistant::snapshot().state == State::Listening);
+
+    // Once the service has hung up, the wake word connects again.
+    speak("退出", 30);
+    host::closeWsFromPeer();
+    run(100);
+    CHECK(assistant::snapshot().state == State::Speaking);  // the farewell plays out
+    const size_t upgrades = service.upgrades.size();
+    host::triggerWakeWord();
+    run(150);
+    CHECK(assistant::inConversation());
+    CHECK(assistant::snapshot().state == State::Connecting);
+    CHECK(!hal::voice::speaking());
+    CHECK_EQ(service.upgrades.size(), upgrades + 1);
+    pushHello();
+    run(40);
+    CHECK(assistant::snapshot().state == State::Listening);
+    run(20000);  // and leaves after the usual silence, once
+    CHECK(!assistant::inConversation());
 }
 
 TEST(assistant_unbind_keeps_the_client_id) {

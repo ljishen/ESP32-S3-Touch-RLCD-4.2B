@@ -36,6 +36,8 @@ Activation parseActivation(std::string_view body);
 
 std::string clientHello(int version);
 std::string listenStart(const std::string& sessionId);
+// Asks the service to stop the reply it is speaking: the user woke the device over it.
+std::string abortSpeaking(const std::string& sessionId);
 std::string mcpReply(const std::string& sessionId, const core::Json& payload);
 
 struct ServerHello {

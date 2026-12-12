@@ -37,6 +37,7 @@ uint32_t version();
 
 // Starts a conversation (side button, home indicator, wake word). When the device
 // is not ready it retries activation instead, and the snapshot says what is missing.
+// During a conversation it cuts the assistant's reply short and listens.
 void summon();
 // Ends the conversation, or clears a displayed error.
 void dismiss();

@@ -60,6 +60,7 @@ struct Shared {
     std::string error;
     bool conversing = false;
     bool dismissed = false;
+    bool bargeIn = false;  // summoned during the conversation: cut the reply short and listen
     bool activating = false;
     bool wantActivation = true;  // until the service has confirmed the binding this boot
     uint32_t activationAt = 0;   // not before this time
@@ -79,6 +80,7 @@ struct Session {
     bool stopPending = false;  // reply finished at the service, still playing here
     bool exiting = false;      // the user said goodbye: leave once the farewell is spoken
     bool endAfterReply = false;  // music lined up: leave once the reply is spoken
+    bool aborted = false;      // the reply was cut short: drop what is left of it until the user is heard
     uint32_t since = 0;        // start of the Hello wait, or of listening
     uint32_t stopAt = 0, audioAt = 0, receivedAt = 0, exitAt = 0;
     std::deque<std::string> backlog;  // audio the playback queue had no room for yet
@@ -199,6 +201,7 @@ void finish(const std::string& error) {
         hal::voice::stopSession();
     }
     s = Session{};
+    hal::voice::takeWakeEvent();  // heard during the conversation: it does not start the next one
     {
         std::lock_guard lock(gMutex);
         g.conversing = false;
@@ -294,6 +297,7 @@ void onText(const std::string& text) {
     }
     std::lock_guard lock(gMutex);
     if (type == "stt") {
+        s.aborted = false;  // what comes next answers the user's new words
         s.heard = true;
         if (protocol::isExitPhrase(m["text"].asString()) && !s.exiting) {
             s.exiting = true;
@@ -304,6 +308,8 @@ void onText(const std::string& text) {
         g.talk.state = State::Thinking;
     } else if (type == "tts") {
         const std::string& state = m["state"].asString();
+        // The rest of the reply the user cut short; audio can come after its "stop".
+        if (s.aborted) return;
         if (state == "stop") {
             s.stopPending = true;
             s.stopAt = hal::millis();
@@ -331,13 +337,21 @@ void drainBacklog() {
     }
 }
 
-// Returns false when the conversation has ended.
+void reconnect();
+
+// Returns false when the conversation has ended or starts again.
 bool receive() {
     for (int i = 0; i < kMaxPerStep && s.socket && s.backlog.size() < kMaxBacklog; ++i) {
         hal::ws::Message message;
         const int result = s.socket->receive(message, i == 0 ? kReceiveMs : 0);
         if (result == 0) break;
         if (result < 0) {
+            // A hang-up after the user talked over a reply (a goodbye or music lined up, or a
+            // dropped link): the conversation goes on over a new connection.
+            if (s.aborted) {
+                reconnect();
+                return false;
+            }
             if (!s.exiting && !s.endAfterReply) {
                 finish(L("对话中断了", "The conversation was interrupted"));
                 return false;
@@ -358,7 +372,7 @@ bool receive() {
                 finish(L("对话中断了", "The conversation was interrupted"));
                 return false;
             }
-            if (!opus.empty()) {
+            if (!opus.empty() && !s.aborted) {
                 s.backlog.emplace_back(opus);
                 s.audioAt = s.receivedAt;
                 drainBacklog();
@@ -395,15 +409,45 @@ void talk() {
     }
 }
 
+// The conversation goes on over a new connection.
+void reconnect() {
+    if (s.voiceOpen) hal::voice::stopSession();
+    s = Session{};
+    std::lock_guard lock(gMutex);
+    g.talk = Snapshot{};
+    g.talk.state = State::Connecting;
+    g.talk.emotion = "neutral";
+    bumpLocked();
+}
+
+// The user woke the device while it speaks (official firmware: HandleWakeWordDetectedEvent).
+// Only then: while the microphone is open the user already has the turn.
+void bargeIn() {
+    if (s.phase != Session::Phase::Talk || s.capturing) return;
+    sounds::play(sounds::Sound::AssistantBegin);
+    if (!s.socket) {
+        // The service has hung up after a goodbye or a music reply.
+        return reconnect();
+    }
+    s.socket->sendText(protocol::abortSpeaking(s.id));
+    hal::voice::flushPlayback();
+    s.backlog.clear();
+    s.aborted = true;
+    s.exiting = s.endAfterReply = false;  // the user wants to go on
+    listen();
+}
+
 // One non-blocking slice of the conversation; the only waits are the socket's.
 void step() {
-    bool dismissed = false;
+    bool dismissed = false, interrupted = false;
     {
         std::lock_guard lock(gMutex);
         if (!g.conversing) return;
         dismissed = std::exchange(g.dismissed, false);
+        interrupted = std::exchange(g.bargeIn, false);
     }
     if (dismissed) return finish("");
+    if (interrupted) bargeIn();
     if (s.phase == Session::Phase::Connect) return connect();
     if (!receive()) return;
     if (s.phase == Session::Phase::Talk) return talk();
@@ -425,8 +469,9 @@ void applyWakeWord() {
                  !battery::lowPowerMode();
     {
         std::lock_guard lock(gMutex);
-        // The conversation owns the microphone; wake detection resumes after it.
-        armed = armed && g.binding.bound() && !g.conversing;
+        // Armed through a conversation too: the platform listens for the wake word
+        // while the uplink is closed, so the user can talk over the reply.
+        armed = armed && g.binding.bound();
     }
     if (armed == gWakeArmed) return;
     gWakeArmed = armed;
@@ -520,7 +565,10 @@ bool inConversation() {
 void summon() {
     {
         std::lock_guard lock(gMutex);
-        if (g.conversing) return;
+        if (g.conversing) {
+            g.bargeIn = true;
+            return;
+        }
         g.error.clear();
         const State rest = restStateLocked();
         if (rest != State::Idle) {
@@ -533,7 +581,7 @@ void summon() {
             return;
         }
         g.conversing = true;
-        g.dismissed = false;
+        g.dismissed = g.bargeIn = false;
         g.talk = Snapshot{};
         g.talk.state = State::Connecting;
         g.talk.emotion = "neutral";

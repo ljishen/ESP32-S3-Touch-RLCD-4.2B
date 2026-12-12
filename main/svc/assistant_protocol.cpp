@@ -67,6 +67,12 @@ std::string listenStart(const std::string& sessionId) {
     return m.dump();
 }
 
+std::string abortSpeaking(const std::string& sessionId) {
+    Json m = Json::object();
+    m.set("session_id", sessionId).set("type", "abort").set("reason", "wake_word_detected");
+    return m.dump();
+}
+
 std::string mcpReply(const std::string& sessionId, const Json& payload) {
     Json m = Json::object();
     m.set("session_id", sessionId).set("type", "mcp").set("payload", payload);

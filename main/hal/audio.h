@@ -44,7 +44,8 @@ Status status();                 // changes call hal::wakeUi()
 }  // namespace media
 
 namespace voice {
-// Wake word ("你好小智") detection on the microphone while enabled.
+// Wake word ("你好小智") detection on the microphone while enabled, except while a
+// conversation's uplink is on (setCapturing).
 void setWakeWordEnabled(bool enabled);
 // True once after each detection.
 bool takeWakeEvent();
