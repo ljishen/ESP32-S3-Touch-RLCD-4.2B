@@ -374,6 +374,112 @@ TEST(alarms_every_snoozed_alarm_comes_back) {
     CHECK(alarms::ringing().canSnooze);
 }
 
+TEST(alarms_one_that_goes_off_while_another_rings_waits_its_turn) {
+    // An alarm due while another rings: it rings once that one is stopped.
+    boot(7, 29, 59);
+    const int first = addAlarm(7, 30, kEveryDay);
+    const int second = addAlarm(7, 31, kEveryDay, false);
+    run(2000);
+    CHECK_EQ(alarms::ringing().alarmId, first);
+    run(60 * 1000);  // 07:31:01
+    CHECK_EQ(alarms::ringing().alarmId, first);
+    CHECK(alarms::ringing().canSnooze);
+    alarms::stopRinging();
+    run(100);
+    CHECK_EQ(alarms::ringing().alarmId, second);
+    CHECK_EQ(alarms::ringing().time, std::string("07:31"));
+    CHECK(!alarms::ringing().canSnooze);
+    alarms::stopRinging();
+    run(alarms::kAutoSilenceMs + 60 * 1000);
+    CHECK(!alarms::ringing().active);
+
+    // ... or snoozed, or silences itself.
+    boot(7, 29, 59);
+    addAlarm(7, 30, kEveryDay);
+    const int third = addAlarm(7, 31, kEveryDay);
+    run(62 * 1000);
+    alarms::snooze();
+    run(100);
+    CHECK_EQ(alarms::ringing().alarmId, third);
+    boot(7, 29, 59);
+    addAlarm(7, 30, kEveryDay);
+    const int fourth = addAlarm(7, 31, kEveryDay);
+    run(alarms::kAutoSilenceMs + 1000);
+    CHECK_EQ(alarms::ringing().alarmId, fourth);
+
+    // A snoozed alarm that has come back is not lost to the next one either.
+    boot(7, 29, 59);
+    const int early = addAlarm(7, 30, kEveryDay);
+    const int late = addAlarm(7, 40, kEveryDay);
+    run(2000);
+    alarms::snooze();  // back at 07:39:01
+    run(alarms::kSnoozeMs + 61 * 1000);  // 07:40:02
+    CHECK_EQ(alarms::ringing().alarmId, early);
+    alarms::stopRinging();
+    run(100);
+    CHECK_EQ(alarms::ringing().alarmId, late);
+
+    // The timer and an alarm, each way round.
+    boot(7, 29, 59);
+    const int alarm = addAlarm(7, 30, kEveryDay);
+    alarms::timer::start(30);
+    run(2000);
+    CHECK_EQ(alarms::ringing().alarmId, alarm);
+    run(30 * 1000);
+    CHECK_EQ(alarms::ringing().alarmId, alarm);
+    CHECK(alarms::snapshot().timer.state == TimerState::Done);
+    alarms::stopRinging();
+    run(100);
+    CHECK(alarms::ringing().kind == alarms::RingKind::Timer);
+    alarms::stopRinging();
+    run(100);
+    CHECK(!alarms::ringing().active);
+    CHECK(alarms::snapshot().timer.state == TimerState::Idle);
+    boot(7, 29, 0);
+    const int after = addAlarm(7, 30, kEveryDay);
+    alarms::timer::start(30);
+    run(31 * 1000);
+    CHECK(alarms::ringing().kind == alarms::RingKind::Timer);
+    run(31 * 1000);
+    CHECK(alarms::ringing().kind == alarms::RingKind::Timer);
+    alarms::stopRinging();
+    run(100);
+    CHECK_EQ(alarms::ringing().alarmId, after);
+}
+
+TEST(alarms_a_waiting_ring_ends_with_its_alarm_or_timer) {
+    // Deleted, switched off or edited while it waits: it does not ring.
+    for (int how = 0; how < 3; ++how) {
+        boot(7, 29, 59);
+        addAlarm(7, 30, kEveryDay);
+        const int waiting = addAlarm(7, 31, kEveryDay);
+        run(62 * 1000);
+        Alarm edit = alarms::snapshot().alarms[1];
+        CHECK_EQ(edit.id, waiting);
+        edit.label = "Later";
+        if (how == 0) CHECK(alarms::remove(waiting));
+        if (how == 1) CHECK(alarms::setEnabled(waiting, false));
+        if (how == 2) CHECK(alarms::update(edit));
+        alarms::stopRinging();
+        run(100);
+        CHECK(!alarms::ringing().active);
+    }
+    // The timer cancelled or started again while its ring waits.
+    for (int how = 0; how < 2; ++how) {
+        boot(7, 29, 59);
+        addAlarm(7, 30, kEveryDay);
+        alarms::timer::start(10);
+        run(12 * 1000);
+        CHECK(alarms::ringing().kind == alarms::RingKind::Alarm);
+        if (how == 0) alarms::timer::cancel();
+        if (how == 1) alarms::timer::start(600);
+        alarms::stopRinging();
+        run(100);
+        CHECK(!alarms::ringing().active);
+        CHECK(alarms::snapshot().timer.state == (how == 0 ? TimerState::Idle : TimerState::Running));
+    }
+}
+
 TEST(alarms_in_the_hour_daylight_time_skips_ring_after_it) {
     boot(12, 0, 0);
     svc::settings::setString(key::kTimeZone, "America/New_York");

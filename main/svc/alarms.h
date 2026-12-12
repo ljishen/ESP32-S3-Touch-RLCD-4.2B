@@ -72,6 +72,8 @@ bool update(const Alarm& alarm);  // matched by id
 bool remove(int id);
 bool setEnabled(int id, bool enabled);
 
+// One ring at a time: an alarm or the timer that goes off while another rings
+// waits for that ring to end, then rings.
 Ringing ringing();
 void stopRinging();
 void snooze();  // alarms that allow it: quiet now, ring again in nine minutes, or after whatever rings then

@@ -31,9 +31,9 @@ constexpr uint32_t kTickMs = 30000;   // longest gap between checks: bounds how 
 constexpr int64_t kLateSeconds = 60;  // an alarm missed by less than this still goes off
 constexpr int kChimeFromHour = 7, kChimeToHour = 22;
 
-struct Snoozed {
+struct Waiting {
     Ringing ring;
-    uint32_t at = 0;  // hal::millis() when it comes back
+    uint32_t at = 0;  // hal::millis() from when it may ring
 };
 
 struct Entry {
@@ -46,9 +46,10 @@ struct State {
     Ringing ring;
     int ringHandle = 0;
     uint32_t ringSince = 0;
-    // Each comes back at its time, unless its alarm is changed first; one that is due
-    // while something else rings waits for that to end.
-    std::vector<Snoozed> snoozed;
+    // Rings to come: snoozed alarms, and alarms or the timer that went off while
+    // something else rang. Each rings from its time on, once nothing else rings;
+    // one whose alarm is changed or whose timer is reset is dropped.
+    std::vector<Waiting> waiting;
 
     TimerState timerState = TimerState::Idle;
     uint32_t timerSeconds = 0;
@@ -150,10 +151,10 @@ void placeLocked(Entry& entry, const Alarm& alarm) {
     bumpLocked();
 }
 
-// A snoozed alarm that is deleted, switched off or edited does not come back,
+// A snoozed or waiting alarm that is deleted, switched off or edited does not ring,
 // and one that is ringing meanwhile (changed by voice) can only be stopped.
-void cancelSnoozeLocked(int id) {
-    std::erase_if(g.snoozed, [&](const Snoozed& s) { return s.ring.alarmId == id; });
+void cancelWaitingLocked(int id) {
+    std::erase_if(g.waiting, [&](const Waiting& w) { return w.ring.alarmId == id; });
     if (g.ring.active && g.ring.alarmId == id) g.ring.canSnooze = false;
 }
 
@@ -181,11 +182,26 @@ void stopRingLocked() {
     if (!g.ring.active) return;
     sounds::stop(g.ringHandle);
     g.ringHandle = 0;
+    if (g.ring.kind == RingKind::Timer && g.timerState == TimerState::Done) g.timerState = TimerState::Idle;
     g.ring = {};
-    if (g.timerState == TimerState::Done) g.timerState = TimerState::Idle;
     audio::setVolumeFloor(0);
     audio::endInterruption();
     bumpLocked();
+}
+
+// Rings now, or after whatever rings now: a ring is never cut short by another.
+// Returns whether it rings now.
+bool ringOrWaitLocked(const Ringing& ring) {
+    if (!g.ring.active) {
+        startRingLocked(ring);
+        return true;
+    }
+    g.waiting.push_back({ring, hal::millis()});
+    return false;
+}
+
+void dropWaitingTimerLocked() {
+    std::erase_if(g.waiting, [](const Waiting& w) { return w.ring.kind == RingKind::Timer; });
 }
 
 // The countdown in the status bar. While it runs, the shell asks for fresh text
@@ -215,20 +231,23 @@ void evaluate() {
 
         if (g.ring.active && msUntil(g.ringSince + kAutoSilenceMs) <= 0) stopRingLocked();
         if (!g.ring.active) {
-            const auto due = std::find_if(g.snoozed.begin(), g.snoozed.end(),
-                                          [](const Snoozed& s) { return msUntil(s.at) <= 0; });
-            if (due != g.snoozed.end()) {
+            // The one that has waited longest.
+            auto due = g.waiting.end();
+            for (auto it = g.waiting.begin(); it != g.waiting.end(); ++it) {
+                if (msUntil(it->at) <= 0 && (due == g.waiting.end() || msUntil(it->at) < msUntil(due->at))) due = it;
+            }
+            if (due != g.waiting.end()) {
                 const Ringing ring = due->ring;
-                g.snoozed.erase(due);
+                g.waiting.erase(due);
                 startRingLocked(ring);
                 rang = true;
             }
         }
         if (g.timerState == TimerState::Running && msUntil(g.timerEnd) <= 0) {
             g.timerState = TimerState::Done;
-            startRingLocked({true, RingKind::Timer, L("计时器", "Timer"), core::formatDuration(g.timerSeconds), false});
+            rang = ringOrWaitLocked({true, RingKind::Timer, L("计时器", "Timer"), core::formatDuration(g.timerSeconds),
+                                     false}) || rang;
             publishTimerLocked();
-            rang = true;
         }
 
         if (clock::valid()) {
@@ -248,10 +267,9 @@ void evaluate() {
                         e.alarm.enabled = false;
                         saveAlarmsLocked();
                     }
-                    startRingLocked({true, RingKind::Alarm, e.alarm.label,
-                                     core::formatTime(core::toCivil(due), settings::getBool(key::kTime24h)),
-                                     e.alarm.snooze, e.alarm.id});
-                    rang = true;
+                    rang = ringOrWaitLocked({true, RingKind::Alarm, e.alarm.label,
+                                             core::formatTime(core::toCivil(due), settings::getBool(key::kTime24h)),
+                                             e.alarm.snooze, e.alarm.id}) || rang;
                 }
                 if (e.alarm.enabled) wake((localSeconds(nextFire(e.alarm, core::toCivil(now + 1))) - now) * 1000);
             }
@@ -265,7 +283,7 @@ void evaluate() {
 
         if (g.ring.active) wake(msUntil(g.ringSince + kAutoSilenceMs));
         if (!g.ring.active) {
-            for (const Snoozed& s : g.snoozed) wake(msUntil(s.at));
+            for (const Waiting& w : g.waiting) wake(msUntil(w.at));
         }
         if (g.timerState == TimerState::Running) wake(msUntil(g.timerEnd));
         sys::cancel(gWake);
@@ -352,7 +370,7 @@ bool update(const Alarm& alarm) {
         std::lock_guard lock(gMutex);
         Entry* entry = findLocked(alarm.id);
         if (entry == nullptr || !validTime(alarm)) return false;
-        cancelSnoozeLocked(alarm.id);
+        cancelWaitingLocked(alarm.id);
         placeLocked(*entry, alarm);
     }
     changed();
@@ -363,7 +381,7 @@ bool remove(int id) {
     {
         std::lock_guard lock(gMutex);
         if (std::erase_if(g.alarms, [&](const Entry& e) { return e.alarm.id == id; }) == 0) return false;
-        cancelSnoozeLocked(id);
+        cancelWaitingLocked(id);
         saveAlarmsLocked();
         bumpLocked();
     }
@@ -378,7 +396,7 @@ bool setEnabled(int id, bool enabled) {
         if (entry == nullptr) return false;
         Alarm alarm = entry->alarm;
         alarm.enabled = enabled;
-        if (!enabled) cancelSnoozeLocked(id);
+        if (!enabled) cancelWaitingLocked(id);
         placeLocked(*entry, alarm);
     }
     changed();
@@ -403,7 +421,7 @@ void snooze() {
     {
         std::lock_guard lock(gMutex);
         if (!g.ring.active || !g.ring.canSnooze) return;
-        g.snoozed.push_back({g.ring, hal::millis() + kSnoozeMs});
+        g.waiting.push_back({g.ring, hal::millis() + kSnoozeMs});
         stopRingLocked();
     }
     changed();
@@ -416,6 +434,7 @@ void start(uint32_t seconds) {
         std::lock_guard lock(gMutex);
         seconds = std::clamp<uint32_t>(seconds, 1, kMaxTimerSeconds);
         if (g.ring.active && g.ring.kind == RingKind::Timer) stopRingLocked();
+        dropWaitingTimerLocked();
         g.timerState = TimerState::Running;
         g.timerSeconds = seconds;
         g.timerEnd = hal::millis() + seconds * 1000;
@@ -459,6 +478,7 @@ void cancel() {
     {
         std::lock_guard lock(gMutex);
         if (g.ring.active && g.ring.kind == RingKind::Timer) stopRingLocked();
+        dropWaitingTimerLocked();
         g.timerState = TimerState::Idle;
         publishTimerLocked();
         bumpLocked();
