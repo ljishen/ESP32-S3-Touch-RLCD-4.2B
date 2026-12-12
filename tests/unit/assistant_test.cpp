@@ -233,10 +233,12 @@ TEST(assistant_audio_framing) {
 }
 
 TEST(assistant_exit_phrases) {
-    for (const char* yes : {"关闭小智", "请你退出对话吧", "停止", "退出。", "结束！", "退下吧", "你退下吧？", "关闭"}) {
+    for (const char* yes : {"关闭小智", "请你退出对话吧", "停止", "退出。", "结束！", "退下吧", "你退下吧？", "关闭",
+                            "再见。", "拜拜", "再见了！", "拜拜啦。", "晚安。"}) {
         CHECK(protocol::isExitPhrase(yes));
     }
-    for (const char* no : {"", "停止播放音乐", "关闭闹钟", "今天天气怎么样", "我想退出登录", "不要结束"}) {
+    for (const char* no : {"", "停止播放音乐", "关闭闹钟", "今天天气怎么样", "我想退出登录", "不要结束",
+                           "跟我说再见", "播放再见的歌", "晚安曲"}) {
         CHECK(!protocol::isExitPhrase(no));
     }
 }
@@ -569,6 +571,33 @@ TEST(assistant_dismiss_and_failures) {
     run(29000);
     CHECK(assistant::snapshot().state == State::Thinking);
     run(1100);
+    CHECK(assistant::snapshot().state == State::Error);
+}
+
+TEST(assistant_hang_up_after_a_reply_ends_without_an_error) {
+    boot(boundReply());
+    converse();
+    // A farewell isExitPhrase does not know: the service says goodbye, then hangs up.
+    pushStt("小智，再见。");
+    pushTts("start");
+    pushTts("sentence_start", "拜拜啦，下次再聊！");
+    host::pushIncoming({true, "bye"});
+    pushTts("stop");
+    host::closeWsFromPeer();
+    run(100);
+    CHECK(assistant::snapshot().state == State::Speaking);  // the goodbye plays out
+    run(800);
+    CHECK(!assistant::inConversation());
+    CHECK(assistant::snapshot().state == State::Idle);
+    CHECK(assistant::snapshot().message.empty());
+
+    // A hang-up in the middle of a reply is still an error.
+    converse();
+    pushStt("讲个故事");
+    pushTts("start");
+    host::pushIncoming({true, "story"});
+    host::closeWsFromPeer();
+    run(100);
     CHECK(assistant::snapshot().state == State::Error);
 }
 

@@ -352,7 +352,9 @@ bool receive() {
                 reconnect();
                 return false;
             }
-            if (!s.exiting && !s.endAfterReply) {
+            // A hang-up right after a finished reply is the service ending the conversation: it says
+            // goodbye to farewells kWhole cannot list ("小智，再见", or STT's "白白小智").
+            if (!s.exiting && !s.endAfterReply && !s.stopPending) {
                 finish(L("对话中断了", "The conversation was interrupted"));
                 return false;
             }

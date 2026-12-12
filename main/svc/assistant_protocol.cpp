@@ -150,7 +150,9 @@ bool isExitPhrase(std::string_view spoken) {
             }
         }
     }
-    static constexpr std::string_view kWhole[] = {"关闭", "停止", "退出", "结束", "退下", "退下吧", "你退下吧"};
+    // The service answers a farewell with its own goodbye and hangs up.
+    static constexpr std::string_view kWhole[] = {"关闭", "停止", "退出", "结束", "退下", "退下吧", "你退下吧",
+                                                  "再见", "再见了", "再见啦", "拜拜", "拜拜了", "拜拜啦", "晚安"};
     for (std::string_view phrase : kWhole) {
         if (spoken == phrase) return true;
     }
