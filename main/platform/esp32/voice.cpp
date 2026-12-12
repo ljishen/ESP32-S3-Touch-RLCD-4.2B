@@ -3,12 +3,16 @@
 //
 // Two tasks, both with their stacks in PSRAM (Opus and the wake-word network
 // need tens of kilobytes, and neither task touches the flash):
-//   "voice"   takes the 16 kHz microphone signal from the audio engine and
-//             either runs the wake-word network on it or encodes it;
+//   "voice"   takes the 16 kHz microphone signal and the speaker's loopback
+//             from the audio engine and either runs the wake word on them
+//             (ESP-SR's front end: echo canceller, then the wake-word network)
+//             or encodes the microphone;
 //   "speech"  decodes the assistant's packets, brings them to 48 kHz and
 //             queues them for the mixer.
-// There is no echo canceller: the assistant service keeps the uplink off while
-// the assistant speaks, and the wake word is not armed during a conversation.
+// The echo canceller lets the wake word through music and other sound from
+// the speaker. A conversation's uplink is the plain microphone: the assistant
+// service keeps it off while the assistant speaks, and the wake word is not
+// armed during a conversation.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -22,8 +26,9 @@
 #include "esp_log.h"
 #include "esp_opus_dec.h"
 #include "esp_opus_enc.h"
-#include "esp_wn_iface.h"
-#include "esp_wn_models.h"
+#include "esp_afe_config.h"
+#include "esp_afe_sr_iface.h"
+#include "esp_afe_sr_models.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
@@ -53,6 +58,8 @@ constexpr uint32_t kOutputLatencyMs = 60;
 // Root mean square levels shown as full scale in the UI.
 constexpr float kMicFullScale = 6000.0f;
 constexpr float kSpeechFullScale = 8000.0f;
+// A fetch answers as soon as its feed is processed; this only bounds a fault.
+constexpr uint32_t kFetchWaitMs = 100;
 
 std::mutex mutex;  // everything below up to the codecs
 bool wakeEnabled;
@@ -85,23 +92,60 @@ float level(const int16_t* samples, size_t count, float fullScale) {
 
 srmodel_list_t* models;  // the `model` partition, mapped at start-up
 
-// The wake-word network, created on first use.
-struct WakeNet {
-    const esp_wn_iface_t* interface = nullptr;
-    model_iface_data_t* model = nullptr;
-    size_t chunk = 0;
+// The wake word: ESP-SR's front end with the echo canceller and the wake-word
+// network, created on first use. It takes the engine's pairs as they are.
+struct WakeWord {
+    const esp_afe_sr_iface_t* interface = nullptr;
+    esp_afe_sr_data_t* afe = nullptr;
+    size_t chunk = 0;  // samples a channel per feed
+    bool cancelling = true;  // the echo canceller runs
 
     bool load() {
-        char* const name = models && models->num > 0 ? esp_srmodel_filter(models, ESP_WN_PREFIX, nullptr) : nullptr;
-        interface = name ? esp_wn_handle_from_name(name) : nullptr;
-        model = interface ? interface->create(name, DET_MODE_95) : nullptr;
-        if (!model) {
+        if (!models || models->num == 0 || !esp_srmodel_filter(models, ESP_WN_PREFIX, nullptr)) {
             ESP_LOGW(kTag, "no wake-word model in the model partition");
             return false;
         }
-        chunk = size_t(interface->get_samp_chunksize(model));
-        ESP_LOGI(kTag, "wake word %s, %u samples a step", name, unsigned(chunk));
-        return chunk > 0 && chunk <= kFrameSamples;
+        afe_config_t* config = afe_config_init("MR", models, AFE_TYPE_SR, AFE_MODE_LOW_COST);
+        if (!config) return false;
+        config->aec_init = true;
+        config->aec_mode = AEC_MODE_SR_LOW_COST;
+        config->se_init = false;  // one microphone
+        config->ns_init = false;
+        config->vad_init = false;
+        config->agc_init = false;
+        config->wakenet_init = true;
+        config->wakenet_mode = DET_MODE_95;
+        config->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
+        interface = esp_afe_handle_from_config(config);
+        afe = interface ? interface->create_from_config(config) : nullptr;
+        const char* const name = config->wakenet_model_name;
+        if (afe) {
+            chunk = size_t(interface->get_feed_chunksize(afe));
+            ESP_LOGI(kTag, "wake word %s, %u samples a step", name ? name : "?", unsigned(chunk));
+        }
+        afe_config_free(config);
+        if (!afe) {
+            ESP_LOGW(kTag, "the wake word's front end does not start");
+            return false;
+        }
+        // One fetch for each feed, as detect() does.
+        return chunk > 0 && chunk <= kFrameSamples && interface->get_feed_channel_num(afe) == 2 &&
+               size_t(interface->get_fetch_chunksize(afe)) == chunk;
+    }
+
+    // Takes `chunk` pairs; true when they complete the wake word.
+    bool detect(const int16_t* pairs) {
+        // With the speaker off there is no echo, and the canceller would take
+        // most of the time this costs (measured: 15 % of a core instead of 3.5).
+        // The amplifier comes on ahead of the sound by more than one feed.
+        if (audioio::sounding() != cancelling) {
+            cancelling = !cancelling;
+            if (cancelling) interface->enable_aec(afe);
+            else interface->disable_aec(afe);
+        }
+        interface->feed(afe, pairs);
+        const afe_fetch_result_t* result = interface->fetch_with_delay(afe, pdMS_TO_TICKS(kFetchWaitMs));
+        return result && result->ret_value != ESP_FAIL && result->wakeup_state == WAKENET_DETECTED;
     }
 };
 
@@ -124,9 +168,10 @@ void encode(const int16_t* frame) {
 }
 
 void voice(void*) {
+    EXT_RAM_BSS_ATTR static int16_t pairs[kFrameSamples * 2];
     EXT_RAM_BSS_ATTR static int16_t frame[kFrameSamples];
-    WakeNet wakeNet;
-    size_t have = 0;
+    WakeWord wakeWord;
+    size_t have = 0;  // pairs
     bool wasInSession = false;
     for (;;) {
         bool listen, inSession, encodeIt;
@@ -143,27 +188,32 @@ void voice(void*) {
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
             continue;
         }
-        if (listen && !wakeNet.model && !wakeNet.load()) {
+        if (listen && !wakeWord.afe && !wakeWord.load()) {
             const std::lock_guard lock(mutex);
             wakeUnavailable = true;
             continue;
         }
-        if (inSession != wasInSession) have = 0;  // the two modes take different amounts
+        if (inSession != wasInSession) {
+            have = 0;  // the two modes take different amounts
+            // What the front end holds is from before the conversation.
+            if (!inSession && wakeWord.afe) wakeWord.interface->reset_buffer(wakeWord.afe);
+        }
         wasInSession = inSession;
         audioio::setCapture(true);
-        const size_t want = inSession ? kFrameSamples : wakeNet.chunk;
-        have += audioio::mic().read(frame + have, want - have);
+        const size_t want = inSession ? kFrameSamples : wakeWord.chunk;
+        have += audioio::mic().read(pairs + have * 2, (want - have) * 2) / 2;
         if (have < want) {
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
         have = 0;
         if (inSession) {
+            for (size_t i = 0; i < kFrameSamples; ++i) frame[i] = pairs[i * 2];
             // The microphone stays on through the assistant's turns, so it has
             // settled when the uplink reopens; its sound is dropped meanwhile.
             micLevel = encodeIt ? level(frame, kFrameSamples, kMicFullScale) : 0.0f;
             if (encodeIt) encode(frame);
-        } else if (wakeNet.interface->detect(wakeNet.model, frame) == WAKENET_DETECTED) {
+        } else if (wakeWord.detect(pairs)) {
             ESP_LOGI(kTag, "wake word");
             wakeEvent = true;
             hal::wakeUi();

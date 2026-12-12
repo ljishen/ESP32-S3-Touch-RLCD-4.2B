@@ -1,7 +1,7 @@
 // Private to platform/esp32: what the media player and the voice path share
 // with the audio engine (audio.cpp). The engine owns the codecs and the I2S
 // port; everything it plays arrives as 48 kHz mono, and the microphone leaves
-// it as 16 kHz mono.
+// it as 16 kHz pairs with the speaker's loopback.
 #pragma once
 
 #include <atomic>
@@ -43,8 +43,12 @@ void setMediaPaused(bool paused);
 Fifo& speech();
 // Wakes the engine after a write to a queue that may have been empty.
 void kick();
+// The amplifier is on: something plays, or did less than a second ago. It
+// comes on more than 100 ms ahead of the sound.
+bool sounding();
 
-// Microphone: while on, the engine fills mic() with 16 kHz mono samples.
+// Microphone: while on, the engine fills mic() with 16 kHz pairs, the
+// microphone's sample and then the speaker's (the ADC's loopback of what played).
 void setCapture(bool on);
 Fifo& mic();
 

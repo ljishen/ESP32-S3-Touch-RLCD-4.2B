@@ -41,7 +41,7 @@ These are Espressif components that the build downloads from the ESP Component R
 - Version 2.3.1, https://github.com/espressif/esp-sr
 - Copyright (c) 2018 Espressif Systems (Shanghai) PTE LTD
 - Espressif MIT License. Distributed as prebuilt libraries and model files.
-- WakeNet and its model `wn9s_nihaoxiaozhi` (the wake word "你好小智"), flashed to the `model` partition. Its dependencies esp-dsp 1.7.0 (Apache License 2.0) and dl_fft 0.8.0 (Espressif) are downloaded with it.
+- The audio front end (AFE) with its echo canceller, and WakeNet with its model `wn9s_nihaoxiaozhi` (the wake word "你好小智"), flashed to the `model` partition. Its dependencies esp-dsp 1.7.0 (Apache License 2.0) and dl_fft 0.8.0 (Espressif) are downloaded with it.
 
 ## Data
 
