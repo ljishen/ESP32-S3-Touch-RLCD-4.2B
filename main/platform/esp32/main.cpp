@@ -22,6 +22,7 @@
 namespace {
 
 constexpr size_t kMaxLineLength = 512;  // room for a URL or a banner text
+constexpr UBaseType_t kUiPriority = tskIDLE_PRIORITY + 3;
 
 class UsbWriter : public sys::console::Writer {
 public:
@@ -90,5 +91,8 @@ extern "C" void app_main() {
     const BaseType_t ok = xTaskCreate(consoleTask, "console", 3072, nullptr, 5, nullptr);
     configASSERT(ok == pdPASS);
     ESP_LOGI("main", "%s %s", hal::sys::model(), hal::sys::version());
+    // Above the workers (priority 1, either core): a TLS handshake or a photo
+    // decode would otherwise share core 0 with the frame being drawn, tick by tick.
+    vTaskPrioritySet(nullptr, kUiPriority);
     sys::run();
 }
