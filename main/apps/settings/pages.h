@@ -18,14 +18,9 @@ namespace app::settings {
 class Page : public ui::ListScreen {
 public:
     explicit Page(std::string title, bool largeTitle = false);
-    ~Page() override;
 
     void onAppear() override;
-    void onDisappear() override;
     void tick(uint32_t nowMs) override;
-
-    // The page on screen, for the debug console. Null when Settings shows none.
-    static Page* current();
 
 protected:
     // Sum of the version counters of everything the rows show.

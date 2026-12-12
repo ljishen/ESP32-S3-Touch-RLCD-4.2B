@@ -8,7 +8,7 @@ own): the counter from sdk/examples, packages around two modules from
 tests/fixtures/wasm (one loops forever, one pushes a screen on every tap), three
 more copies of the counter (one with the id "clock", which is taken; zz1, which
 fills Home; zz2, which has no place) and one with a broken manifest. Rows are
-found with `arow TITLE` and read back with `arows`. Captures go to
+found with `row TITLE` and read back with `rows`. Captures go to
 build/host/shots/installed/.
 """
 import glob
@@ -45,7 +45,7 @@ def expect(sim, **want):
 
 
 def row(sim, title):
-    reply = sim.request("arow " + title).split()
+    reply = sim.request("row " + title).split()
     return int(reply[2]), int(reply[3])
 
 
@@ -55,7 +55,7 @@ def tap_row(sim, title):
 
 
 def rows(sim):
-    listing = sim.request("arows").partition(" ")[2]
+    listing = sim.request("rows").partition(" ")[2]
     return dict(item.split("=", 1) for item in listing.split("|")) if listing else {}
 
 

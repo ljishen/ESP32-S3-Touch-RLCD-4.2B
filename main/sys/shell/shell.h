@@ -4,6 +4,10 @@
 
 #include "sys/console.h"
 
+namespace ui {
+class Screen;
+}
+
 namespace sys::shell {
 
 // Builds the shell, makes it the root view and installs the touch filter and the
@@ -17,6 +21,9 @@ void toggleControlCenter();
 // Moves StandBy to a page (and the clock page to a face), as a swipe would.
 void setStandByPage(int page, int face);
 void describe(console::Fields& fields);
+// The top screen of the app in the foreground, or null at Home, on StandBy and
+// in setup.
+ui::Screen* appScreen();
 // Adds the shell's commands and `state` fields to the debug console (console_commands.cpp).
 void registerConsole();
 

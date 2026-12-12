@@ -107,8 +107,10 @@ struct Rig {
         }
     }
 
+    // The list on screen: the page on top of the stack.
+    ui::ListScreen* page() { return nav.top() != nullptr ? nav.top()->listScreen() : nullptr; }
     int find(const std::string& title) {
-        Page* page = Page::current();
+        ui::ListScreen* page = this->page();
         if (page == nullptr) return -1;
         for (size_t i = 0; i < page->list().rowCount(); ++i) {
             if (page->list().row(i).title == title) return static_cast<int>(i);
@@ -118,10 +120,10 @@ struct Rig {
     bool has(const std::string& title) { return find(title) >= 0; }
     std::string value(const std::string& title) {
         int index = find(title);
-        return index < 0 ? "<no row>" : Page::current()->list().row(static_cast<size_t>(index)).value;
+        return index < 0 ? "<no row>" : page()->list().row(static_cast<size_t>(index)).value;
     }
     core::Point centre(int index) {
-        Page* page = Page::current();
+        ui::ListScreen* page = this->page();
         core::Rect frame = page->list().rowFrame(static_cast<size_t>(index));
         page->scroll().reveal(frame.y, frame.h, false);
         stage.layout();
@@ -274,7 +276,7 @@ TEST(settings_app_routes_reach_every_page_of_the_root_and_general) {
     Rig rig;
     std::set<std::string> linked;
     auto collect = [&] {
-        Page* page = Page::current();
+        ui::ListScreen* page = rig.page();
         for (size_t i = 0; i < page->list().rowCount(); ++i) {
             const ui::Row& row = page->list().row(i);
             if (row.accessory.kind == ui::Accessory::Kind::Chevron) linked.insert(row.title);

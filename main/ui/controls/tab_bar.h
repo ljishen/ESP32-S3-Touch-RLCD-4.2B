@@ -74,6 +74,7 @@ public:
     void onAppear() override;
     void onDisappear() override;
     bool onBack() override;
+    ListScreen* listScreen() override;
     void layout() override;
     void tick(uint32_t nowMs) override;
 

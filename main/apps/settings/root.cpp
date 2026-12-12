@@ -103,62 +103,6 @@ public:
 
 // --- Debug console ----------------------------------------------------------------
 
-using sys::console::Args;
-using sys::console::Writer;
-
-std::string joined(const Args& args, size_t from) {
-    std::string text;
-    for (size_t i = from; i < args.size(); ++i) {
-        if (!text.empty()) text += ' ';
-        text += args[i];
-    }
-    return text;
-}
-
-// `srow TITLE` (or `srow #INDEX`) scrolls that row into view and answers with its
-// centre, "OK at X Y", so a scenario can tap rows by name. `srows` lists the
-// rows of the page on screen as "title=value|...".
-void cmdRow(const Args& args, Writer& out) {
-    Page* page = Page::current();
-    std::string title = joined(args, 1);
-    if (page == nullptr || title.empty()) {
-        out.line("ERR usage: srow TITLE | #INDEX (with a Settings list on screen)");
-        return;
-    }
-    page->layoutIfNeeded();
-    ui::ListView& list = page->list();
-    int index = -1;
-    if (title[0] == '#') sys::console::parseInt(std::string_view(title).substr(1), index);
-    for (size_t i = 0; i < list.rowCount(); ++i) {
-        if (index >= 0 ? static_cast<int>(i) != index : list.row(i).title != title) continue;
-        core::Rect frame = list.rowFrame(i);
-        page->scroll().reveal(frame.y - 8, frame.h + 16, false);
-        core::Point centre = list.toScreen({frame.midX(), frame.midY()});
-        out.line("OK at " + std::to_string(centre.x) + " " + std::to_string(centre.y));
-        return;
-    }
-    out.line("ERR no row titled " + title);
-}
-
-void cmdRows(const Args&, Writer& out) {
-    Page* page = Page::current();
-    if (page == nullptr) {
-        out.line("ERR no Settings list on screen");
-        return;
-    }
-    page->layoutIfNeeded();
-    std::string text;
-    ui::ListView& list = page->list();
-    for (size_t i = 0; i < list.rowCount(); ++i) {
-        const ui::Row& row = list.row(i);
-        if (i > 0) text += '|';
-        text += row.title + "=" + row.value;
-        if (row.accessory.kind == ui::Accessory::Kind::Switch) text += row.accessory.on ? "[on]" : "[off]";
-        if (row.accessory.kind == ui::Accessory::Kind::Checkmark && row.accessory.on) text += "[x]";
-    }
-    out.line("OK " + text);
-}
-
 void describe(sys::console::Fields& f) {
     static constexpr const char* kWifi[] = {"off", "disconnected", "connecting", "connected"};
     static constexpr const char* kUpdate[] = {"idle",        "checking",  "uptodate", "available",
@@ -180,15 +124,12 @@ void describe(sys::console::Fields& f) {
     f.flag("st_low_power", svc::battery::lowPowerMode());
     f.text("st_local", core::isoDateTime(svc::clock::local()).substr(0, 16));
     f.text("st_language", core::language() == core::Language::English ? "en" : "zh");
-    f.flag("st_page", Page::current() != nullptr);
 }
 
 void registerConsole() {
     static bool done = false;
     if (done) return;
     done = true;
-    sys::console::registerCommand("srow", cmdRow);
-    sys::console::registerCommand("srows", cmdRows);
     sys::console::addStateHook(describe);
 }
 

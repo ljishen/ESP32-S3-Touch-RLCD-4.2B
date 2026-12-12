@@ -1,5 +1,6 @@
 // The shell's part of the debug console: see ARCHITECTURE.md, "Debug console".
 #include <string>
+#include <string_view>
 
 #include "core/datetime.h"
 #include "svc/alarms.h"
@@ -10,6 +11,7 @@
 #include "sys/app.h"
 #include "sys/shell/parts.h"
 #include "sys/shell/shell.h"
+#include "ui/controls/list_screen.h"
 
 namespace sys::shell {
 
@@ -26,6 +28,58 @@ std::string joined(const Args& args, size_t from) {
         text += args[i];
     }
     return text;
+}
+
+// The list on the foreground app's top screen (Settings, Music, an installed app), or null.
+ui::ListScreen* appList() {
+    ui::Screen* screen = appScreen();
+    if (screen == nullptr) return nullptr;
+    screen->layoutIfNeeded();  // the whole screen: a TabScreen places its tabs
+    return screen->listScreen();
+}
+
+// `row TITLE` (or `row #INDEX`) scrolls that row into view, clear of whatever
+// floats over the list's bottom padding (a tab bar), and answers "OK at X Y", its
+// centre, so a scenario can tap rows by name.
+void cmdRow(const Args& args, Writer& out) {
+    ui::ListScreen* screen = appList();
+    std::string title = joined(args, 1);
+    if (screen == nullptr || title.empty()) {
+        out.line("ERR usage: row TITLE | #INDEX (with a list on screen)");
+        return;
+    }
+    ui::ListView& list = screen->list();
+    int index = -1;
+    if (title[0] == '#') console::parseInt(std::string_view(title).substr(1), index);
+    for (size_t i = 0; i < list.rowCount(); ++i) {
+        if (index >= 0 ? static_cast<int>(i) != index : list.row(i).title != title) continue;
+        core::Rect frame = list.rowFrame(i);
+        screen->scroll().reveal(frame.y - 8, frame.h + 16 + list.bottomPadding(), false);
+        core::Point centre = list.toScreen({frame.midX(), frame.midY()});
+        out.line("OK at " + std::to_string(centre.x) + " " + std::to_string(centre.y));
+        return;
+    }
+    out.line("ERR no row titled " + title);
+}
+
+// `rows` lists the rows on screen as "title=value|...", with [on] or [off] after
+// a switch and [x] after a checked row.
+void cmdRows(const Args&, Writer& out) {
+    ui::ListScreen* screen = appList();
+    if (screen == nullptr) {
+        out.line("ERR no list on screen");
+        return;
+    }
+    std::string text;
+    ui::ListView& list = screen->list();
+    for (size_t i = 0; i < list.rowCount(); ++i) {
+        const ui::Row& row = list.row(i);
+        if (i > 0) text += '|';
+        text += row.title + "=" + row.value;
+        if (row.accessory.kind == ui::Accessory::Kind::Switch) text += row.accessory.on ? "[on]" : "[off]";
+        if (row.accessory.kind == ui::Accessory::Kind::Checkmark && row.accessory.on) text += "[x]";
+    }
+    out.line("OK " + text);
 }
 
 void cmdOpen(const Args& args, Writer& out) {
@@ -139,6 +193,8 @@ void registerConsole() {
     console::registerCommand("set", cmdSet);
     console::registerCommand("get", cmdGet);
     console::registerCommand("inject", cmdInject);
+    console::registerCommand("row", cmdRow);
+    console::registerCommand("rows", cmdRows);
     console::addStateHook(describe);
 }
 

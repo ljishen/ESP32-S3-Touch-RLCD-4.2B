@@ -18,8 +18,6 @@ namespace {
 
 namespace m = ui::metrics;
 
-Page* gCurrent = nullptr;
-
 class ChoicePage : public Page {
 public:
     ChoicePage(std::string title, std::vector<Choice> options, std::function<int()> selected,
@@ -180,18 +178,9 @@ private:
 
 Page::Page(std::string title, bool largeTitle) : ui::ListScreen(std::move(title), largeTitle) {}
 
-Page::~Page() {
-    if (gCurrent == this) gCurrent = nullptr;
-}
-
 void Page::onAppear() {
-    gCurrent = this;
     seen_ = stamp();
     ListScreen::onAppear();
-}
-
-void Page::onDisappear() {
-    if (gCurrent == this) gCurrent = nullptr;
 }
 
 void Page::tick(uint32_t) {
@@ -199,10 +188,6 @@ void Page::tick(uint32_t) {
     if (now == seen_) return;
     seen_ = now;
     changed();
-}
-
-Page* Page::current() {
-    return gCurrent;
 }
 
 uint32_t Page::stamp() const {

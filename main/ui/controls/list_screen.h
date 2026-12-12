@@ -23,6 +23,7 @@ public:
     ScrollView& scroll() { return scroll_; }
     ListView& list() { return list_; }
 
+    ListScreen* listScreen() override { return this; }
     void onAppear() override { reload(); }
     void layout() override;
 

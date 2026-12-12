@@ -65,6 +65,7 @@ public:
     void toggleControlCenter();
     void setStandByPage(int page, int face);
     void describe(console::Fields& f);
+    ui::Screen* appScreen() const { return inApp() && setup_ == nullptr && nav_ != nullptr ? nav_->top() : nullptr; }
     uint32_t lastInput() const { return lastInput_; }
     void finishSetup();
     void summon();
@@ -775,6 +776,10 @@ void setStandByPage(int page, int face) {
 
 void describe(console::Fields& fields) {
     gShell->describe(fields);
+}
+
+ui::Screen* appScreen() {
+    return gShell != nullptr ? gShell->appScreen() : nullptr;
 }
 
 uint32_t lastInputMs() {

@@ -107,6 +107,11 @@ Screen* TabScreen::selectedScreen() const {
     return tabs_.empty() ? nullptr : tabs_[current_];
 }
 
+ListScreen* TabScreen::listScreen() {
+    Screen* tab = selectedScreen();
+    return tab != nullptr ? tab->listScreen() : nullptr;
+}
+
 void TabScreen::select(int index, bool animated) {
     if (index < 0 || index >= static_cast<int>(tabs_.size())) return;
     Screen* before = selectedScreen();

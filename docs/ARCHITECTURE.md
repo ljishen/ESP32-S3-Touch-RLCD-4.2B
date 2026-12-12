@@ -146,13 +146,12 @@ ping                      PONG <version>
 shot                      SHOT 400 300 <crc32>, base64 rows, END
 tap X Y | hold X Y MS | swipe X0 Y0 X1 Y1 [MS] | drag X0 Y0 X1 Y1 [MS] | touch down|move|up X Y
 key home|side [long]
-state                     STATE {json}: scene, app, screen, depth, overlay, dark, animating, heap, and the fields apps add
+state                     STATE {json}: scene, app, screen, depth, overlay, dark, animating, heap, wasmError (simulator: why the last installed app stopped), and the fields apps add
 perf [reset]              PERF {json}: frames presented, draw and flush timings
 open APP-ID [ROUTE] | home | standby [PAGE [FACE]] | cc | assistant
 set KEY VALUE | get KEY   settings by key
 inject banner [critical] [icon=NAME] TITLE|MESSAGE | ring alarm|timer | timer SECONDS | alarm MINUTES | radio
-srow TITLE|#INDEX | srows | mrow INDEX     where a Settings or Music row is, for scripts that tap rows
-arow TITLE|#INDEX | arows                   the same for the installed app on screen (state adds wasmError)
+row TITLE|#INDEX | rows    where a row of the list on the app's top screen is (a tab's list in Music), for scripts that tap rows
 ```
 
 The simulator (`sim/main.cpp`, `sim/world.cpp`) adds what only a fake world can do:

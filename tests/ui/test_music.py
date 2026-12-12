@@ -5,7 +5,7 @@
 
 The card is a temporary directory filled with (empty) MP3 files; the fake player
 is steered with the simulator's `media` and `card` commands. Rows are found with
-the app's console command `mrow INDEX`, and the player is observed through the
+the console command `row #INDEX`, and the player is observed through the
 app's `state` fields (prefix music_). Captures go to build/host/shots/music/.
 """
 import os
@@ -75,7 +75,7 @@ def assert_idle(sim, what):
 
 
 def row(sim, index):
-    reply = sim.request(f"mrow {index}").split()
+    reply = sim.request(f"row #{index}").split()
     return int(reply[2]), int(reply[3])
 
 

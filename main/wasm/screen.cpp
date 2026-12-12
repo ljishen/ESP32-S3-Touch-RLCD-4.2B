@@ -2,7 +2,6 @@
 
 #include <cstdio>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -43,9 +42,6 @@ void quit(Session& s) {
     sys::post([id = s.package->id] { sys::quitApp(id.c_str()); });
 }
 
-class AppScreen;
-AppScreen* gVisible = nullptr;  // for the debug console
-
 class AppScreen : public ui::ListScreen {
 public:
     AppScreen(std::shared_ptr<Session> session, int32_t screen)
@@ -53,18 +49,6 @@ public:
                          screen == 0),
           s_(std::move(session)),
           screen_(screen) {}
-    ~AppScreen() override {
-        if (gVisible == this) gVisible = nullptr;
-    }
-
-    void onAppear() override {
-        gVisible = this;
-        ListScreen::onAppear();
-    }
-    void onDisappear() override {
-        if (gVisible == this) gVisible = nullptr;
-    }
-
     void build(ui::ListBuilder& b) override {
         App* app = s_->app.get();
         if (app == nullptr || app->stopped()) return;
@@ -139,61 +123,10 @@ private:
     }
 };
 
-std::string joined(const sys::console::Args& args) {
-    std::string text;
-    for (size_t i = 1; i < args.size(); ++i) {
-        if (!text.empty()) text += ' ';
-        text += args[i];
-    }
-    return text;
-}
-
-// `arow TITLE` (or `arow #INDEX`) scrolls that row of the installed app on
-// screen into view and answers "OK at X Y", its centre; `arows` lists the rows
-// as "title=value|...", with [on] or [off] after a switch. As `srow` in Settings.
-void cmdRow(const sys::console::Args& args, sys::console::Writer& out) {
-    std::string title = joined(args);
-    if (gVisible == nullptr || title.empty()) {
-        out.line("ERR usage: arow TITLE | #INDEX (with an installed app on screen)");
-        return;
-    }
-    gVisible->layoutIfNeeded();
-    ui::ListView& list = gVisible->list();
-    int index = -1;
-    if (title[0] == '#') sys::console::parseInt(std::string_view(title).substr(1), index);
-    for (size_t i = 0; i < list.rowCount(); ++i) {
-        if (index >= 0 ? static_cast<int>(i) != index : list.row(i).title != title) continue;
-        core::Rect frame = list.rowFrame(i);
-        gVisible->scroll().reveal(frame.y - 8, frame.h + 16, false);
-        core::Point centre = list.toScreen({frame.midX(), frame.midY()});
-        out.line("OK at " + std::to_string(centre.x) + " " + std::to_string(centre.y));
-        return;
-    }
-    out.line("ERR no row titled " + title);
-}
-
-void cmdRows(const sys::console::Args&, sys::console::Writer& out) {
-    if (gVisible == nullptr) {
-        out.line("ERR no installed app on screen");
-        return;
-    }
-    std::string text;
-    ui::ListView& list = gVisible->list();
-    for (size_t i = 0; i < list.rowCount(); ++i) {
-        const ui::Row& row = list.row(i);
-        if (i > 0) text += '|';
-        text += row.title + "=" + row.value;
-        if (row.accessory.kind == ui::Accessory::Kind::Switch) text += row.accessory.on ? "[on]" : "[off]";
-    }
-    out.line("OK " + text);
-}
-
 }  // namespace
 
 void registerConsole() {
     sys::console::addStateHook([](sys::console::Fields& f) { f.text("wasmError", gLastError); });
-    sys::console::registerCommand("arow", cmdRow);
-    sys::console::registerCommand("arows", cmdRows);
 }
 
 std::unique_ptr<ui::Screen> makeRoot(const Package& package) {

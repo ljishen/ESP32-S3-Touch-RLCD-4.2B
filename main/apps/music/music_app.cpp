@@ -91,23 +91,6 @@ public:
         describeNowPlaying(f);
     }
 
-    // `mrow INDEX`: scrolls that row of the list on screen clear of the floating
-    // bars and answers with its centre.
-    void rowCommand(const sys::console::Args& args, sys::console::Writer& out) {
-        int index = -1;
-        layoutIfNeeded();
-        if (args.size() != 2 || !sys::console::parseInt(args[1], index) || index < 0 ||
-            index >= static_cast<int>(list().rowCount())) {
-            out.line("ERR usage: mrow INDEX (a row of the list on screen)");
-            return;
-        }
-        ui::ListScreen* tab = static_cast<ui::ListScreen*>(selectedScreen());
-        core::Rect row = list().rowFrame(static_cast<size_t>(index));
-        tab->scroll().reveal(row.y - 8, row.h + 16 + clearance(), false);
-        core::Point centre = list().toScreen({row.midX(), row.midY()});
-        out.line("OK at " + std::to_string(centre.x) + " " + std::to_string(centre.y));
-    }
-
 private:
     LibraryTab* library_;
     RadioTab* radio_;
@@ -136,10 +119,6 @@ void registerConsole() {
     done = true;
     sys::console::addStateHook([](sys::console::Fields& f) {
         if (gScreen != nullptr) gScreen->describe(f);
-    });
-    sys::console::registerCommand("mrow", [](const sys::console::Args& args, sys::console::Writer& out) {
-        if (gScreen != nullptr) gScreen->rowCommand(args, out);
-        else out.line("ERR Music is not open");
     });
 }
 

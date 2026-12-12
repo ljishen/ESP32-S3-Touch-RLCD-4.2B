@@ -84,6 +84,7 @@ public:
 
     // Extra space below the last section (a floating tab bar).
     void setBottomPadding(int padding);
+    int bottomPadding() const { return bottomPadding_; }
     int contentHeight() const { return height_; }
 
     size_t rowCount() const { return rowCount_; }

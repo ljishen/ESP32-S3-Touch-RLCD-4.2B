@@ -13,6 +13,7 @@
 namespace ui {
 
 class NavStack;
+class ListScreen;
 class ScrollView;
 
 // A button at the right of the navigation bar: an icon in a circular button, or
@@ -43,6 +44,9 @@ public:
     // Back button, edge swipe and NavStack::back() ask first: return true to keep
     // the screen (after handling the request yourself, e.g. closing a search field).
     virtual bool onBack() { return false; }
+    // The list this screen shows: itself if it is a ListScreen, a TabScreen's
+    // selected tab's. Lets the debug console find rows without RTTI.
+    virtual ListScreen* listScreen() { return nullptr; }
 
     // The area below the status and navigation bars and above the bottom inset, in
     // this screen's coordinates. Equals bounds() when the screen is not in a stack.

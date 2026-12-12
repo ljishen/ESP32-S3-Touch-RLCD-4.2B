@@ -19,8 +19,8 @@ inline constexpr size_t kMaxDepth = 8;  // screens on the app's stack
 // banner says so.
 std::unique_ptr<ui::Screen> makeRoot(const Package& package);
 
-// The debug console's `arow` and `arows` commands, and the `state` field
-// wasmError: why the last installed app stopped, "" while none has.
+// The debug console's `state` field wasmError: why the last installed app
+// stopped, "" while none has.
 void registerConsole();
 
 }  // namespace wasm

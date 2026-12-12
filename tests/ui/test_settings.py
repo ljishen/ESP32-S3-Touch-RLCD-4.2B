@@ -3,8 +3,8 @@
 
     tools/env.sh python3 tests/ui/test_settings.py
 
-Rows are found by title with the app's console command `srow TITLE` (which scrolls
-the row into view and answers with its centre) and read back with `srows`; the
+Rows are found by title with the console command `row TITLE` (which scrolls
+the row into view and answers with its centre) and read back with `rows`; the
 services are observed through the app's `state` fields (prefix st_) and the
 settings store through `get KEY`. Captures of every screen go to
 build/host/shots/settings/.
@@ -49,7 +49,7 @@ def get(sim, key):
 
 
 def row(sim, title):
-    reply = sim.request("srow " + title).split()
+    reply = sim.request("row " + title).split()
     return int(reply[2]), int(reply[3])
 
 
@@ -66,7 +66,7 @@ def toggle(sim, title):
 
 def rows(sim):
     """The rows of the page on screen: title -> value, with [on]/[off]/[x] marks."""
-    listing = sim.request("srows").partition(" ")[2]
+    listing = sim.request("rows").partition(" ")[2]
     return dict(item.split("=", 1) for item in listing.split("|")) if listing else {}
 
 
@@ -134,7 +134,7 @@ def type_and_return(sim, text):
 
 def test_root(sim):
     open_settings(sim)
-    expect(sim, scene="app", app="settings", screen="设置", depth=1, st_page=True)
+    expect(sim, scene="app", app="settings", screen="设置", depth=1)
     shown = rows(sim)
     assert list(shown) == ["无线局域网", "声音", "专注模式", "显示", "语音助手", "天气", "电池", "通用"], shown
     assert shown["无线局域网"] == "Home" and shown["电池"] == "78%" and shown["显示"] == "浅色", shown
