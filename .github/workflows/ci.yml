@@ -14,7 +14,7 @@ jobs:
     # The same image as the firmware job and tools/env.sh.
     container: espressif/idf:v5.5.3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Python environment
         run: echo /opt/esp/python_env/*/bin >> "$GITHUB_PATH"
       - name: Unit tests
@@ -23,7 +23,7 @@ jobs:
         run: make -C sim test-asan -j"$(nproc)"
       - name: UI scenarios
         run: make -C sim sim -j"$(nproc)" && make -C sim test-ui
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots
@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: espressif/idf:v5.5.3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         shell: bash
         run: |
@@ -41,7 +41,7 @@ jobs:
           . "$IDF_PATH/export.sh"
           idf.py build
           python3 tools/package_release.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware
           path: dist/
@@ -53,7 +53,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: firmware
           path: dist
