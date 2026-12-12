@@ -71,6 +71,13 @@ int addAlarm(int hour, int minute, uint8_t repeat = 0, bool snooze = true, const
     return id;
 }
 
+// Stops what rings and returns what rings next, without waiting for a later check.
+alarms::Ringing stopAndNext() {
+    alarms::stopRinging();
+    run(100);
+    return alarms::ringing();
+}
+
 std::string fire(int hour, int minute, uint8_t repeat, const char* nowIso) {
     Alarm a;
     a.hour = hour;
@@ -368,9 +375,7 @@ TEST(alarms_every_snoozed_alarm_comes_back) {
     alarms::snooze();  // back at 07:39:01, while the 07:39 alarm rings
     run(alarms::kSnoozeMs + 5000);
     CHECK_EQ(alarms::ringing().alarmId, third);
-    alarms::stopRinging();
-    run(100);
-    CHECK_EQ(alarms::ringing().alarmId, first);
+    CHECK_EQ(stopAndNext().alarmId, first);
     CHECK(alarms::ringing().canSnooze);
 }
 
@@ -384,9 +389,7 @@ TEST(alarms_one_that_goes_off_while_another_rings_waits_its_turn) {
     run(60 * 1000);  // 07:31:01
     CHECK_EQ(alarms::ringing().alarmId, first);
     CHECK(alarms::ringing().canSnooze);
-    alarms::stopRinging();
-    run(100);
-    CHECK_EQ(alarms::ringing().alarmId, second);
+    CHECK_EQ(stopAndNext().alarmId, second);
     CHECK_EQ(alarms::ringing().time, std::string("07:31"));
     CHECK(!alarms::ringing().canSnooze);
     alarms::stopRinging();
@@ -394,18 +397,19 @@ TEST(alarms_one_that_goes_off_while_another_rings_waits_its_turn) {
     CHECK(!alarms::ringing().active);
 
     // ... or snoozed, or silences itself.
-    boot(7, 29, 59);
-    addAlarm(7, 30, kEveryDay);
-    const int third = addAlarm(7, 31, kEveryDay);
-    run(62 * 1000);
-    alarms::snooze();
-    run(100);
-    CHECK_EQ(alarms::ringing().alarmId, third);
-    boot(7, 29, 59);
-    addAlarm(7, 30, kEveryDay);
-    const int fourth = addAlarm(7, 31, kEveryDay);
-    run(alarms::kAutoSilenceMs + 1000);
-    CHECK_EQ(alarms::ringing().alarmId, fourth);
+    for (int how = 0; how < 2; ++how) {
+        boot(7, 29, 59);
+        addAlarm(7, 30, kEveryDay);
+        const int waiting = addAlarm(7, 31, kEveryDay);
+        if (how == 0) {
+            run(62 * 1000);
+            alarms::snooze();
+            run(100);
+        } else {
+            run(alarms::kAutoSilenceMs + 1000);
+        }
+        CHECK_EQ(alarms::ringing().alarmId, waiting);
+    }
 
     // A snoozed alarm that has come back is not lost to the next one either.
     boot(7, 29, 59);
@@ -415,9 +419,7 @@ TEST(alarms_one_that_goes_off_while_another_rings_waits_its_turn) {
     alarms::snooze();  // back at 07:39:01
     run(alarms::kSnoozeMs + 61 * 1000);  // 07:40:02
     CHECK_EQ(alarms::ringing().alarmId, early);
-    alarms::stopRinging();
-    run(100);
-    CHECK_EQ(alarms::ringing().alarmId, late);
+    CHECK_EQ(stopAndNext().alarmId, late);
 
     // The timer and an alarm, each way round.
     boot(7, 29, 59);
@@ -428,12 +430,8 @@ TEST(alarms_one_that_goes_off_while_another_rings_waits_its_turn) {
     run(30 * 1000);
     CHECK_EQ(alarms::ringing().alarmId, alarm);
     CHECK(alarms::snapshot().timer.state == TimerState::Done);
-    alarms::stopRinging();
-    run(100);
-    CHECK(alarms::ringing().kind == alarms::RingKind::Timer);
-    alarms::stopRinging();
-    run(100);
-    CHECK(!alarms::ringing().active);
+    CHECK(stopAndNext().kind == alarms::RingKind::Timer);
+    CHECK(!stopAndNext().active);
     CHECK(alarms::snapshot().timer.state == TimerState::Idle);
     boot(7, 29, 0);
     const int after = addAlarm(7, 30, kEveryDay);
@@ -442,9 +440,7 @@ TEST(alarms_one_that_goes_off_while_another_rings_waits_its_turn) {
     CHECK(alarms::ringing().kind == alarms::RingKind::Timer);
     run(31 * 1000);
     CHECK(alarms::ringing().kind == alarms::RingKind::Timer);
-    alarms::stopRinging();
-    run(100);
-    CHECK_EQ(alarms::ringing().alarmId, after);
+    CHECK_EQ(stopAndNext().alarmId, after);
 }
 
 TEST(alarms_a_waiting_ring_ends_with_its_alarm_or_timer) {
@@ -460,9 +456,7 @@ TEST(alarms_a_waiting_ring_ends_with_its_alarm_or_timer) {
         if (how == 0) CHECK(alarms::remove(waiting));
         if (how == 1) CHECK(alarms::setEnabled(waiting, false));
         if (how == 2) CHECK(alarms::update(edit));
-        alarms::stopRinging();
-        run(100);
-        CHECK(!alarms::ringing().active);
+        CHECK(!stopAndNext().active);
     }
     // The timer cancelled or started again while its ring waits.
     for (int how = 0; how < 2; ++how) {
@@ -473,9 +467,7 @@ TEST(alarms_a_waiting_ring_ends_with_its_alarm_or_timer) {
         CHECK(alarms::ringing().kind == alarms::RingKind::Alarm);
         if (how == 0) alarms::timer::cancel();
         if (how == 1) alarms::timer::start(600);
-        alarms::stopRinging();
-        run(100);
-        CHECK(!alarms::ringing().active);
+        CHECK(!stopAndNext().active);
         CHECK(alarms::snapshot().timer.state == (how == 0 ? TimerState::Idle : TimerState::Running));
     }
 }

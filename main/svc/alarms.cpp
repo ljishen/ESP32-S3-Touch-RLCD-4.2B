@@ -178,30 +178,36 @@ void startRingLocked(const Ringing& ring) {
     bumpLocked();
 }
 
+// Starts the due ring that has waited longest, in place of whatever rings now.
+// Returns whether one was due.
+bool startDueLocked() {
+    const auto due = std::min_element(g.waiting.begin(), g.waiting.end(),
+                                      [](const Waiting& a, const Waiting& b) { return msUntil(a.at) < msUntil(b.at); });
+    if (due == g.waiting.end() || msUntil(due->at) > 0) return false;
+    const Ringing ring = due->ring;
+    g.waiting.erase(due);
+    startRingLocked(ring);
+    return true;
+}
+
 void stopRingLocked() {
     if (!g.ring.active) return;
+    if (g.ring.kind == RingKind::Timer && g.timerState == TimerState::Done) g.timerState = TimerState::Idle;
+    // A ring that waits takes over directly: giving the audio back in between
+    // would restart the radio for a moment.
+    if (startDueLocked()) return;
     sounds::stop(g.ringHandle);
     g.ringHandle = 0;
-    if (g.ring.kind == RingKind::Timer && g.timerState == TimerState::Done) g.timerState = TimerState::Idle;
     g.ring = {};
     audio::setVolumeFloor(0);
     audio::endInterruption();
     bumpLocked();
 }
 
-// Rings now, or after whatever rings now: a ring is never cut short by another.
-// Returns whether it rings now.
-bool ringOrWaitLocked(const Ringing& ring) {
-    if (!g.ring.active) {
-        startRingLocked(ring);
-        return true;
-    }
-    g.waiting.push_back({ring, hal::millis()});
-    return false;
-}
-
-void dropWaitingTimerLocked() {
+// Silences the timer's ring, whether it rings now or waits.
+void endTimerRingLocked() {
     std::erase_if(g.waiting, [](const Waiting& w) { return w.ring.kind == RingKind::Timer; });
+    if (g.ring.active && g.ring.kind == RingKind::Timer) stopRingLocked();
 }
 
 // The countdown in the status bar. While it runs, the shell asks for fresh text
@@ -229,31 +235,23 @@ void evaluate() {
         int64_t wait = kTickMs;
         const auto wake = [&](int64_t ms) { wait = std::clamp<int64_t>(ms, 1, wait); };
 
+        // What goes off joins the rings that wait; one rings at a time, and none is
+        // cut short by another.
         if (g.ring.active && msUntil(g.ringSince + kAutoSilenceMs) <= 0) stopRingLocked();
-        if (!g.ring.active) {
-            // The one that has waited longest.
-            auto due = g.waiting.end();
-            for (auto it = g.waiting.begin(); it != g.waiting.end(); ++it) {
-                if (msUntil(it->at) <= 0 && (due == g.waiting.end() || msUntil(it->at) < msUntil(due->at))) due = it;
-            }
-            if (due != g.waiting.end()) {
-                const Ringing ring = due->ring;
-                g.waiting.erase(due);
-                startRingLocked(ring);
-                rang = true;
-            }
-        }
         if (g.timerState == TimerState::Running && msUntil(g.timerEnd) <= 0) {
             g.timerState = TimerState::Done;
-            rang = ringOrWaitLocked({true, RingKind::Timer, L("计时器", "Timer"), core::formatDuration(g.timerSeconds),
-                                     false}) || rang;
+            g.waiting.push_back(
+                {{true, RingKind::Timer, L("计时器", "Timer"), core::formatDuration(g.timerSeconds), false}, hal::millis()});
             publishTimerLocked();
         }
 
-        if (clock::valid()) {
+        const bool valid = clock::valid();
+        DateTime local{};
+        int64_t now = 0;
+        if (valid) {
             const int64_t utc = clock::now();
-            const DateTime local = clock::toLocal(utc);
-            const int64_t now = localSeconds(local);
+            local = clock::toLocal(utc);
+            now = localSeconds(local);
             // What the local clock read a minute ago, not a minute less than it reads
             // now: when it has just skipped an hour for daylight time, the alarms set
             // inside that hour are due, in the first minute after it.
@@ -267,22 +265,27 @@ void evaluate() {
                         e.alarm.enabled = false;
                         saveAlarmsLocked();
                     }
-                    rang = ringOrWaitLocked({true, RingKind::Alarm, e.alarm.label,
-                                             core::formatTime(core::toCivil(due), settings::getBool(key::kTime24h)),
-                                             e.alarm.snooze, e.alarm.id}) || rang;
+                    g.waiting.push_back({{true, RingKind::Alarm, e.alarm.label,
+                                          core::formatTime(core::toCivil(due), settings::getBool(key::kTime24h)),
+                                          e.alarm.snooze, e.alarm.id},
+                                         hal::millis()});
                 }
                 if (e.alarm.enabled) wake((localSeconds(nextFire(e.alarm, core::toCivil(now + 1))) - now) * 1000);
             }
-            if (settings::getBool(key::kHourlyChime)) {
-                const bool onTheHour = local.minute == 0 && local.hour >= kChimeFromHour && local.hour <= kChimeToHour;
-                if (onTheHour && now / 3600 != g.chimedHour && !g.ring.active) sounds::play(sounds::Sound::Chime);
-                if (local.minute == 0) g.chimedHour = now / 3600;
-                wake((3600 - now % 3600) * 1000);
-            }
+        }
+        rang = !g.ring.active && startDueLocked();
+
+        // After the rings: the chime does not sound over one that has just started.
+        if (valid && settings::getBool(key::kHourlyChime)) {
+            const bool onTheHour = local.minute == 0 && local.hour >= kChimeFromHour && local.hour <= kChimeToHour;
+            if (onTheHour && now / 3600 != g.chimedHour && !g.ring.active) sounds::play(sounds::Sound::Chime);
+            if (local.minute == 0) g.chimedHour = now / 3600;
+            wake((3600 - now % 3600) * 1000);
         }
 
-        if (g.ring.active) wake(msUntil(g.ringSince + kAutoSilenceMs));
-        if (!g.ring.active) {
+        if (g.ring.active) {
+            wake(msUntil(g.ringSince + kAutoSilenceMs));
+        } else {
             for (const Waiting& w : g.waiting) wake(msUntil(w.at));
         }
         if (g.timerState == TimerState::Running) wake(msUntil(g.timerEnd));
@@ -433,8 +436,7 @@ void start(uint32_t seconds) {
     {
         std::lock_guard lock(gMutex);
         seconds = std::clamp<uint32_t>(seconds, 1, kMaxTimerSeconds);
-        if (g.ring.active && g.ring.kind == RingKind::Timer) stopRingLocked();
-        dropWaitingTimerLocked();
+        endTimerRingLocked();
         g.timerState = TimerState::Running;
         g.timerSeconds = seconds;
         g.timerEnd = hal::millis() + seconds * 1000;
@@ -477,8 +479,7 @@ void resume() {
 void cancel() {
     {
         std::lock_guard lock(gMutex);
-        if (g.ring.active && g.ring.kind == RingKind::Timer) stopRingLocked();
-        dropWaitingTimerLocked();
+        endTimerRingLocked();
         g.timerState = TimerState::Idle;
         publishTimerLocked();
         bumpLocked();
