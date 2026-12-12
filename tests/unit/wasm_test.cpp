@@ -256,6 +256,19 @@ TEST(wasm_stopped_app_frees_its_memory) {
     CHECK(load("counter", error) != nullptr);
 }
 
+TEST(wasm_app_compiles_then_instantiates) {
+    // The shell compiles on a worker and instantiates on the UI thread.
+    std::string error;
+    auto app = wasm::App::compile(bytes("counter"), error);
+    CHECK(app != nullptr);
+    if (app == nullptr) return;
+    CHECK(app->instantiate(error));
+    CHECK_EQ(error, std::string());
+    wasm::Page page;
+    CHECK(app->build(0, page));
+    CHECK(!page.sections.empty());
+}
+
 TEST(wasm_module_that_does_not_fit_is_refused) {
     std::string error;
     CHECK(load("no_event.wasm", error) == nullptr);

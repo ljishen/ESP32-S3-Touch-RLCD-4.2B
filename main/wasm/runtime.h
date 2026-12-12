@@ -1,4 +1,5 @@
-// The WebAssembly runtime for installed apps, and one running app. UI thread only.
+// The WebAssembly runtime for installed apps, and one running app. UI thread
+// only, except App::compile.
 //
 // The runtime is WAMR's fast interpreter (third_party/wamr). An app is a module
 // that imports nothing but the functions below and exports two: the system asks
@@ -77,7 +78,13 @@ struct Request {
 
 class App {
 public:
-    // Loads, checks and instantiates a module. Returns null with the reason in `error`.
+    // Checks and compiles a module, the slow part of a launch. Any thread: the
+    // shell runs it on a worker. Returns null with the reason in `error`.
+    static std::unique_ptr<App> compile(std::vector<uint8_t> bytes, std::string& error);
+    // Instantiates a compiled module, on the thread that will call it (the UI
+    // thread). False with the reason in `error`; the app is then not usable.
+    bool instantiate(std::string& error);
+    // compile, then instantiate.
     static std::unique_ptr<App> load(std::vector<uint8_t> bytes, std::string& error);
     ~App();
     App(const App&) = delete;

@@ -14,8 +14,9 @@ struct Package;
 
 inline constexpr size_t kMaxDepth = 8;  // screens on the app's stack
 
-// Loads the package's module and returns its root screen (screen 0). If the
-// module cannot be loaded, or the app stops later, the shell quits the app and a
+// Returns the package's root screen (screen 0), which shows "Loading…" until a
+// worker has read and compiled the module; then it shows what the app describes. If the module
+// cannot be loaded, or the app stops later, the shell quits the app and a
 // banner says so.
 std::unique_ptr<ui::Screen> makeRoot(const Package& package);
 

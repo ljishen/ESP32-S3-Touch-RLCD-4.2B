@@ -16,12 +16,15 @@ namespace {
 
 // Modules, instances and the runtime's own structures come out of this one
 // pool. Linear memory is mapped on its own (os_mmap), bounded by
-// kMaxMemoryPages. A change of language loads the new launch before the old
-// one is destroyed, so the pool must hold two launches. Measured: a module of
-// kMaxModuleBytes in 1000 functions takes about 1 MB, and each function about
-// 160 bytes on top of its code; at about 2000 functions a second launch no
-// longer fits (the app stops with a banner on a change of language), and an
-// app of many thousands of small functions does not load at all.
+// kMaxMemoryPages. The pool must hold two launches: a change of language
+// launches the app again while the old launch lives on until the shell's next
+// tick (on the simulator, where sys::async runs inline, the new one is loaded
+// by then), and two quick launches can compile on both workers at once.
+// Measured: a module of kMaxModuleBytes in 1000 functions takes about 1 MB, and
+// each function about 160 bytes on top of its code; at about 2000 functions a
+// second launch no longer fits (the app stops with a banner on a change of
+// language), and an app of many thousands of small functions does not load at
+// all.
 constexpr size_t kPoolBytes = 2 * 1024 * 1024;
 constexpr int kMaxLogLines = 16;  // per call: the log goes to a serial port on the board
 
@@ -126,25 +129,23 @@ NativeSymbol kSys[] = {
     {"log", reinterpret_cast<void*>(Natives::log), "(*~)", nullptr},
 };
 
+// Once, on whichever thread compiles first: two launches can compile on both
+// workers at once, and a function-local static is initialised under a lock.
 bool initRuntime() {
-    static int state = 0;  // 0 not tried, 1 ready, -1 failed
-    if (state != 0) return state > 0;
-    state = -1;
-    // Never freed: an app still open when the program ends is destroyed after
-    // every function-local static, this one included.
-    static uint8_t* pool = new uint8_t[kPoolBytes];
-    RuntimeInitArgs args{};
-    args.mem_alloc_type = Alloc_With_Pool;
-    args.mem_alloc_option.pool.heap_buf = pool;
-    args.mem_alloc_option.pool.heap_size = kPoolBytes;
-    if (!wasm_runtime_full_init(&args)) return false;
-    wasm_runtime_set_log_level(WASM_LOG_LEVEL_ERROR);
-    if (!wasm_runtime_register_natives("rlcd_ui_v1", kUi, sizeof kUi / sizeof kUi[0]) ||
-        !wasm_runtime_register_natives("rlcd_sys_v1", kSys, sizeof kSys / sizeof kSys[0])) {
-        return false;
-    }
-    state = 1;
-    return true;
+    static const bool ready = [] {
+        // Never freed: an app still open when the program ends is destroyed after
+        // every function-local static, this one included.
+        static uint8_t* pool = new uint8_t[kPoolBytes];
+        RuntimeInitArgs args{};
+        args.mem_alloc_type = Alloc_With_Pool;
+        args.mem_alloc_option.pool.heap_buf = pool;
+        args.mem_alloc_option.pool.heap_size = kPoolBytes;
+        if (!wasm_runtime_full_init(&args)) return false;
+        wasm_runtime_set_log_level(WASM_LOG_LEVEL_ERROR);
+        return wasm_runtime_register_natives("rlcd_ui_v1", kUi, sizeof kUi / sizeof kUi[0]) &&
+               wasm_runtime_register_natives("rlcd_sys_v1", kSys, sizeof kSys / sizeof kSys[0]);
+    }();
+    return ready;
 }
 
 // WebAssembly LEB128, at most 32 bits. False past `end` or on a longer encoding.
@@ -203,7 +204,7 @@ bool hasExport(wasm_module_inst_t instance, const char* name, uint32_t params) {
 
 }  // namespace
 
-std::unique_ptr<App> App::load(std::vector<uint8_t> bytes, std::string& error) {
+std::unique_ptr<App> App::compile(std::vector<uint8_t> bytes, std::string& error) {
     if (!initRuntime()) {
         error = "runtime did not start";
         return nullptr;
@@ -243,25 +244,36 @@ std::unique_ptr<App> App::load(std::vector<uint8_t> bytes, std::string& error) {
             return nullptr;
         }
     }
+    return app;
+}
+
+bool App::instantiate(std::string& error) {
+    char why[128] = "";
     InstantiationArgs args{};
     args.default_stack_size = kStackBytes;
     args.host_managed_heap_size = 0;  // the app manages its own memory
     args.max_memory_pages = kMaxMemoryPages;
-    app->instance_ = wasm_runtime_instantiate_ex(app->module_, &args, why, sizeof why);
-    if (app->instance_ == nullptr) {
+    instance_ = wasm_runtime_instantiate_ex(module_, &args, why, sizeof why);
+    if (instance_ == nullptr) {
         error = why;
-        return nullptr;
+        return false;
     }
-    if (!hasExport(app->instance_, "rlcd_build", 1) || !hasExport(app->instance_, "rlcd_event", 3)) {
+    if (!hasExport(instance_, "rlcd_build", 1) || !hasExport(instance_, "rlcd_event", 3)) {
         error = "missing rlcd_build(i32) or rlcd_event(i32, i32, i32)";
-        return nullptr;
+        return false;
     }
-    app->env_ = wasm_runtime_create_exec_env(app->instance_, kStackBytes);
-    if (app->env_ == nullptr) {
+    env_ = wasm_runtime_create_exec_env(instance_, kStackBytes);
+    if (env_ == nullptr) {
         error = "no memory for the app's stack";
-        return nullptr;
+        return false;
     }
-    wasm_runtime_set_custom_data(app->instance_, app.get());
+    wasm_runtime_set_custom_data(instance_, this);
+    return true;
+}
+
+std::unique_ptr<App> App::load(std::vector<uint8_t> bytes, std::string& error) {
+    std::unique_ptr<App> app = compile(std::move(bytes), error);
+    if (app == nullptr || !app->instantiate(error)) return nullptr;
     return app;
 }
 

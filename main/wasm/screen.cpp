@@ -21,16 +21,25 @@ namespace {
 
 std::string gLastError;
 
+class AppScreen;
+
 // One launch of an app: what all its screens share.
 struct Session {
     const Package* package = nullptr;
-    std::unique_ptr<App> app;  // null when the module did not load
+    std::unique_ptr<App> app;  // null while the module compiles, and when it did not load
     std::string loadError;
+    AppScreen* root = nullptr;  // null once the root screen is destroyed
     bool quitting = false;
 };
 
+// The newest launch. A module compiled for an older one (the shell closed it,
+// and may have launched the app again, as on a change of language) is dropped:
+// the old root can outlive its launch until the shell's next tick.
+std::weak_ptr<Session> gCurrent;
+
 // Tells the user and leaves the app. The quit is posted: this runs inside the
-// app's own callbacks, and inside the shell's launch when the module did not load.
+// app's own callbacks, and inside the shell's launch on the simulator, where
+// sys::async runs inline.
 void quit(Session& s) {
     if (s.quitting) return;
     s.quitting = true;
@@ -49,8 +58,16 @@ public:
                          screen == 0),
           s_(std::move(session)),
           screen_(screen) {}
+    ~AppScreen() override {
+        if (s_->root == this) s_->root = nullptr;
+    }
     void build(ui::ListBuilder& b) override {
         App* app = s_->app.get();
+        if (app == nullptr && s_->loadError.empty()) {
+            // The module waits for a free worker, which a download can hold.
+            b.row({.title = L("正在载入…", "Loading…")});
+            return;
+        }
         if (app == nullptr || app->stopped()) return;
         Page page;
         if (!app->build(screen_, page)) return quit(*s_);
@@ -132,14 +149,36 @@ void registerConsole() {
 std::unique_ptr<ui::Screen> makeRoot(const Package& package) {
     auto session = std::make_shared<Session>();
     session->package = &package;
-    std::vector<uint8_t> bytes;
-    if (!readFile(package.dir + "/app.wasm", kMaxModuleBytes, bytes)) {
-        session->loadError = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
-    } else {
-        session->app = App::load(std::move(bytes), session->loadError);
-    }
     auto root = std::make_unique<AppScreen>(session, 0);
-    if (session->app == nullptr) quit(*session);
+    session->root = root.get();
+    gCurrent = session;
+    // Reading and compiling the module is the slow part, so a worker does it;
+    // until then the root shows the app's name over a "Loading…" row.
+    struct Compiled {
+        std::unique_ptr<App> app;
+        std::string error;
+    };
+    auto compiled = std::make_shared<Compiled>();
+    sys::async(
+        [compiled, dir = package.dir] {
+            std::vector<uint8_t> bytes;
+            if (!readFile(dir + "/app.wasm", kMaxModuleBytes, bytes)) {
+                compiled->error = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
+            } else {
+                compiled->app = App::compile(std::move(bytes), compiled->error);
+            }
+        },
+        [session, compiled] {
+            // Destroyed here, on the UI thread, if the user has left meanwhile.
+            std::unique_ptr<App> app = std::move(compiled->app);
+            if (session->root == nullptr || gCurrent.lock() != session) return;
+            if (app == nullptr || !app->instantiate(compiled->error)) {
+                session->loadError = compiled->error;
+                return quit(*session);
+            }
+            session->app = std::move(app);
+            session->root->reload();
+        });
     return root;
 }
 
