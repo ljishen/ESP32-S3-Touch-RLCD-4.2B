@@ -46,7 +46,7 @@ It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are F
 |---|---|
 | Push / pop | 320 ms, ease-out cubic; incoming screen slides the full width, outgoing moves a third as far; left-edge swipe scrubs it and settles by velocity |
 | Sheet | 360 ms spring (response 0.36, damping 0.86); drag down past 30 % or a 400 px/s flick dismisses |
-| App open / close | 300 ms; the app's first frame scales from the icon's rectangle to full screen, Home recedes; closing reverses; the home gesture scrubs it |
+| App open / close | 300 ms; the app's first frame scales from the icon's rectangle to full screen, Home recedes; closing reverses; the home gesture scrubs it and settles by velocity |
 | Control Center | follows the finger from the top edge, 300 ms spring to rest |
 | Banner | drops in 300 ms, stays 4 s, lifts out; swipe up to dismiss |
 | Switch, segmented, tab selection | 180 ms ease-in-out |

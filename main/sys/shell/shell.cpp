@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include "core/l10n.h"
@@ -38,6 +39,10 @@ constexpr int kCardAsIconWidth = 76;
 constexpr int kCardRadius = 18;
 // The home swipe and the StandBy lift complete after a quarter of the screen.
 constexpr float kSwipeFraction = 0.25f;
+// Under the home gesture the app's card loses kCardPullShrink of its size over
+// the first kCardPullPx of finger travel.
+constexpr float kCardPullPx = 220.0f;
+constexpr float kCardPullShrink = 0.62f;
 
 core::Rect lerp(core::Rect a, core::Rect b, float t) {
     auto mix = [t](int from, int to) { return from + static_cast<int>(std::lround((to - from) * t)); };
@@ -51,7 +56,7 @@ public:
 
     // --- sys/app.h ---
     bool open(const AppInfo& app, const char* route);
-    void goHome();
+    void goHome(float speed = 0);  // the card's shrink speed at release, px of width/s
     void quit(const char* id);
     const char* foreground() const { return !locked_ && front_ == Front::App && app_ != nullptr ? app_->id : ""; }
     ui::ModalHost& modals() { return modals_; }
@@ -149,7 +154,7 @@ private:
     void launch(const AppInfo& app);
     void closeApp();
     void leaveApp();
-    void startZoom(core::Rect from, core::Rect to);
+    void startZoom(core::Rect from, core::Rect to, float speed = 0);
     void drawCard(gfx::Canvas& c);
     void syncScene();
     void syncAppActive();
@@ -263,12 +268,25 @@ void Shell::leaveApp() {
     if (nav_ != nullptr) nav_->cancelBackSwipe();
 }
 
-void Shell::startZoom(core::Rect from, core::Rect to) {
+// The card goes the rest of the way in the share of the full zoom's time that is
+// left (by its size or by how far its centre still travels, whichever is more),
+// sooner when a released finger carries it (`speed`: px/s its width was changing
+// toward `to`).
+void Shell::startZoom(core::Rect from, core::Rect to, float speed) {
+    static_assert(ui::motion::kAppOpenCurve == ui::Curve::EaseOut, "easeOutMs assumes it");
     cardFrom_ = from;
     cardTo_ = to;
     zooming_ = true;
     cardT_.set(0);
-    cardT_.animateTo(1, ui::motion::kAppOpenCurve, ui::motion::kAppOpenMs);
+    auto travel = [](core::Rect a, core::Rect b) {
+        return std::hypot(static_cast<float>(b.midX() - a.midX()), static_cast<float>(b.midY() - a.midY()));
+    };
+    auto distance = static_cast<float>(std::abs(to.w - from.w));
+    float fullTravel = app_ != nullptr ? travel(kScreen, shell::HomeView::iconRect(*app_)) : 0;
+    float share = std::max(distance / (m::kScreenWidth - m::kAppIconSize),
+                           fullTravel > 1 ? travel(from, to) / fullTravel : 1.0f);
+    auto ms = static_cast<uint32_t>(ui::motion::kAppOpenMs * std::min(1.0f, share));
+    cardT_.animateTo(1, ui::motion::kAppOpenCurve, ui::easeOutMs(distance, speed, ui::motion::kSettleMinMs, ms));
     syncScene();
 }
 
@@ -290,7 +308,7 @@ bool Shell::open(const AppInfo& app, const char* route) {
     return true;
 }
 
-void Shell::goHome() {
+void Shell::goHome(float speed) {
     if (setup_ != nullptr) return;
     cc_.close();
     bool fromApp = inApp() && nav_ != nullptr;
@@ -300,7 +318,7 @@ void Shell::goHome() {
     if (locked_) {
         unlock();
     } else if (fromApp) {
-        startZoom(from, shell::HomeView::iconRect(*app_));
+        startZoom(from, shell::HomeView::iconRect(*app_), speed);
     }
     syncAppActive();
     syncScene();
@@ -483,8 +501,8 @@ void Shell::onPan(const EdgePan& pan) {
                 }
             } else if (inApp() && nav_ != nullptr) {
                 // The app shrinks to a card under the finger; let go to send it Home.
-                float pull = std::clamp(-dy / 220.0f, 0.0f, 1.0f);
-                float scale = 1.0f - 0.62f * pull;
+                float pull = std::clamp(-dy / kCardPullPx, 0.0f, 1.0f);
+                float scale = 1.0f - kCardPullShrink * pull;
                 int w = static_cast<int>(std::lround(m::kScreenWidth * scale));
                 int h = static_cast<int>(std::lround(m::kScreenHeight * scale));
                 int cx = m::kScreenWidth / 2 + static_cast<int>(std::lround(dx * 0.6f));
@@ -492,12 +510,14 @@ void Shell::onPan(const EdgePan& pan) {
                 cardFrom_ = cardTo_ = {cx - w / 2, bottom - h, w, h};
                 cardT_.set(0);
                 zooming_ = true;
+                // How fast the finger was shrinking the card, while it still could.
+                float shrink = pull < 1 ? -pan.vy * m::kScreenWidth * kCardPullShrink / kCardPullPx : 0;
                 if (!end) {
                     syncScene();
                 } else if (completes) {
-                    goHome();
+                    goHome(shrink);
                 } else {
-                    startZoom(cardFrom_, kScreen);
+                    startZoom(cardFrom_, kScreen, -shrink);
                 }
             } else if (atHome() && end && completes) {
                 lock();

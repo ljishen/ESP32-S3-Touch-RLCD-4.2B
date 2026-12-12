@@ -324,6 +324,24 @@ def test_tap_while_opening(sim):
     expect(sim, scene="app", app="calendar", transitioning=False)
 
 
+def test_home_flick_speed(sim):
+    # A fast flick sends the card Home at the pace the finger was shrinking it,
+    # sooner than the 300 ms zoom of the Home button.
+    sim.request("open calendar")
+    sim.advance(500)
+    sim.settle(False)
+    # Every console command plays two more frames (40 ms) after its own time.
+    sim.swipe(200, 297, 200, 150, 60)
+    sim.advance(200)
+    expect(sim, scene="home", transitioning=False)
+    sim.request("open calendar")
+    sim.advance(500)
+    sim.key("home")
+    sim.advance(200)
+    expect(sim, scene="home", transitioning=True)
+    sim.settle(True)
+
+
 def test_buttons(sim):
     sim.key("home")  # BOOT on StandBy: Home
     expect(sim, scene="home")
@@ -899,6 +917,7 @@ TESTS = [
     (test_home_and_apps, ()),
     (test_home_gesture, ()),
     (test_tap_while_opening, ()),
+    (test_home_flick_speed, ()),
     (test_buttons, ()),
     (test_app_services, ()),
     (test_language, ()),
