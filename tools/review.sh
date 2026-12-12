@@ -23,6 +23,9 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
+# Paths as they are: git otherwise quotes and escapes non-ASCII names ("tools/\303\251.sh"),
+# and the checks below would not find those files.
+git() { command git -c core.quotePath=false "$@"; }
 out=build/review
 brief=$out/brief.md
 purpose="(purpose: one paragraph, what the change is for and the symptom it fixes)"
