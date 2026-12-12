@@ -32,6 +32,9 @@ struct Wheel : Stage {
     }
 };
 
+int gClicks = 0;
+void countClick(ui::Feedback) { ++gClicks; }
+
 }  // namespace
 
 TEST(ui_controls_wheel_snaps_to_the_nearest_item) {
@@ -109,6 +112,68 @@ TEST(ui_controls_wheel_flick_coasts_and_lands_on_an_item) {
     w.tap(140, 125 - 2 * kRow);
     w.settle();
     CHECK_EQ(w.wheel.selected(), (caught + 59) % 60);
+}
+
+TEST(ui_controls_wheel_gentle_flick_goes_at_the_fingers_pace) {
+    Wheel w(false, 60);
+    w.finger.down(140, 170);
+    w.finger.move(0, -30, 10);  // 300 px/s: a few rows on
+    w.finger.up();
+    int target = w.wheel.selected();
+    CHECK(target >= 3);
+    // Not a jump ahead of the finger: still slowing down well after a short
+    // trip's fixed time would have ended.
+    w.rest(600);
+    CHECK(ui::animator::active());
+    w.settle();
+    CHECK_EQ(w.wheel.selected(), target);
+}
+
+TEST(ui_controls_wheel_flick_past_the_end_returns_promptly) {
+    // Flicked past the last item, it comes back from the rubber band promptly.
+    Wheel ends(false, 2);
+    ends.finger.down(140, 170);
+    ends.finger.move(0, -90, 9);  // 1000 px/s, beyond the second item
+    ends.finger.up();
+    CHECK_EQ(ends.wheel.selected(), 1);
+    ends.rest(400);
+    CHECK(!ui::animator::active());
+}
+
+TEST(ui_controls_wheel_clicks_once_per_item_at_most_once_a_frame) {
+    Wheel w(false, 60);
+    gClicks = 0;
+    ui::setFeedbackHandler(countClick);
+    w.wheel.select(5, true);  // set by code: silent
+    w.settle();
+    CHECK_EQ(gClicks, 0);
+    w.finger.down(140, 125);
+    for (int i = 1; i <= 3; ++i) {
+        w.finger.move(0, -kRow, 4);
+        w.rest(20);
+        CHECK_EQ(gClicks, i);
+    }
+    w.finger.move(0, -3 * kRow, 1);  // three items within one frame
+    w.rest(20);
+    CHECK_EQ(gClicks, 4);
+    w.finger.rest(100);  // stop before lifting: no fling, no more items
+    w.finger.up();
+    w.settle();
+    CHECK_EQ(gClicks, 4);
+    CHECK_EQ(w.wheel.selected(), 11);
+
+    // Pulled past the first item and let go: no item passes, nothing clicks.
+    Wheel ends(false, 3);
+    gClicks = 0;
+    ends.finger.down(140, 125);
+    ends.finger.move(0, 2 * kRow, 8);
+    ends.rest(20);
+    ends.finger.rest(100);
+    ends.finger.up();
+    ends.settle();
+    CHECK_EQ(gClicks, 0);
+    CHECK_EQ(ends.wheel.selected(), 0);
+    ui::setFeedbackHandler(nullptr);
 }
 
 TEST(ui_controls_time_picker_24_and_12_hour) {

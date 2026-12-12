@@ -13,6 +13,8 @@ namespace ui {
 namespace {
 
 constexpr int kRow = metrics::kWheelRowHeight;
+// The longest settle: a flick's spin, or a trip across many items from code.
+constexpr uint32_t kMaxSettleMs = 1200;
 
 long floorMod(long a, long n) {
     return ((a % n) + n) % n;
@@ -48,22 +50,29 @@ int WheelPicker::selected() const {
     return count_ > 0 ? static_cast<int>(floorMod(target_, count_)) : 0;
 }
 
-void WheelPicker::settleOn(long item, bool animated) {
+void WheelPicker::settleOn(long item, bool animated, float velocity) {
     target_ = item;
     float to = static_cast<float>(item * kRow);
     if (animated) {
-        // Longer trips take longer, so a flick reads as a spin that slows down.
         float distance = std::abs(to - pos_.value());
-        auto ms = static_cast<uint32_t>(std::clamp(180.0f + distance * 1.2f, 180.0f, 1200.0f));
+        // A released flick goes on at the finger's pace and slows to the item;
+        // a tap, a slow release, or a flick held back by an end takes longer
+        // the further it goes.
+        float speed = to > pos_.value() ? velocity : -velocity;
+        uint32_t ms = speed > motion::kScrollMinFlick
+                          ? easeOutMs(distance, speed, motion::kSettleMinMs, kMaxSettleMs)
+                          : static_cast<uint32_t>(std::min(180.0f + distance * 1.2f, 1.0f * kMaxSettleMs));
         pos_.animateTo(to, Curve::EaseOut, ms);
     } else {
         pos_.set(to);
+        clickedItem_ = item;
     }
     invalidate();
 }
 
 void WheelPicker::select(int index, bool animated) {
     if (count_ == 0) return;
+    clicks_ = false;  // set by code: silent
     index = std::clamp(index, 0, count_ - 1);
     long item = index;
     if (wraps) {
@@ -76,10 +85,10 @@ void WheelPicker::select(int index, bool animated) {
     settleOn(item, animated);
 }
 
-void WheelPicker::released(long item) {
+void WheelPicker::released(long item, float velocity) {
     if (!wraps) item = std::clamp<long>(item, 0, count_ - 1);
     int before = selected();
-    settleOn(item, true);
+    settleOn(item, true, velocity);
     if (selected() == before) return;
     if (auto changed = onChange) changed(selected());
 }
@@ -90,6 +99,7 @@ void WheelPicker::touch(const TouchEvent& e) {
     switch (e.phase) {
         case Phase::Down:
             touched_ = true;
+            clicks_ = true;
             moved_ = pos_.running();  // catching a spinning wheel is not a tap
             pos_.stop();
             dragBase_ = pos_.value();
@@ -124,10 +134,20 @@ void WheelPicker::touch(const TouchEvent& e) {
             if (std::abs(e.vy) > motion::kScrollMinFlick) {
                 rest = Animated::decayRest(rest, -e.vy, motion::kScrollDecayPerMs);
             }
-            released(std::lround(rest / kRow));
+            released(std::lround(rest / kRow), -e.vy);
             break;
         }
     }
+}
+
+// A click for each item that passes the band while the user turns the wheel or it
+// coasts from their flick; at most one a frame.
+void WheelPicker::tick(uint32_t) {
+    long item = std::lround(pos_.value() / kRow);
+    if (!wraps) item = std::clamp<long>(item, 0, std::max(0, count_ - 1));  // no click in the rubber band
+    if (item == clickedItem_) return;
+    clickedItem_ = item;
+    if (clicks_ && (touched_ || pos_.running())) feedback(Feedback::Tap);
 }
 
 void WheelPicker::draw(gfx::Canvas& c) {

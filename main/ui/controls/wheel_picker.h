@@ -39,6 +39,7 @@ public:
     // A touch on a wheel is always the wheel's: a sheet under it must not drag.
     bool locksTouch() const override { return touched_; }
     void touch(const TouchEvent& e) override;
+    void tick(uint32_t nowMs) override;
     void draw(gfx::Canvas& c) override;
 
 private:
@@ -50,10 +51,13 @@ private:
     float dragBase_ = 0;
     bool touched_ = false;
     bool moved_ = false;
+    bool clicks_ = false;     // the motion is the user's: items passing click
+    long clickedItem_ = 0;    // the item in the band at the last tick or jump
 
     std::string labelAt(int index) const;
-    void settleOn(long item, bool animated);
-    void released(long item);
+    // `velocity`: px/s of the scroll position at a release, toward later items.
+    void settleOn(long item, bool animated, float velocity = 0);
+    void released(long item, float velocity = 0);
 };
 
 }  // namespace ui
