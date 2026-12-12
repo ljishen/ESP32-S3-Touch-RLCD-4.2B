@@ -786,6 +786,49 @@ TEST(alarms_one_ring_hands_over_to_the_next_without_the_music) {
     CHECK(!stopAndNext().active);
     run(300);
     CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/wyzs/index.m3u8"));
+
+    // The same when the first is snoozed or silences itself.
+    for (int how = 0; how < 2; ++how) {
+        boot(7, 29, 59);
+        svc::audio::playStation(3);
+        run(300);
+        addAlarm(7, 30, kEveryDay);
+        const int waiting = addAlarm(7, 31, kEveryDay);
+        run(62 * 1000);
+        const size_t plays = host::mediaPlays();
+        if (how == 0) {
+            alarms::snooze();
+            CHECK_EQ(alarms::ringing().alarmId, waiting);
+        } else {
+            run(alarms::kAutoSilenceMs);
+            CHECK_EQ(alarms::ringing().alarmId, waiting);
+        }
+        CHECK_EQ(host::mediaSource(), std::string(""));
+        run(300);
+        CHECK_EQ(host::mediaSource(), std::string(""));
+        CHECK_EQ(host::mediaPlays(), plays);  // not even for a moment
+        CHECK(!stopAndNext().active);
+        run(300);
+        CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/wyzs/index.m3u8"));
+    }
+
+    // And when the timer is what waits.
+    boot(7, 29, 59);
+    svc::audio::playStation(3);
+    run(300);
+    addAlarm(7, 30, kEveryDay);
+    alarms::timer::start(30);
+    run(32 * 1000);
+    CHECK(alarms::snapshot().timer.state == TimerState::Done);
+    const size_t plays = host::mediaPlays();
+    alarms::stopRinging();
+    CHECK(alarms::ringing().kind == alarms::RingKind::Timer);
+    run(300);
+    CHECK_EQ(host::mediaSource(), std::string(""));
+    CHECK_EQ(host::mediaPlays(), plays);
+    CHECK(!stopAndNext().active);
+    run(300);
+    CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/wyzs/index.m3u8"));
 }
 
 TEST(alarms_hourly_chime_does_not_sound_over_an_alarm) {

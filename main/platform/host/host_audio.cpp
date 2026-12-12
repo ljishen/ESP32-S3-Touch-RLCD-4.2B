@@ -25,6 +25,7 @@ struct State {
 
     hal::media::Status media;
     std::string mediaSource;
+    size_t mediaPlays = 0;
     uint32_t fileDurationMs = kDefaultFileMs;
     uint64_t mediaResumedAtMs = 0;  // while Playing: when positionMs was last exact
     uint32_t loadDelayMs = 0;
@@ -86,6 +87,10 @@ int activePcmVoices() {
 
 std::string mediaSource() {
     return g.mediaSource;
+}
+
+size_t mediaPlays() {
+    return g.mediaPlays;
 }
 
 void setMediaDuration(uint32_t durationMs) {
@@ -150,6 +155,7 @@ void play(const std::string& source) {
     g.media.state = g.loadDelayMs != 0 ? State::Loading : State::Playing;
     g.media.durationMs = isStream(source) ? 0 : g.fileDurationMs;
     g.mediaSource = source;
+    ++g.mediaPlays;
     g.mediaResumedAtMs = uptimeMs();
     g.mediaLoadedAtMs = uptimeMs() + g.loadDelayMs;
 }

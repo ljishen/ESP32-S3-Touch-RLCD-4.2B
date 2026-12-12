@@ -64,6 +64,7 @@ void closeWsFromPeer();
 int volume();
 int activePcmVoices();
 std::string mediaSource();                 // what hal::media was asked to play, "" if stopped
+size_t mediaPlays();                       // hal::media::play calls so far; resume() is not one
 void setMediaDuration(uint32_t durationMs);  // fake file length; position follows virtual time
 void setMediaLoadDelay(uint32_t ms);       // how long a source stays Loading after play() (default 0)
 void failMedia(const std::string& error);
