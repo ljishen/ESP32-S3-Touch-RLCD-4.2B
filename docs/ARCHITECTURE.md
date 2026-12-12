@@ -129,6 +129,12 @@ The module runs in WAMR's fast interpreter (`third_party/wamr`, copied by `tools
 
 Apps are written in C against `sdk/rlcd.h` and built by `tools/build_wasm.sh` with wasi-sdk in its own container; `sdk/examples/counter` is the example, and `tests/fixtures/wasm/src` holds the modules that each break one rule for the tests. The built modules are committed, so a normal build needs no wasm compiler. There is no signature check yet: these are apps the owner put on the device.
 
+Installed apps stay on `/data` as a whole: code, icon, any assets and the app's saved data. The microSD card is not a place to install or run them from, and the App Store is to keep it that way:
+- it is slow for this: only D0 is wired, so the bus is 1 bit wide, and the S3's SD host cannot DMA into PSRAM, so a read into a PSRAM buffer goes 512 bytes at a time through a bounce buffer;
+- it can go away or change: there is no card-detect line (a pulled card is found by polling its status), and a card edited on another computer would change code that was checked when it was installed;
+- it is not needed: modules are at most `kMaxModuleBytes`, and 1-bit assets are small (a 128 × 128 sprite is 2 KB), so `/data` holds many apps.
+At most, the card may carry a package to install, which is copied into `/data` and checked there.
+
 ## HAL (`hal/hal.h`)
 
 Free functions grouped by namespace, implemented once per platform:
