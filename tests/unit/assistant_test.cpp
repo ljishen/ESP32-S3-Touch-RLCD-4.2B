@@ -663,6 +663,33 @@ TEST(assistant_serves_mcp_requests_during_a_conversation) {
     CHECK(assistant::snapshot().state == State::Listening);
 }
 
+TEST(assistant_ends_after_the_reply_when_music_is_lined_up) {
+    boot(boundReply());
+    converse();
+    pushStt("播放电台");
+    pushTts("start");
+    pushTts("sentence_start", "% self.music.control");
+    host::pushIncoming({false, R"({"session_id":"sess-1","type":"mcp","payload":{"jsonrpc":"2.0","id":3,
+        "method":"tools/call","params":{"name":"self.music.control","arguments":{"action":"play_radio","station":1}}}})"});
+    pushTts("sentence_start", "好的，经济之声。");
+    host::pushIncoming({true, "reply"});
+    run(100);
+    CHECK_EQ(host::mediaSource(), std::string(""));  // the station waits for the reply
+    // A long reply is not cut short: the farewell's time limit does not apply.
+    run(10000);
+    pushTts("sentence_start", "接下来介绍一下这个节目。");
+    host::pushIncoming({true, "more"});
+    run(10000);
+    CHECK(assistant::inConversation());
+    CHECK(assistant::snapshot().state == State::Speaking);
+    pushTts("stop");
+    run(900);
+    CHECK(!assistant::inConversation());
+    CHECK_EQ(service.texts("listen").size(), 1u);  // no second turn
+    run(300);
+    CHECK_EQ(host::mediaSource(), std::string("http://ngcdn001.cnr.cn/live/jjzs/index.m3u8"));
+}
+
 TEST(assistant_gives_way_to_a_ringing_timer) {
     boot(boundReply());
     converse();

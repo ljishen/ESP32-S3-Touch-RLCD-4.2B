@@ -1,6 +1,7 @@
 #include "svc/mcp.h"
 
 #include <algorithm>
+#include <array>
 #include <initializer_list>
 #include <mutex>
 #include <vector>
@@ -29,7 +30,7 @@ constexpr int kInternalError = -32603;
 
 std::mutex gMutex;
 std::vector<Tool> gTools;
-std::function<void(const std::string&)> gOpenApp;
+std::function<void(const std::string&, const std::string&)> gOpenApp;
 
 Json reply(const Json& id, const char* member, Json value) {
     Json out = Json::object();
@@ -66,7 +67,7 @@ std::string check(const Json& schema, const Json& arguments) {
     return "";
 }
 
-Json callTool(const Json& id, const Json& params) {
+Json callTool(const Json& id, const Json& params, bool* endsConversation) {
     if (!params["name"].isString()) return failure(id, kInvalidParams, "Missing tool name");
     Tool tool;
     {
@@ -84,6 +85,7 @@ Json callTool(const Json& id, const Json& params) {
     if (!tool.handler) return failure(id, kInternalError, "Tool has no handler");
 
     const Result result = tool.handler(arguments);
+    if (endsConversation != nullptr) *endsConversation = result.endsConversation;
     Json content = Json::array();
     content.push(Json::object().set("type", "text").set("text", result.text));
     return reply(id, "result", Json::object().set("content", content).set("isError", result.isError));
@@ -203,17 +205,47 @@ Result musicControl(const Json& args) {
     // Playback waits for the conversation to end, so report what is lined up.
     const audio::NowPlaying now = audio::snapshot();
     if (now.source == audio::Source::None) return {"There is nothing to play", true};
-    return {Json::object().set("title", now.title).set("detail", now.subtitle).dump()};
+    return {Json::object().set("title", now.title).set("detail", now.subtitle).dump(), false, action != "pause"};
 }
 
+// What self.screen.open offers, and the app and route each one opens. The
+// names say what the user sees: the Home app's id would be read as the app grid.
+struct Screen {
+    const char* name;
+    const char* app;  // "" the app grid, "standby" StandBy
+    std::array<const char*, 3> pages;  // routes, nullptr past the last
+};
+constexpr Screen kScreens[] = {
+    {"home_screen", "", {}},
+    {"standby", "standby", {}},
+    {"clock", "clock", {"alarm", "stopwatch", "timer"}},
+    {"calendar", "calendar", {}},
+    {"weather", "weather", {}},
+    {"photos", "photos", {}},
+    {"music", "music", {"library", "radio"}},
+    {"smart_home", "home", {}},
+    {"calculator", "calculator", {}},
+    {"settings", "settings", {"wifi", "language"}},
+};
+
 Result screenOpen(const Json& args) {
-    std::function<void(const std::string&)> open;
+    const std::string& name = args["app"].asString();
+    const std::string& page = args["page"].asString();
+    const Screen* screen = std::find_if(std::begin(kScreens), std::end(kScreens),
+                                        [&](const Screen& s) { return name == s.name; });
+    if (screen == std::end(kScreens)) return {"Unknown screen: " + name, true};
+    const bool known = std::any_of(screen->pages.begin(), screen->pages.end(),
+                                   [&](const char* p) { return p != nullptr && page == p; });
+    if (!page.empty() && !known) {
+        return {name + " has no page " + page, true};
+    }
+    std::function<void(const std::string&, const std::string&)> open;
     {
         std::lock_guard lock(gMutex);
         open = gOpenApp;
     }
     if (!open) return {"The screen is not available", true};
-    sys::post([open, app = args["app"].asString()] { open(app); });
+    sys::post([open, app = std::string(screen->app), page] { open(app, page); });
     return {"Opened"};
 }
 
@@ -248,7 +280,7 @@ void add(Tool tool) {
     gTools.push_back(std::move(tool));
 }
 
-void setOpenApp(std::function<void(const std::string& app)> open) {
+void setOpenApp(std::function<void(const std::string& app, const std::string& route)> open) {
     std::lock_guard lock(gMutex);
     gOpenApp = std::move(open);
 }
@@ -269,7 +301,9 @@ void addDeviceTools() {
                 {"hour", "minute"}),
          alarmAdd});
     add({"self.alarm.list", "List the alarms with their ids.", schema(), alarmList});
-    add({"self.alarm.remove", "Remove an alarm by the id from self.alarm.list.",
+    add({"self.alarm.remove",
+         "Remove an alarm by the id from self.alarm.list. Remove only the alarms the user asked for; "
+         "when it is unclear which, ask.",
          schema({{"id", integer(1, 1000000)}}, {"id"}), alarmRemove});
     add({"self.timer.start", "Start the countdown timer, replacing a running one.",
          schema({{"seconds", integer(1, static_cast<int>(alarms::kMaxTimerSeconds))}}, {"seconds"}), timerStart});
@@ -279,14 +313,27 @@ void addDeviceTools() {
     for (size_t i = 0; i < radio.size(); ++i) stations += (i == 0 ? "" : ", ") + std::to_string(i) + " " + radio[i].name;
     add({"self.music.control",
          "Control music. play and pause act on the current song or station, next and previous move through it, "
-         "play_radio starts a radio station (the last one when station is omitted). Sound starts after this "
-         "conversation ends. Stations: " + stations + ".",
+         "play_radio starts a radio station (the last one when station is omitted). When an action other "
+         "than pause succeeds, the conversation ends once the reply has been spoken, and the sound starts "
+         "then. Stations: " + stations + ".",
          schema({{"action", oneOf({"play", "pause", "next", "previous", "play_radio"})},
                  {"station", integer(0, static_cast<int>(radio.size()) - 1)}},
                 {"action"}),
          musicControl});
-    add({"self.screen.open", "Show an app on the device's screen.",
-         schema({{"app", oneOf({"clock", "calendar", "weather", "photos", "music", "home", "calculator", "settings"})}},
+    Json screens = Json::array(), pages = Json::array();
+    for (const Screen& screen : kScreens) {
+        screens.push(screen.name);
+        for (const char* page : screen.pages) {
+            if (page != nullptr) pages.push(page);
+        }
+    }
+    add({"self.screen.open",
+         "Show a screen on the device. home_screen is the grid of app icons (主屏幕, 桌面), standby the clock "
+         "shown when the device is locked (待机, 锁屏), smart_home the app with the indoor temperature and humidity "
+         "(家居). page opens part of an app: alarm, stopwatch or timer in clock; library or radio in music; "
+         "wifi or language in settings.",
+         schema({{"app", Json::object().set("type", "string").set("enum", screens)},
+                 {"page", Json::object().set("type", "string").set("enum", pages)}},
                 {"app"}),
          screenOpen});
     add({"self.display.set_appearance", "Switch the display between light, dark and automatic (dark at night).",
@@ -295,7 +342,8 @@ void addDeviceTools() {
          schema(), weatherGet});
 }
 
-Json handle(const Json& request) {
+Json handle(const Json& request, bool* endsConversation) {
+    if (endsConversation != nullptr) *endsConversation = false;
     const Json& id = request["id"];
     const std::string& method = request["method"].asString();
     // Notifications are never answered.
@@ -318,7 +366,7 @@ Json handle(const Json& request) {
         }
         return reply(id, "result", Json::object().set("tools", tools));
     }
-    if (method == "tools/call") return callTool(id, request["params"]);
+    if (method == "tools/call") return callTool(id, request["params"], endsConversation);
     return failure(id, kNotFound, "Method not implemented");
 }
 

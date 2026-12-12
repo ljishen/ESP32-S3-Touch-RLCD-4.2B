@@ -78,6 +78,7 @@ struct Session {
     bool heard = false;        // speech was recognised since the microphone opened
     bool stopPending = false;  // reply finished at the service, still playing here
     bool exiting = false;      // the user said goodbye: leave once the farewell is spoken
+    bool endAfterReply = false;  // music lined up: leave once the reply is spoken
     uint32_t since = 0;        // start of the Hello wait, or of listening
     uint32_t stopAt = 0, audioAt = 0, receivedAt = 0, exitAt = 0;
     std::deque<std::string> backlog;  // audio the playback queue had no room for yet
@@ -284,7 +285,10 @@ void onText(const std::string& text) {
         return;
     }
     if (type == "mcp") {
-        const core::Json reply = mcp::handle(m["payload"]);
+        bool leave = false;
+        const core::Json reply = mcp::handle(m["payload"], &leave);
+        // Music waits for the conversation: end it once the reply has been spoken.
+        if (leave) s.endAfterReply = true;
         if (!reply.isNull()) s.socket->sendText(protocol::mcpReply(s.id, reply));
         return;
     }
@@ -334,11 +338,11 @@ bool receive() {
         const int result = s.socket->receive(message, i == 0 ? kReceiveMs : 0);
         if (result == 0) break;
         if (result < 0) {
-            if (!s.exiting) {
+            if (!s.exiting && !s.endAfterReply) {
                 finish(L("对话中断了", "The conversation was interrupted"));
                 return false;
             }
-            // The service hung up after its goodbye: let what is queued play out.
+            // The service hung up after its goodbye or the music reply: let what is queued play out.
             s.socket.reset();
             setCapturing(false);
             s.stopPending = true;
@@ -369,7 +373,7 @@ void talk() {
     drainBacklog();
     if (s.stopPending && reached(s.stopAt, kStopGraceMs) && reached(s.audioAt, kTailMs) &&
         s.backlog.empty() && !hal::voice::speaking()) {
-        if (s.exiting || !s.socket) return finish("");
+        if (s.exiting || s.endAfterReply || !s.socket) return finish("");
         listen();
     }
     if (s.exiting && reached(s.exitAt, kFarewellMs)) return finish("");

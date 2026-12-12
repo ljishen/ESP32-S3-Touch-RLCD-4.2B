@@ -217,6 +217,14 @@ TEST(mcp_music_control_drives_the_player) {
     svc::audio::stop();
     call("self.music.control", Json::object().set("action", "play_radio"));
     CHECK_EQ(svc::audio::snapshot().index, 2);
+    // What is lined up asks for the conversation to end; pausing does not.
+    bool ends = false;
+    mcp::handle(request(8, "tools/call", Json::object().set("name", "self.music.control")
+                                             .set("arguments", Json::object().set("action", "play_radio"))), &ends);
+    CHECK(ends);
+    mcp::handle(request(9, "tools/call", Json::object().set("name", "self.music.control")
+                                             .set("arguments", Json::object().set("action", "pause"))), &ends);
+    CHECK(!ends);
     // A station saved by a firmware with a longer list: the last one now.
     svc::audio::stop();
     svc::settings::setInt(svc::settings::key::kLastStation, 15);
@@ -228,13 +236,38 @@ TEST(mcp_screen_open_goes_through_the_shell_hook_on_the_ui_turn) {
     boot();
     mcp::setOpenApp({});
     CHECK(text(call("self.screen.open", Json::object().set("app", "weather")))[0] == '!');
-    std::vector<std::string> opened;
-    mcp::setOpenApp([&](const std::string& app) { opened.push_back(app); });
+    std::vector<std::pair<std::string, std::string>> opened;
+    mcp::setOpenApp([&](const std::string& app, const std::string& route) { opened.emplace_back(app, route); });
     CHECK_EQ(text(call("self.screen.open", Json::object().set("app", "weather"))), std::string("Opened"));
     CHECK(opened.empty());  // posted, not called from the session's thread
     sys::runPending();
     CHECK_EQ(opened.size(), 1u);
-    CHECK_EQ(opened[0], std::string("weather"));
+    CHECK_EQ(opened[0].first, std::string("weather"));
+    CHECK_EQ(opened[0].second, std::string(""));
+    mcp::setOpenApp({});
+}
+
+TEST(mcp_screen_open_names_the_screens_and_their_pages) {
+    boot();
+    std::vector<std::pair<std::string, std::string>> opened;
+    mcp::setOpenApp([&](const std::string& app, const std::string& route) { opened.emplace_back(app, route); });
+    // The app grid, StandBy and the Home app are told apart (the app's id is "home").
+    const std::pair<const char*, const char*> screens[] = {{"home_screen", ""}, {"standby", "standby"}, {"smart_home", "home"}};
+    for (const auto& [name, app] : screens) {
+        CHECK_EQ(text(call("self.screen.open", Json::object().set("app", name))), std::string("Opened"));
+    }
+    CHECK_EQ(errorCode(call("self.screen.open", Json::object().set("app", "home"))), -32602);
+    // Pages go to the app as its route; a page of another app is refused.
+    const std::pair<const char*, const char*> pages[] = {{"clock", "timer"}, {"clock", "stopwatch"}, {"music", "radio"}, {"settings", "wifi"}};
+    for (const auto& [app, page] : pages) {
+        CHECK_EQ(text(call("self.screen.open", Json::object().set("app", app).set("page", page))), std::string("Opened"));
+    }
+    CHECK_EQ(text(call("self.screen.open", Json::object().set("app", "weather").set("page", "timer"))),
+             std::string("!weather has no page timer"));
+    sys::runPending();
+    const std::vector<std::pair<std::string, std::string>> expected = {
+        {"", ""}, {"standby", ""}, {"home", ""}, {"clock", "timer"}, {"clock", "stopwatch"}, {"music", "radio"}, {"settings", "wifi"}};
+    CHECK(opened == expected);
     mcp::setOpenApp({});
 }
 
