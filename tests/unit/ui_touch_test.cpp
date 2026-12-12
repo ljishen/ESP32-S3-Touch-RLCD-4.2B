@@ -144,6 +144,18 @@ TEST(ui_touch_velocity_tracks_a_steady_drag) {
     CHECK(std::fabs(t.outer.last.vx) < 10);
 }
 
+// Two samples in one millisecond: the second one's travel is not lost, it counts
+// with the next sample (the shell's edge gestures once dropped it).
+TEST(ui_touch_velocity_keeps_travel_of_a_repeated_timestamp) {
+    ui::VelocityTracker v;
+    v.start({0, 0}, 0);
+    for (uint32_t t = 10; t <= 200; t += 10) v.add({static_cast<int>(t), 0}, t);  // 1000 px/s
+    v.add({205, 0}, 200);  // same millisecond, 5 px further
+    CHECK_EQ(v.last().x, 200);
+    v.add({215, 0}, 210);  // 15 px in 10 ms: 1500 px/s
+    CHECK(v.vx() > 1100);
+}
+
 TEST(ui_touch_prefilter_consumes_and_cancels) {
     Tree t;
     bool claim = false;

@@ -1,6 +1,5 @@
 #include "sys/shell/gestures.h"
 
-#include <cmath>
 #include <cstdlib>
 
 #include "ui/metrics.h"
@@ -9,13 +8,6 @@
 namespace sys::shell {
 
 namespace m = ui::metrics;
-
-namespace {
-// The touch dispatcher's smoothing and lift rule (ui/touch_dispatch.cpp), so the
-// shell and the views agree on what a flick is.
-constexpr float kVelocityTauMs = 30.0f;
-constexpr uint32_t kLiftGraceMs = 20;
-}  // namespace
 
 Edge EdgeRecognizer::edgeAt(core::Point p) {
     if (p.y >= m::kScreenHeight - m::kBottomGestureZone) return Edge::Bottom;
@@ -28,17 +20,7 @@ Edge EdgeRecognizer::edgeAt(core::Point p) {
 }
 
 void EdgeRecognizer::emit(EdgePan::Phase phase, core::Point pos) {
-    if (onPan) onPan({candidate_, phase, pos, start_, vx_, vy_});
-}
-
-void EdgeRecognizer::track(core::Point p, uint32_t timeMs) {
-    if (uint32_t dt = timeMs - lastMs_; dt > 0) {
-        float blend = 1.0f - std::exp(-static_cast<float>(dt) / kVelocityTauMs);
-        vx_ += blend * ((p.x - last_.x) * 1000.0f / dt - vx_);
-        vy_ += blend * ((p.y - last_.y) * 1000.0f / dt - vy_);
-        lastMs_ = timeMs;
-    }
-    last_ = p;
+    if (onPan) onPan({candidate_, phase, pos, start_, velocity_.vx(), velocity_.vy()});
 }
 
 bool EdgeRecognizer::feed(const hal::touch::Sample& s) {
@@ -46,16 +28,8 @@ bool EdgeRecognizer::feed(const hal::touch::Sample& s) {
     if (!s.down) {
         bool wasClaimed = claimed_;
         if (claimed_) {
-            // A finger that stopped before it lifted is not flicking, whether the
-            // panel kept reporting the resting point or went quiet.
-            if (p != last_) {
-                track(p, s.timeMs);
-            } else if (s.timeMs - lastMs_ > kLiftGraceMs) {
-                float keep = std::exp(-static_cast<float>(s.timeMs - lastMs_ - kLiftGraceMs) / kVelocityTauMs);
-                vx_ *= keep;
-                vy_ *= keep;
-            }
-            emit(EdgePan::Phase::End, last_);
+            velocity_.lift(p, s.timeMs);
+            emit(EdgePan::Phase::End, p);
         }
         contact_ = claimed_ = false;
         candidate_ = Edge::None;
@@ -64,12 +38,11 @@ bool EdgeRecognizer::feed(const hal::touch::Sample& s) {
     if (!contact_) {
         contact_ = true;
         candidate_ = edgeAt(p);
-        start_ = last_ = p;
-        lastMs_ = s.timeMs;
-        vx_ = vy_ = 0;
+        start_ = p;
+        velocity_.start(p, s.timeMs);
         return false;
     }
-    track(p, s.timeMs);
+    velocity_.add(p, s.timeMs);
     if (claimed_) {
         emit(EdgePan::Phase::Move, p);
         return true;

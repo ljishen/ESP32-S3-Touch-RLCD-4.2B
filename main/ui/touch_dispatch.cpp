@@ -14,6 +14,32 @@ constexpr uint32_t kLiftGraceMs = 20;
 
 }  // namespace
 
+void VelocityTracker::start(core::Point p, uint32_t timeMs) {
+    last_ = p;
+    lastMs_ = timeMs;
+    vx_ = vy_ = 0;
+}
+
+void VelocityTracker::add(core::Point p, uint32_t timeMs) {
+    uint32_t dt = timeMs - lastMs_;
+    if (dt == 0) return;
+    float blend = 1.0f - std::exp(-static_cast<float>(dt) / kVelocityTauMs);
+    vx_ += blend * (static_cast<float>(p.x - last_.x) * 1000.0f / dt - vx_);
+    vy_ += blend * (static_cast<float>(p.y - last_.y) * 1000.0f / dt - vy_);
+    last_ = p;
+    lastMs_ = timeMs;
+}
+
+void VelocityTracker::lift(core::Point p, uint32_t timeMs) {
+    if (p != last_) {
+        add(p, timeMs);
+    } else if (timeMs - lastMs_ > kLiftGraceMs) {
+        float keep = std::exp(-static_cast<float>(timeMs - lastMs_ - kLiftGraceMs) / kVelocityTauMs);
+        vx_ *= keep;
+        vy_ *= keep;
+    }
+}
+
 void TouchDispatcher::setRoot(View* root) {
     cancel();
     root_ = root;
@@ -25,8 +51,8 @@ TouchEvent TouchDispatcher::eventFor(const View* view, TouchEvent::Phase phase,
     e.phase = phase;
     e.pos = view->fromScreen(screen);
     e.start = view->fromScreen(start_);
-    e.vx = vx_;
-    e.vy = vy_;
+    e.vx = velocity_.vx();
+    e.vy = velocity_.vy();
     e.timeMs = timeMs;
     e.downTimeMs = downMs_;
     return e;
@@ -49,18 +75,8 @@ void TouchDispatcher::offerSteal(TouchEvent::Phase phase, core::Point screen, ui
     }
 }
 
-void TouchDispatcher::track(core::Point screen, uint32_t timeMs) {
-    uint32_t dt = timeMs - lastMs_;
-    if (dt == 0) return;
-    float blend = 1.0f - std::exp(-static_cast<float>(dt) / kVelocityTauMs);
-    vx_ += blend * (static_cast<float>(screen.x - last_.x) * 1000.0f / dt - vx_);
-    vy_ += blend * (static_cast<float>(screen.y - last_.y) * 1000.0f / dt - vy_);
-    last_ = screen;
-    lastMs_ = timeMs;
-}
-
 void TouchDispatcher::cancel() {
-    if (down_ && !ignoring_) deliver(TouchEvent::Phase::Cancel, last_, lastMs_);
+    if (down_ && !ignoring_) deliver(TouchEvent::Phase::Cancel, velocity_.last(), velocity_.lastMs());
     target_ = nullptr;
     ignoring_ = down_;
 }
@@ -74,14 +90,7 @@ void TouchDispatcher::feed(const hal::touch::Sample& sample) {
 
     if (!sample.down) {
         if (down_ && !ignoring_) {
-            if (pos != last_) {
-                track(pos, sample.timeMs);
-            } else if (sample.timeMs - lastMs_ > kLiftGraceMs) {
-                float keep = std::exp(-static_cast<float>(sample.timeMs - lastMs_ - kLiftGraceMs) /
-                                      kVelocityTauMs);
-                vx_ *= keep;
-                vy_ *= keep;
-            }
+            velocity_.lift(pos, sample.timeMs);
             deliver(TouchEvent::Phase::Up, pos, sample.timeMs);
         }
         down_ = false;
@@ -97,9 +106,9 @@ void TouchDispatcher::feed(const hal::touch::Sample& sample) {
 
     if (!down_) {
         down_ = true;
-        start_ = last_ = pos;
-        downMs_ = lastMs_ = sample.timeMs;
-        vx_ = vy_ = 0;
+        start_ = pos;
+        downMs_ = sample.timeMs;
+        velocity_.start(pos, sample.timeMs);
         View* root = root_.get();
         if (root == nullptr) return;
         root->layoutIfNeeded();
@@ -111,8 +120,8 @@ void TouchDispatcher::feed(const hal::touch::Sample& sample) {
 
     // A resting finger keeps reporting the same point: let the velocity decay
     // but do not bother the view.
-    bool moved = pos != last_;
-    track(pos, sample.timeMs);
+    bool moved = pos != velocity_.last();
+    velocity_.add(pos, sample.timeMs);
     if (!moved) return;
     deliver(TouchEvent::Phase::Move, pos, sample.timeMs);
     offerSteal(TouchEvent::Phase::Move, pos, sample.timeMs);

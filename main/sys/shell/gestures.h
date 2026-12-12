@@ -7,6 +7,7 @@
 
 #include "core/geom.h"
 #include "hal/hal.h"
+#include "ui/touch_dispatch.h"
 
 namespace sys::shell {
 
@@ -57,14 +58,10 @@ public:
 private:
     Edge candidate_ = Edge::None;
     core::Point start_;
-    core::Point last_;
-    uint32_t lastMs_ = 0;
-    float vx_ = 0;
-    float vy_ = 0;
+    ui::VelocityTracker velocity_;
     bool contact_ = false;
     bool claimed_ = false;
 
-    void track(core::Point pos, uint32_t timeMs);
     void emit(EdgePan::Phase phase, core::Point pos);
 };
 
