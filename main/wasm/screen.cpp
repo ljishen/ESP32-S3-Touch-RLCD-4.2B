@@ -171,9 +171,11 @@ private:
 
 void registerConsole() {
     sys::console::addStateHook([](sys::console::Fields& f) { f.text("wasmError", gLastError); });
-    // After a package was copied into or removed from /data/apps.
+    // After a package was copied into or removed from /data/apps. Answers when
+    // the read has started; `state` shows appsScanning until it is done.
     sys::console::registerCommand("rescan", [](const sys::console::Args&, sys::console::Writer& out) {
-        out.line(installApps() ? "OK" : "ERR /data/apps cannot be listed");
+        rescanApps();
+        out.line("OK");
     });
 }
 

@@ -4,11 +4,15 @@
 #include <cctype>
 #include <cstdio>
 #include <deque>
+#include <memory>
 #include <string>
+#include <utility>
 
 #include "core/json.h"
 #include "hal/storage.h"
 #include "sys/app.h"
+#include "sys/console.h"
+#include "sys/runtime.h"
 #include "wasm/screen.h"
 
 namespace wasm {
@@ -218,21 +222,20 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
     return true;
 }
 
-bool installApps() {
-    static bool registered = false;
-    if (!registered) {
-        registered = true;
-        registerConsole();
-    }
-    // The table and running apps point at these for the rest of the program; a
-    // deque never moves them. A package read again unchanged is reused; an updated
-    // one is added, and the old one stays for an app still running on it: never
-    // freed, a few hundred bytes for each version installed until the next boot.
-    static std::deque<Package> packages;
+namespace {
+
+// What one read of kAppsDir found.
+struct Scan {
+    bool listed = false;
+    std::vector<Package> packages;  // in order of id
+};
+
+Scan scanApps() {
+    Scan scan;
     std::vector<hal::fs::Entry> entries;
-    if (!hal::fs::list(kAppsDir, entries)) return false;
+    if (!hal::fs::list(kAppsDir, entries)) return scan;
+    scan.listed = true;
     std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
-    std::vector<sys::AppInfo> rows;
     for (const hal::fs::Entry& entry : entries) {
         if (!entry.directory) continue;
         Package package;
@@ -242,6 +245,20 @@ bool installApps() {
             std::fprintf(stderr, "wasm: %s: %s\n", dir.c_str(), error.c_str());
             continue;
         }
+        scan.packages.push_back(std::move(package));
+    }
+    return scan;
+}
+
+// Puts what a scan found in the app table. UI thread, or before sys::boot().
+void applyScan(std::vector<Package> found) {
+    // The table and running apps point at these for the rest of the program; a
+    // deque never moves them. A package read again unchanged is reused; an updated
+    // one is added, and the old one stays for an app still running on it: never
+    // freed, a few hundred bytes for each version installed until the next boot.
+    static std::deque<Package> packages;
+    std::vector<sys::AppInfo> rows;
+    for (Package& package : found) {
         auto same = std::find_if(packages.begin(), packages.end(), [&](const Package& known) {
             return known.dir == package.dir && known.version == package.version && known.nameZh == package.nameZh &&
                    known.nameEn == package.nameEn && known.glyphBits == package.glyphBits;
@@ -258,7 +275,54 @@ bool installApps() {
                         .followsLanguage = true});
     }
     sys::setInstalledApps(std::move(rows));
+}
+
+// One scan at a time: rescans asked for while one runs make one more scan
+// after it, never a worker job each. UI thread only.
+bool gScanning = false;
+bool gScanAgain = false;
+std::string gScanError;  // why the last rescan left the table as it was, "" when it did not
+
+void registerOnce() {
+    static bool registered = false;
+    if (registered) return;
+    registered = true;
+    registerConsole();
+    sys::console::addStateHook([](sys::console::Fields& f) {
+        f.flag("appsScanning", gScanning);
+        f.text("appsScanError", gScanError);
+    });
+}
+
+}  // namespace
+
+bool installApps() {
+    registerOnce();
+    Scan scan = scanApps();
+    if (!scan.listed) return false;
+    applyScan(std::move(scan.packages));
     return true;
+}
+
+void rescanApps() {
+    if (gScanning) {
+        gScanAgain = true;
+        return;
+    }
+    gScanning = true;
+    auto scan = std::make_shared<Scan>();
+    sys::async([scan] { *scan = scanApps(); },
+               [scan] {
+                   gScanning = false;
+                   if (std::exchange(gScanAgain, false)) return rescanApps();  // what it read may be stale
+                   if (!scan->listed) {
+                       gScanError = std::string(kAppsDir) + " cannot be listed";
+                       std::fprintf(stderr, "wasm: %s; the app table is unchanged\n", gScanError.c_str());
+                       return;
+                   }
+                   gScanError.clear();
+                   applyScan(std::move(scan->packages));
+               });
 }
 
 }  // namespace wasm

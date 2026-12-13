@@ -255,7 +255,7 @@ def test_rescan(sim, storage):
     count = rows(sim)["计数"]
     add_copy(storage, "test.zz3", {"zh": "三号", "en": "Three"})
     sim.request("rescan")
-    expect(sim, scene="app", app=COUNTER_ID, homePages=2)
+    expect(sim, scene="app", app=COUNTER_ID, homePages=2, appsScanning=False, appsScanError="")
     tap_row(sim, "加一")
     assert rows(sim)["计数"] == str(int(count) + 1), rows(sim)
     assert home_json(storage)["pages"][1] == ["test.zz2", "test.zz3"], home_json(storage)

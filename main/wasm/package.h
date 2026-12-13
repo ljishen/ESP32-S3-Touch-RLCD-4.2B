@@ -61,10 +61,13 @@ bool readFile(const std::string& virtualPath, size_t maxBytes, std::vector<uint8
 bool parsePbm(const std::vector<uint8_t>& file, int width, int height, std::vector<uint8_t>& bits);
 
 // Puts the packages in kAppsDir in the app table (sys::setInstalledApps), in
-// order of id. Called before sys::boot(), and again (console `rescan`) after
-// packages were added, updated or removed. A package that cannot be read is
+// order of id. Called before sys::boot(). A package that cannot be read is
 // left out with a line on stderr. False, the table untouched, when kAppsDir cannot
 // be listed (it is missing or the file system failed).
 bool installApps();
+// The same after packages were added, updated or removed (console `rescan`),
+// from the UI thread: the packages are read on a worker, then the table changes
+// on the UI thread. Of rescans that overlap, the last one asked for wins.
+void rescanApps();
 
 }  // namespace wasm
