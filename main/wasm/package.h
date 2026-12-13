@@ -2,13 +2,15 @@
 //   manifest.json  {"id": "example.counter", "version": "1.0.0", "api": 1,
 //                   "name": {"zh": "计数器", "en": "Counter"}}
 //                  id       parts of a-z, 0-9 and '-' joined by dots, at least
-//                           one dot (owner.app), at most kMaxIdLength bytes.
-//                           Built-in apps have no dot, so a firmware that adds
-//                           one never takes an installed app's id
+//                           one dot (owner.app), the last part not digits only,
+//                           at most core::kMaxAppIdLength bytes
+//                           (core/app_manifest.h). Built-in apps have no dot,
+//                           so a firmware that adds one never takes an
+//                           installed app's id
 //                  version  the app's own, MAJOR.MINOR.PATCH, to tell releases apart
 //                  api      the lowest host API level the app needs (kApiLevel)
 //                  name     the label under the icon by BCP 47 language tag
-//                           ("zh", "en", "pt-BR"), each 1 to kMaxNameBytes.
+//                           ("zh", "en", "pt-BR"), each 1 to core::kMaxAppNameBytes.
 //                           "en" is required and is shown for a language the
 //                           map lacks; a language the system adds later needs
 //                           only a new key. Chinese is shown from "zh", or
@@ -24,7 +26,6 @@
 
 #include <cstdint>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "gfx/canvas.h"
@@ -36,8 +37,6 @@ inline constexpr const char* kAppsDir = "/data/apps";
 // removes one, so an app built for any level up to this one runs; the import
 // modules keep the suffix of the level that added them (rlcd_*_v1).
 inline constexpr int kApiLevel = 1;
-inline constexpr size_t kMaxIdLength = 32;
-inline constexpr size_t kMaxNameBytes = 48;   // a label under a 92 px wide grid cell
 inline constexpr size_t kMaxManifestBytes = 4096;
 
 struct Package {
@@ -50,8 +49,6 @@ struct Package {
     gfx::Bitmap glyph{};              // points into glyphBits
 };
 
-// An installed app's id: see manifest.json above.
-bool validId(std::string_view id);
 // Reads the manifest and icon of the package in `dir` (a virtual path); the
 // module is read when the app launches. False with the reason in `error`.
 bool readPackage(const std::string& dir, Package& out, std::string& error);

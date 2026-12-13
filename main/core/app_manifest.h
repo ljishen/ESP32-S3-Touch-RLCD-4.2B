@@ -1,0 +1,26 @@
+// The rules an installed app's manifest follows (wasm/package.h documents
+// manifest.json), in core so that services can apply them too.
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+namespace core {
+
+class Json;
+
+inline constexpr size_t kMaxAppIdLength = 32;
+inline constexpr size_t kMaxAppNameBytes = 48;  // a label under a 92 px wide grid cell
+
+// Parts of a-z, 0-9 and '-' joined by dots, at least one dot (owner.app), the
+// last part not digits only (so that <id>.<number> never reads as an id), at
+// most kMaxAppIdLength bytes. Built-in apps have no dot.
+bool validAppId(std::string_view id);
+// MAJOR.MINOR.PATCH, each part 1 to 9 digits without a leading zero.
+bool validAppVersion(std::string_view version);
+// A name map by BCP 47 tag, with "en" required: the Chinese label (from "zh",
+// else a Simplified Chinese tag, else "en") and the English one.
+bool readAppName(const Json& name, std::string& zh, std::string& en);
+
+}  // namespace core

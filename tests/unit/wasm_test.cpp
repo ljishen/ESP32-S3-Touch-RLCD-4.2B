@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "core/app_manifest.h"
 #include "core/l10n.h"
 #include "platform/host/host.h"
 #include "test.h"
@@ -457,12 +458,14 @@ TEST(wasm_package_is_read_and_checked) {
 }
 
 TEST(wasm_ids_have_a_dot) {
-    for (const char* id : {"owner.app", "a.b", "my-co.app-2", "a.b.c", "x2.y", "abcdefghijklmnop.abcdefghijklmno"}) {
-        CHECK(wasm::validId(id));
+    for (const char* id : {"owner.app", "a.b", "my-co.app-2", "a.b.c", "x2.y", "2048.game", "owner.v2",
+                           "abcdefghijklmnop.abcdefghijklmno"}) {
+        CHECK(core::validAppId(id));
     }
+    // The last part is never digits only, which keeps <id>.<number> apart from ids.
     for (const char* id : {"", "counter", ".app", "owner.", "owner..app", "Owner.app", "owner.app_1", "owner app.x",
-                           "owner/app.x", "abcdefghijklmnop.abcdefghijklmnop"}) {
-        CHECK(!wasm::validId(id));
+                           "owner/app.x", "abcdefghijklmnop.abcdefghijklmnop", "owner.2048", "owner.app.3"}) {
+        CHECK(!core::validAppId(id));
     }
     // Built-in apps have no dot, so no installed app can take one's id.
     for (const sys::AppInfo& app : sys::apps()) CHECK(std::strchr(app.id, '.') == nullptr);
