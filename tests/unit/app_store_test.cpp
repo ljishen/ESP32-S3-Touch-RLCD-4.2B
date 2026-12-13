@@ -17,6 +17,7 @@
 #include "svc/store.h"
 #include "sys/app.h"
 #include "sys/runtime.h"
+#include "sys/shell/parts.h"
 #include "test.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/list_screen.h"
@@ -145,6 +146,39 @@ TEST(store_app_installs_and_removes_an_app) {
     rig.run(1000);
     CHECK(st::installed().empty());
     CHECK(rig.has("Install"));
+}
+
+// Removed in the Store app, the app leaves the app table and Home's page (the
+// shell reloads Home when the table changes); /data/home.json no longer names it.
+TEST(store_app_removal_takes_the_app_off_home) {
+    Rig rig;
+    sys::shell::HomeView home;
+    sys::onAppsChanged([&] { home.reload(); });
+    struct Unhook {
+        ~Unhook() { sys::onAppsChanged({}); }  // before home goes, on every way out
+    } unhook;
+    rig.open();
+    CHECK(rig.tap("Counter"));
+    CHECK(rig.tap("Install"));
+    rig.run(1000);
+    CHECK(sys::findApp("example.counter") != nullptr);
+    int page = 0, slot = 0;
+    CHECK(home.layout().find("example.counter", page, slot));
+
+    CHECK(rig.tap("Remove App"));
+    CHECK_EQ(rig.modals.count(), 1u);
+    if (rig.modals.count() != 1) return;
+    auto* alert = static_cast<ui::Alert*>(rig.modals.top());
+    rig.stage.layout();
+    rig.stage.tap(uitest::centre(alert->buttonRect(1)));
+    rig.run(1000);
+    CHECK(st::installed().empty());
+    CHECK(sys::findApp("example.counter") == nullptr);
+    CHECK(!home.layout().find("example.counter", page, slot));
+    std::ifstream saved(rig.root + "/data/home.json");
+    std::stringstream text;
+    text << saved.rdbuf();
+    CHECK(text.str().find("example.counter") == std::string::npos);
 }
 
 TEST(store_app_offers_to_try_again_when_offline) {

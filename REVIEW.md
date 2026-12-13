@@ -66,8 +66,8 @@ Conventions: C++20, no exceptions, no RTTI).
   `RESERVE_INTERNAL=98304`: allocations of 2 KB or more go to PSRAM. Flag new internal-only allocations
   (`MALLOC_CAP_INTERNAL`, `MALLOC_CAP_DMA`, static `.bss` arrays without `EXT_RAM_BSS_ATTR`), and any change to the
   Wi-Fi/lwIP/mbedTLS buffer settings without a board measurement during a TLS transfer.
-- Floors in `tests/board/test_board.py` `step_memory` (run with the installed counter app open; the step fails
-  when the board lacks it): `INTERNAL_FLOOR = 32 KiB` on the least-ever internal free (`internal_min`),
+- Floors in `tests/board/test_board.py` `step_memory` (run with the installed counter app open; the step installs
+  it from the store when the board lacks it): `INTERNAL_FLOOR = 32 KiB` on the least-ever internal free (`internal_min`),
   `PSRAM_FLOOR = 4 MiB` on PSRAM free and least-ever free (`psram_min`), `ui_stack_left >= 2048`,
   `worker_stack_left >= 1024`, every task >= 400 B. Lowering a floor is `important` unless the commit explains why with numbers.
 - App image must fit the `ota_0`/`ota_1` slot in `partitions.csv` (`tools/review.sh` fails above its `image_limit_pct`). Report the new size when a change adds a library or asset.

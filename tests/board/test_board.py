@@ -4,11 +4,12 @@
     tools/env.sh python tests/board/test_board.py [--alarm] [step ...]
 
 (tools/env.sh runs it in the project's container, which has pyserial and the
-serial port.) The board must have been set up once: joined to Wi-Fi, past the welcome
-screens, with sdk/examples/counter in /data/apps/example.counter. The test restarts it, walks the shell and every app with touches and
-the console's test hooks, and reads the board's own diagnostics. Each step
-passes or fails by itself; captures go to build/board/shots/ and are meant to
-be looked at.
+serial port.) The board must have been set up once: joined to Wi-Fi, past the
+welcome screens. The test restarts it, walks the shell and every app with
+touches and the console's test hooks, and reads the board's own diagnostics.
+A board without the counter app gets it from the store. Each step passes or
+fails by itself; captures go to build/board/shots/ and are meant to be looked
+at.
 
 --alarm also rings a real alarm, which takes up to a minute and leaves a
 switched-off alarm named "Test" in the Clock app's list.
@@ -37,7 +38,7 @@ RING_STOP_ONLY, RING_STOP = (200, 236), (284, 236)
 # now. TLS and the Wi-Fi driver need tens of kilobytes of internal RAM at once.
 INTERNAL_FLOOR = 32 * 1024
 PSRAM_FLOOR = 4 * 1024 * 1024
-# The installed app step_memory runs; the board must have sdk/examples/counter in /data/apps/example.counter.
+# The installed app step_memory runs, installed from the store when the board does not have it.
 INSTALLED_APP = "example.counter"
 
 
@@ -240,14 +241,33 @@ def step_idle(board):
     assert frames == 0, f"{frames} frames presented while idle"
 
 
+def install_from_store(board):
+    """Installs INSTALLED_APP from the store, the way the Store app does."""
+    for line in ("store refresh", f"store install {INSTALLED_APP}"):
+        board.request(line)
+        # The store gives up on a file only after kGiveUpMs (180 s) without a byte (svc/store.cpp).
+        state = wait_state(board, timeout=600.0, storePhase="idle")
+        assert state["storeFailure"] == "none", f"{line!r}: {state['storeFailure']}"
+    print(f"    installed {INSTALLED_APP} from the store: {state['storeInstalled']}")
+
+
 def open_installed_app(board):
-    """Opens INSTALLED_APP and waits until it has drawn its own rows."""
+    """Opens INSTALLED_APP, from the store if the board does not have it, and waits until it has drawn its own rows."""
     try:
         board.request(f"open {INSTALLED_APP}")
     except CommandError:
-        # Without it the floors below would be measured with no installed app running.
-        raise AssertionError(f"the board has no app {INSTALLED_APP} (not in /data/apps, or its package was refused at "
-                             "boot: see the boot log)")
+        install_from_store(board)
+        # The new package joins the app table on the next rescan, which runs on the UI thread.
+        deadline = time.monotonic() + 15.0
+        while True:
+            try:
+                board.request(f"open {INSTALLED_APP}")
+                break
+            except CommandError:
+                # Without it the floors below would be measured with no installed app running.
+                assert time.monotonic() < deadline, (f"{INSTALLED_APP} is installed but cannot be opened (its "
+                                                     "package was refused: see the board's log)")
+                time.sleep(0.5)
     wait_state(board, scene="app", app=INSTALLED_APP, depth=1)
     # The module compiles on hal::compute's task, apart from the workers.
     # An app that fails to load quits, and its screen with it.
