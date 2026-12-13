@@ -160,7 +160,8 @@ inject banner [critical] [icon=NAME] TITLE|MESSAGE | ring alarm|timer | timer SE
 row TITLE|#INDEX | rows    where a row of the list on the app's top screen is (a tab's list in Music), for scripts that tap rows
 rescan                    reads /data/apps again on a worker after packages were added, updated or removed; OK once started,
                           done when `state` shows appsScanning false (appsScanError says why the table was left as it was);
-                          appsPackages counts the packages held by the table or a running app
+                          appsPackages counts the packages held by the table or a running app,
+                          appsPackagesMade those read into new ones since boot (boot's read included; a rescan adds only what changed)
 ```
 
 The simulator (`sim/main.cpp`, `sim/world.cpp`) adds what only a fake world can do:

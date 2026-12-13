@@ -9,8 +9,9 @@ tests/fixtures/wasm (one loops forever, one pushes a screen on every tap), three
 more copies of the counter (one with the id "clock", which has no dot as a
 built-in app's; test.zz1, which fills Home's first page; test.zz2, which opens a
 second) and one with a broken manifest. test_rescan adds and removes packages
-while the simulator runs and has it read them again; test_replaced_package_is_freed
-updates the open test.zz1 and checks its old package goes once it closes. Rows are found with `row TITLE` and read
+while the simulator runs and has it read them again, one of them updated while it
+runs; test_replaced_package_is_freed updates the open test.zz1 and checks its old
+package goes once it closes. Rows are found with `row TITLE` and read
 back with `rows`. The last scenario starts the simulator again on a layout that
 moves test.zz2, left in home.json.new as an interrupted save leaves it. Captures go to build/host/shots/installed/.
 """
@@ -284,6 +285,26 @@ def test_rescan(sim, storage):
     expect(sim, homePages=2)
     assert home_json(storage)["pages"][1] == ["test.zz2"], home_json(storage)
     assert opens(sim, "test.zz2")
+    sim.advance(600)
+    # Updated while open to another module: it goes on running the old version,
+    # the packages that did not change are reused, and the next launch runs the new one.
+    assert "计数" in rows(sim), rows(sim)
+    made = sim.state()["appsPackagesMade"]
+    package = os.path.join(storage, "data", "apps", "test.zz2")
+    shutil.copy(os.path.join(FIXTURES, "deep.wasm"), os.path.join(package, "app.wasm"))
+    with open(os.path.join(package, "manifest.json"), "w") as f:
+        json.dump({"id": "test.zz2", "version": "1.0.1", "api": 1, "name": {"en": "Two"}}, f)
+    sim.request("rescan")
+    expect(sim, app="test.zz2", appsPackagesMade=made + 1)
+    count = int(rows(sim)["计数"])
+    tap_row(sim, "加一")
+    assert rows(sim)["计数"] == str(count + 1), rows(sim)
+    sim.request("open " + COUNTER_ID)
+    sim.advance(600)
+    sim.request("open test.zz2")
+    sim.advance(600)
+    expect(sim, app="test.zz2")
+    assert "deeper" in rows(sim), rows(sim)
     sim.request("home")
     sim.advance(600)
 

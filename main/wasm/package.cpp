@@ -251,6 +251,7 @@ Scan scanApps() {
 
 // Every package read so far that a table row or a running app still holds.
 std::vector<std::weak_ptr<const Package>> gKnown;
+uint32_t gMade = 0;  // packages read into new ones since boot, the boot's own read included
 
 size_t livePackages() {
     std::erase_if(gKnown, [](const auto& known) { return known.expired(); });
@@ -280,6 +281,7 @@ void applyScan(std::vector<Package> found) {
             made->glyph.data = made->glyphBits.data();
             p = made;
             gKnown.push_back(p);
+            ++gMade;
         }
         rows.push_back({.id = p->id.c_str(),
                         .nameZh = p->nameZh.c_str(),
@@ -308,6 +310,7 @@ void registerOnce() {
         f.flag("appsScanning", gScanning);
         f.text("appsScanError", gScanError);
         f.number("appsPackages", static_cast<long long>(livePackages()));
+        f.number("appsPackagesMade", gMade);
     });
 }
 
