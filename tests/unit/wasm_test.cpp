@@ -422,8 +422,24 @@ TEST(wasm_package_is_read_and_checked) {
     CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 1, \"permissions\": [\"network\"]"));
     CHECK_EQ(error, std::string("permissions are not supported yet"));
     CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 1, \"permissions\": \"network\""));
-    std::ofstream(dir + "/manifest.json") << "{\"id\": \"example.counter\", \"version\": \"1.0.0\", \"api\": 1, \"name\": {\"zh\": \"\", \"en\": \"a\"}}";
-    CHECK(!wasm::readPackage("/data/apps/example.counter", package, error));
+    // name maps language tags to labels; "en" is required and stands in for a missing one.
+    auto named = [&](const std::string& name) {
+        std::ofstream(dir + "/manifest.json")
+            << "{\"id\": \"example.counter\", \"version\": \"1.0.0\", \"api\": 1, \"name\": " << name << "}";
+        return wasm::readPackage("/data/apps/example.counter", package, error);
+    };
+    CHECK(named(R"({"en": "Tally"})"));
+    CHECK_EQ(package.nameEn, std::string("Tally"));
+    CHECK_EQ(package.nameZh, std::string("Tally"));
+    CHECK(named(R"({"en": "Tally", "zh": "计数", "pt-BR": "Contador", "zh-Hant": "計數"})"));
+    CHECK_EQ(package.nameZh, std::string("计数"));
+    for (const char* name : {R"({"zh": "计数"})", R"({"en": ""})", R"({"en": "a", "zh": ""})", R"({"en": 1})",
+                             R"({"en": "a", "zh": 1})", R"({"en": "a", "EN": "a"})", R"({"en": "a", "e": "a"})",
+                             R"({"en": "a", "zh-": "a"})", R"({"en": "a", "zh_CN": "a"})", R"("Tally")",
+                             R"({"en": "0123456789012345678901234567890123456789012345678"})"}) {
+        CHECK(!named(name));
+        CHECK_EQ(error.rfind("name must map", 0), size_t{0});
+    }
     std::ofstream(dir + "/manifest.json") << "not json";
     CHECK(!wasm::readPackage("/data/apps/example.counter", package, error));
     stdfs::remove(dir + "/icon.pbm");

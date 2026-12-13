@@ -74,12 +74,13 @@ def install(storage):
     # "clock" is a built-in app's id; without a dot the package is refused. Home has
     # four free places: the counter, test.deep, test.spin and test.zz1 take them, so
     # test.zz2 is left out.
-    for app_id, zh, en in [("clock", "冒名", "Impostor"), ("test.zz1", "一号", "One"), ("test.zz2", "二号", "Two")]:
+    # test.zz2 names itself in English only: the capture 00_left_out_full shows that name in the Chinese banner.
+    for app_id, name in [("clock", {"zh": "冒名", "en": "Impostor"}), ("test.zz1", {"zh": "一号", "en": "One"}),
+                         ("test.zz2", {"en": "Two"})]:
         package = os.path.join(apps, app_id)
         shutil.copytree(COUNTER, package)
         with open(os.path.join(package, "manifest.json"), "w") as f:
-            json.dump({"id": app_id, "version": "1.0.0", "api": 1, "name": {"zh": zh, "en": en}}, f,
-                      ensure_ascii=False)
+            json.dump({"id": app_id, "version": "1.0.0", "api": 1, "name": name}, f, ensure_ascii=False)
     broken = os.path.join(apps, "broken")
     os.makedirs(broken)
     with open(os.path.join(broken, "manifest.json"), "w") as f:

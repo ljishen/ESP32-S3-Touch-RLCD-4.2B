@@ -7,6 +7,11 @@
 //                           one never takes an installed app's id
 //                  version  the app's own, MAJOR.MINOR.PATCH, to tell releases apart
 //                  api      the lowest host API level the app needs (kApiLevel)
+//                  name     the label under the icon by BCP 47 language tag
+//                           ("zh", "en", "pt-BR"), each 1 to kMaxNameBytes.
+//                           "en" is required and is shown for a language the
+//                           map lacks; a language the system adds later needs
+//                           only a new key
 //                  permissions  reserved: absent or [] until the host grants any;
 //                           a package that asks for one is refused
 //   app.wasm       the module (runtime.h)
@@ -37,7 +42,7 @@ inline constexpr size_t kMaxManifestBytes = 4096;
 struct Package {
     std::string id;
     std::string version;
-    std::string nameZh;
+    std::string nameZh;  // name["zh"], or name["en"] when the map lacks it
     std::string nameEn;
     std::string dir;                  // virtual path, e.g. /data/apps/example.counter
     std::vector<uint8_t> glyphBits;   // row-major, MSB first, rows padded to bytes

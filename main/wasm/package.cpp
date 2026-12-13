@@ -57,8 +57,40 @@ bool validVersion(const std::string& version) {
     return parts == 2 && digits > 0;
 }
 
-bool validName(const std::string& name) {
-    return !name.empty() && name.size() <= kMaxNameBytes;
+bool validName(const core::Json& name) {
+    return name.isString() && !name.asString().empty() && name.asString().size() <= kMaxNameBytes;
+}
+
+// A language tag as BCP 47 spells one: a 2- or 3-letter language in lower
+// case, then optional subtags of letters and digits (zh, en, pt-BR, zh-Hant).
+bool validLanguageTag(std::string_view tag) {
+    size_t part = 0, run = 0;
+    for (char c : tag) {
+        if (c == '-') {
+            if (run == 0 || (part == 0 && run < 2)) return false;
+            ++part;
+            run = 0;
+        } else if (part == 0 ? (c >= 'a' && c <= 'z')
+                             : ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
+            if (++run > (part == 0 ? 3u : 8u)) return false;
+        } else {
+            return false;
+        }
+    }
+    return run >= (part == 0 ? 2u : 1u);
+}
+
+// name: the label under the icon by language tag. "en" is required and is
+// shown for any language the map lacks; tags the host does not offer yet are
+// checked and kept out of the table.
+bool readName(const core::Json& name, Package& out) {
+    if (!name.isObject() || !validName(name["en"])) return false;
+    for (const auto& [tag, label] : name.members()) {
+        if (!validLanguageTag(tag) || !validName(label)) return false;
+    }
+    out.nameEn = name["en"].asString();
+    out.nameZh = name["zh"].isNull() ? out.nameEn : name["zh"].asString();
+    return true;
 }
 
 // PBM header fields are separated by whitespace, with '#' comments to the end of the line.
@@ -145,10 +177,8 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
                 " bytes of a-z, 0-9 and '-' in parts joined by dots (owner.app), and name the directory";
         return false;
     }
-    out.nameZh = manifest["name"]["zh"].asString();
-    out.nameEn = manifest["name"]["en"].asString();
-    if (!validName(out.nameZh) || !validName(out.nameEn)) {
-        error = "name.zh and name.en must be 1 to " + std::to_string(kMaxNameBytes) + " bytes";
+    if (!readName(manifest["name"], out)) {
+        error = "name must map language tags to 1 to " + std::to_string(kMaxNameBytes) + " bytes, with \"en\"";
         return false;
     }
     if (!readFile(dir + "/icon.pbm", 1024, bytes) || !parsePbm(bytes, kGlyphSize, kGlyphSize, out.glyphBits)) {
