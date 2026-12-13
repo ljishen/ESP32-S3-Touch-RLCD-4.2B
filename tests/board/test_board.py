@@ -5,7 +5,7 @@
 
 (tools/env.sh runs it in the project's container, which has pyserial and the
 serial port.) The board must have been set up once: joined to Wi-Fi, past the welcome
-screens. The test restarts it, walks the shell and every app with touches and
+screens, with sdk/examples/counter in /data/apps/example.counter. The test restarts it, walks the shell and every app with touches and
 the console's test hooks, and reads the board's own diagnostics. Each step
 passes or fails by itself; captures go to build/board/shots/ and are meant to
 be looked at.
@@ -37,7 +37,7 @@ RING_STOP_ONLY, RING_STOP = (200, 236), (284, 236)
 # now. TLS and the Wi-Fi driver need tens of kilobytes of internal RAM at once.
 INTERNAL_FLOOR = 32 * 1024
 PSRAM_FLOOR = 4 * 1024 * 1024
-# The installed app step_memory runs, when the board has it (sdk/examples/counter).
+# The installed app step_memory runs; the board must have sdk/examples/counter in /data/apps/example.counter.
 INSTALLED_APP = "example.counter"
 
 
@@ -236,11 +236,13 @@ def step_idle(board):
 
 
 def open_installed_app(board):
-    """Opens INSTALLED_APP and waits until it has drawn its own rows; False if the board has none."""
+    """Opens INSTALLED_APP and waits until it has drawn its own rows."""
     try:
         board.request(f"open {INSTALLED_APP}")
     except CommandError:
-        return False
+        # Without it the floors below would be measured with no installed app running.
+        raise AssertionError(f"the board has no app {INSTALLED_APP} (not in /data/apps, or its package was refused at "
+                             "boot: see the boot log)")
     wait_state(board, scene="app", app=INSTALLED_APP, depth=1)
     # The module compiles on hal::compute's task, apart from the workers.
     # An app that fails to load quits, and its screen with it.
@@ -257,16 +259,15 @@ def open_installed_app(board):
         assert time.monotonic() < deadline, "the installed app is still loading"
         time.sleep(0.5)
     assert "计数=" in rows or "Count=" in rows, rows
-    return True
 
 
 def step_memory(board):
-    """After everything above, with an installed app running if there is one: memory
-    floors, stacks, and no display or touch errors."""
-    running = open_installed_app(board)
+    """After everything above, with the installed app running: memory floors, stacks,
+    and no display or touch errors."""
+    open_installed_app(board)
     s = stat(board)
-    print("    %s; internal free %d, least ever %d; PSRAM free %d, least ever %d; UI stack left %d, workers %d" % (
-        f"{INSTALLED_APP} running" if running else "no installed app", s["internal_free"], s["internal_min"],
+    print("    %s running; internal free %d, least ever %d; PSRAM free %d, least ever %d; UI stack left %d, workers %d" % (
+        INSTALLED_APP, s["internal_free"], s["internal_min"],
         s["psram_free"], s["psram_min"], s["ui_stack_left"], s["worker_stack_left"]))
     assert s["internal_min"] >= INTERNAL_FLOOR, s
     assert s["psram_free"] >= PSRAM_FLOOR and s["psram_min"] >= PSRAM_FLOOR, s
@@ -274,8 +275,7 @@ def step_memory(board):
     assert s["display_errors"] == 0 and s["touch_errors"] <= 3 + s["touch_polls"] // 100 and s["display_selftest"] == 1, s
     stacks = dict(item.rsplit(":", 1) for item in board.request("tasks").split()[1:])
     low = {name: int(left) for name, left in stacks.items() if int(left) < 400}
-    if running:
-        board.request("home")
+    board.request("home")
     assert not low, f"tasks close to the end of their stacks: {low}"
 
 

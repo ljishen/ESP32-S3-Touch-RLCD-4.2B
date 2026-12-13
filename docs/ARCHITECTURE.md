@@ -193,7 +193,7 @@ Simulator flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bo
 
 - `tests/unit/*_test.cpp`: host C++ against the portable code and the host platform's fakes; `make -C sim test`, and `test-asan` for the same under AddressSanitizer and UBSan.
 - `tests/ui/test_*.py`: one scenario script per app, plus the shell, the toolkit demo and the control gallery. Each drives `build/host/sim` through the console, asserts on `state`, checks that idle screens present no frames, and writes captures to `build/host/shots/<name>/`. `make -C sim test-ui` runs them all.
-- `tests/board/test_board.py`: the same console over USB, on the device: a restart to StandBy, every app, Control Center, banner and ringing, sensors, Wi-Fi and clock, audio, idle frames and memory floors (with an installed app open when the board has `example.counter` (`sdk/examples/counter`) in `/data/apps`), with captures in `build/board/shots/`. Run it with `tools/env.sh python tests/board/test_board.py`.
+- `tests/board/test_board.py`: the same console over USB, on the device: a restart to StandBy, every app, Control Center, banner and ringing, sensors, Wi-Fi and clock, audio, idle frames and memory floors (with the installed app `example.counter` open, which the board must have in `/data/apps` from `sdk/examples/counter`), with captures in `build/board/shots/`. Run it with `tools/env.sh python tests/board/test_board.py`.
 
 ## Storage
 
