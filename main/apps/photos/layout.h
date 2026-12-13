@@ -18,7 +18,6 @@ inline constexpr int kFooterHeight = 49;  // the count line: 16 above, 17 of tex
 
 inline constexpr int kPageGap = 12;     // paper between two pictures while swiping
 inline constexpr int kPagePitch = 400 + kPageGap;
-inline constexpr float kPageFlick = 300.0f;  // px/s: a faster release turns the page
 
 // Thumbnail `index`, in the grid's own coordinates.
 core::Rect cellRect(int index);
@@ -28,12 +27,12 @@ int cellAt(core::Point p, int count);
 int gridHeight(int count);
 
 // Which way a released swipe goes: +1 next picture, -1 previous, 0 back to the one
-// showing. `offset` is how far the picture has followed the finger (negative =
-// towards the next one), `velocity` the release speed in px/s. A flick against the
-// drag, and a swipe past either end of the library, return to the picture.
-int pageStep(float offset, float velocity, int index, int count);
-// How far a picture follows a drag of `raw` pixels past the end of the library.
-float pageRubberBand(float raw);
+// showing, by ui::paging::step. `offset` is how far the picture has followed the
+// finger (negative = towards the next one), `velocity` the release speed in px/s,
+// `caught` whether the finger caught the pictures moving. Only the picture beside
+// it is drawn, so it never turns away from that side; a swipe past either end of
+// the library returns to the picture.
+int pageStep(float offset, float velocity, bool caught, int index, int count);
 
 // The rectangle a fraction t of the way from `from` to `to`.
 core::Rect lerpRect(core::Rect from, core::Rect to, float t);

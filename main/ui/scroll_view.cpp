@@ -6,13 +6,12 @@
 
 #include "ui/metrics.h"
 #include "ui/motion.h"
+#include "ui/paging.h"
 
 namespace ui {
 
 namespace {
 
-// A paged view turns the page on a flick faster than this (px/s).
-constexpr float kPageFlick = 250.0f;
 constexpr uint32_t kSpinPeriodMs = 900;
 
 }  // namespace
@@ -141,10 +140,7 @@ float ScrollView::banded(float raw) const {
     if (raw >= lo && raw <= hi) return raw;
     float bound = raw < lo ? lo : hi;
     if (!bounces) return bound;
-    float dim = static_cast<float>(std::max(1, viewLength()));
-    float over = std::fabs(raw - bound);
-    float shown = (1.0f - 1.0f / (over * motion::kRubberBand / dim + 1.0f)) * dim;
-    return raw < lo ? bound - shown : bound + shown;
+    return bound + paging::rubberBand(raw - bound, static_cast<float>(std::max(1, viewLength())));
 }
 
 void ScrollView::beginDrag(const TouchEvent& e) {
@@ -154,7 +150,8 @@ void ScrollView::beginDrag(const TouchEvent& e) {
         // A flick turns one page on from where the view was resting or heading:
         // a second flick before the first has settled turns a second page.
         int view = std::max(1, viewLength());
-        float heading = pos_.running() ? pos_.target() : pos_.value();
+        caught_ = pos_.running();
+        float heading = caught_ ? pos_.target() : pos_.value();
         dragPage_ = std::clamp(static_cast<int>(std::lround(heading / view)), 0, pageCount() - 1);
     }
     pos_.stop();
@@ -164,10 +161,7 @@ void ScrollView::beginDrag(const TouchEvent& e) {
     dragRaw_ = v;
     if (v < lo || v > hi) {
         float bound = v < lo ? lo : hi;
-        float dim = static_cast<float>(std::max(1, viewLength()));
-        float shown = std::min(std::fabs(v - bound), dim * 0.95f);
-        float over = (dim / motion::kRubberBand) * (1.0f / (1.0f - shown / dim) - 1.0f);
-        dragRaw_ = v < lo ? bound - over : bound + over;
+        dragRaw_ = bound + paging::unRubberBand(v - bound, static_cast<float>(std::max(1, viewLength())));
     }
     lastTouch_ = along(e.pos);
     showIndicator();
@@ -191,8 +185,8 @@ void ScrollView::endDrag(float velocity) {
     }
     if (paging) {
         int view = std::max(1, viewLength());
-        int target = static_cast<int>(std::lround(v / view));
-        if (std::fabs(velocity) > kPageFlick) target = dragPage_ + (velocity > 0 ? 1 : -1);
+        int target = dragPage_ + paging::step(v - static_cast<float>(dragPage_ * view), velocity,
+                                              static_cast<float>(view), caught_);
         target = std::clamp(target, 0, pageCount() - 1);
         pos_.springTo(static_cast<float>(std::min(target * view, maxOffset())),
                       motion::kScrollSpring, velocity);

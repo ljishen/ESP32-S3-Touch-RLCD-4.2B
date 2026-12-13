@@ -51,6 +51,7 @@ It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are F
 | Banner | drops in 300 ms, stays 4 s, lifts out; swipe up to dismiss |
 | Switch, segmented, tab selection | 180 ms ease-in-out |
 | Scroll | 1:1 tracking; momentum with 0.998/ms decay; rubber band past the ends and a spring back |
+| Paging (StandBy, Calendar months, Photos viewer) | one rule, `ui/paging.h`: a release over 300 px/s turns the page its way, a flick back across a drag from rest stays, and on StandBy a second flick on moving pages turns another (Calendar and Photos draw one neighbour, so they turn only toward it); otherwise past half a page turns it; rubber band past the first and last page |
 | Press | inverts immediately on touch-down; releases over 80 ms |
 
 Interaction never waits for animation: a new touch during a transition retargets it.

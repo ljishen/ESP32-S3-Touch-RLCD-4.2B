@@ -20,6 +20,7 @@
 #include "ui/controls/empty_state.h"
 #include "ui/controls/progress.h"
 #include "ui/motion.h"
+#include "ui/paging.h"
 #include "ui/scroll_view.h"
 
 namespace app::photos {
@@ -175,7 +176,11 @@ public:
                 // Caught in flight, the picture carries on from where it is.
                 offset_.stop();
                 dragBase_ = offset_.value();
-                dragging_ = std::fabs(dragBase_) > 0.5f;
+                dragging_ = caught_ = std::fabs(dragBase_) > 0.5f;
+                // Past an end the picture shows the drag rubber-banded: unband it.
+                if (caught_ && pageIndex(dragBase_ > 0 ? -1 : 1) < 0) {
+                    dragBase_ = ui::paging::unRubberBand(dragBase_, static_cast<float>(kPagePitch));
+                }
                 break;
             case Phase::Move:
                 if (!dragging_ && std::abs(e.delta().x) <= ui::motion::kTouchSlop) break;
@@ -268,6 +273,7 @@ private:
 
     ui::Animated offset_;  // how far the picture showing sits right of its place, px
     float dragBase_ = 0;
+    bool caught_ = false;  // the finger came down on a moving picture
     bool dragging_ = false;
 
     bool chrome_ = false;
@@ -320,11 +326,11 @@ private:
 
     void drag(float raw) {
         bool pastEnd = pageIndex(raw > 0 ? -1 : 1) < 0;
-        offset_.set(pastEnd ? pageRubberBand(raw) : raw);
+        offset_.set(pastEnd ? ui::paging::rubberBand(raw, static_cast<float>(kPagePitch)) : raw);
     }
 
     void settle(float velocity) {
-        int step = pageStep(offset_.value(), velocity, index_, count_);
+        int step = pageStep(offset_.value(), velocity, caught_, index_, count_);
         if (step != 0) {
             // The neighbour becomes the picture showing, the same distance from its place.
             float at = offset_.value() + static_cast<float>(step * kPagePitch);

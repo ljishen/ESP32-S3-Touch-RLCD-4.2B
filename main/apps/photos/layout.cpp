@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-#include "ui/motion.h"
+#include "ui/paging.h"
 
 namespace app::photos {
 
@@ -24,20 +24,11 @@ int gridHeight(int count) {
     return kGridTop + rows * kRowPitch - kGutter + kFooterHeight;
 }
 
-int pageStep(float offset, float velocity, int index, int count) {
-    int step = 0;
-    if (offset < 0 && velocity < kPageFlick) {
-        if (velocity < -kPageFlick || offset < -kPagePitch / 2.0f) step = 1;
-    } else if (offset > 0 && velocity > -kPageFlick) {
-        if (velocity > kPageFlick || offset > kPagePitch / 2.0f) step = -1;
-    }
+int pageStep(float offset, float velocity, bool caught, int index, int count) {
+    // The pictures move against the finger: the next one comes with offset < 0.
+    int step = ui::paging::towardShown(
+        ui::paging::step(-offset, -velocity, static_cast<float>(kPagePitch), caught), -offset);
     return index + step >= 0 && index + step < count ? step : 0;
-}
-
-float pageRubberBand(float raw) {
-    const float span = kPagePitch;
-    float shown = (1.0f - 1.0f / (std::fabs(raw) * ui::motion::kRubberBand / span + 1.0f)) * span;
-    return raw < 0 ? -shown : shown;
 }
 
 core::Rect lerpRect(core::Rect from, core::Rect to, float t) {

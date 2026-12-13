@@ -19,6 +19,7 @@
 #include "ui/controls/wheel_picker.h"
 #include "ui/metrics.h"
 #include "ui/motion.h"
+#include "ui/paging.h"
 
 namespace app::calendar {
 
@@ -42,8 +43,6 @@ constexpr int kGridX = (m::kScreenWidth - 7 * kColumnWidth) / 2;
 // The caption face's ink: 11 rows starting 2 below the top of its line box.
 constexpr int kCaptionInk = 11;
 constexpr int kCaptionInkTop = 2;
-// A drag past the first or last month follows the finger this much.
-constexpr float kEndResistance = 0.3f;
 
 constexpr int kJumpWheelRows = 5;
 constexpr int kJumpSheetHeight =
@@ -105,9 +104,11 @@ public:
                 }
                 offset_.stop();
                 // In finger travel: past the first or last month the page shows
-                // only kEndResistance of it, so the next move must not damp it again.
+                // it rubber-banded, so the next move must not band it again.
                 dragBase_ = offset_.value();
-                if (dragBase_ != 0 && !model_.canStep(dragBase_ < 0 ? 1 : -1)) dragBase_ /= kEndResistance;
+                if (dragBase_ != 0 && !model_.canStep(dragBase_ < 0 ? 1 : -1)) {
+                    dragBase_ = ui::paging::unRubberBand(dragBase_, static_cast<float>(frame.w));
+                }
                 dragging_ = std::fabs(offset_.value()) > 0.5f;
                 invalidate();
                 break;
@@ -119,7 +120,7 @@ public:
                     // At most a page off: only the month and one neighbour are drawn.
                     float raw = std::clamp(dragBase_ + static_cast<float>(d.x), -1.0f * frame.w, 1.0f * frame.w);
                     bool open = model_.canStep(raw < 0 ? 1 : -1);
-                    offset_.set(open ? raw : raw * kEndResistance);
+                    offset_.set(open ? raw : ui::paging::rubberBand(raw, static_cast<float>(frame.w)));
                     invalidate();
                 }
                 break;
@@ -194,21 +195,19 @@ private:
 
     void release(float velocityX) {
         float x = offset_.value();
-        int delta = x < 0 ? 1 : -1;  // the side the neighbour shows on
-        // A flick goes the way it was flicked. Otherwise a drag from rest turns
-        // the page past a third, and a page caught in flight (a tap on it, too)
-        // goes to whichever month shows more.
-        bool turn = std::fabs(velocityX) > ui::motion::kBackSwipeFlick
-                        ? (velocityX < 0) == (x < 0)
-                        : std::fabs(x) > (std::fabs(dragBase_) > 0.5f ? frame.w / 2.0f : frame.w / 3.0f);
+        // The pages move against x: the next month shows while x < 0. A page
+        // caught in flight (a tap on it, too) was already heading for model_.
+        int step = ui::paging::towardShown(
+            ui::paging::step(-x, -velocityX, static_cast<float>(frame.w), std::fabs(dragBase_) > 0.5f), -x);
         // The month beside the page: the one sliding out keeps its selected day.
-        bool beside = other_ && otherSide_ == delta;
+        bool beside = other_ && otherSide_ == step;
         MonthModel next = beside ? *other_ : model_;
-        if (turn && (beside || next.step(delta))) {
+        if (step != 0 && (beside || next.step(step))) {
             slideTo(next, x, velocityX);
         } else {
-            // Past the first or last month the page moved slower than the finger.
-            settle(model_.canStep(delta) ? velocityX : velocityX * kEndResistance);
+            // Past the first or last month the page moved slower than the finger
+            // (rubber band): the finger's speed would throw it back too hard.
+            settle(model_.canStep(x < 0 ? 1 : -1) ? velocityX : 0);
         }
     }
 

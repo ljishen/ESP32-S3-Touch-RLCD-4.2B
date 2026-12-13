@@ -80,6 +80,7 @@ private:
     int restPage_ = 0;
     int dragPage_ = 0;     // paging: the page the drag started from (or was heading for)
     bool dragging_ = false;
+    bool caught_ = false;  // paging: the drag caught the pages moving
     bool refreshing_ = false;
     bool coasting_ = false;  // pos_ is in free decay and must be caught at the ends
 

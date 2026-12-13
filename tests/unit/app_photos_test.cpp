@@ -1,5 +1,4 @@
 // Photos app: the grid's geometry and where a swipe between pictures ends.
-#include <cmath>
 
 #include "apps/photos/layout.h"
 #include "test.h"
@@ -48,41 +47,12 @@ TEST(photos_grid_height_counts_whole_rows) {
     CHECK_EQ(gridHeight(8) - kFooterHeight, cellRect(7).bottom());
 }
 
-TEST(photos_page_turns_past_half_way) {
-    CHECK_EQ(pageStep(-100, 0, 3, 10), 0);
-    CHECK_EQ(pageStep(-kPagePitch / 2.0f - 1, 0, 3, 10), 1);
-    CHECK_EQ(pageStep(100, 0, 3, 10), 0);
-    CHECK_EQ(pageStep(kPagePitch / 2.0f + 1, 0, 3, 10), -1);
-    CHECK_EQ(pageStep(0, 0, 3, 10), 0);
-}
-
-TEST(photos_page_turns_on_a_flick) {
-    CHECK_EQ(pageStep(-20, -kPageFlick - 1, 3, 10), 1);
-    CHECK_EQ(pageStep(20, kPageFlick + 1, 3, 10), -1);
-    CHECK_EQ(pageStep(-20, -kPageFlick + 1, 3, 10), 0);
-    // A flick back against a long drag returns to the picture showing.
-    CHECK_EQ(pageStep(-300, kPageFlick + 1, 3, 10), 0);
-    CHECK_EQ(pageStep(300, -kPageFlick - 1, 3, 10), 0);
-    // A slow drift back does not undo a drag past half way.
-    CHECK_EQ(pageStep(-300, kPageFlick - 1, 3, 10), 1);
-}
-
 TEST(photos_page_stops_at_the_ends) {
-    CHECK_EQ(pageStep(300, 900, 0, 10), 0);
-    CHECK_EQ(pageStep(-300, -900, 9, 10), 0);
-    CHECK_EQ(pageStep(-300, -900, 8, 10), 1);
-    CHECK_EQ(pageStep(300, 900, 1, 10), -1);
-    CHECK_EQ(pageStep(-300, -900, 0, 1), 0);
-}
-
-TEST(photos_rubber_band_resists_more_the_further_it_goes) {
-    CHECK(pageRubberBand(0) == 0);
-    float near = pageRubberBand(50), far = pageRubberBand(200), farther = pageRubberBand(400);
-    CHECK(near > 0 && near < 50);
-    CHECK(far > near && far < 200);
-    CHECK(farther - far < far - near);
-    CHECK(pageRubberBand(100000) < kPagePitch);
-    CHECK(std::fabs(pageRubberBand(-200) + far) < 0.001f);
+    CHECK_EQ(pageStep(300, 900, false, 0, 10), 0);
+    CHECK_EQ(pageStep(-300, -900, false, 9, 10), 0);
+    CHECK_EQ(pageStep(-300, -900, false, 8, 10), 1);
+    CHECK_EQ(pageStep(300, 900, false, 1, 10), -1);
+    CHECK_EQ(pageStep(-300, -900, true, 0, 1), 0);
 }
 
 TEST(photos_zoom_rect_runs_from_thumbnail_to_screen) {

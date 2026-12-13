@@ -156,7 +156,7 @@ def test_catch_slide(sim):
     expect(sim, cal_year=2026, cal_month=12, cal_selected="2026-12-22", cal_sliding=False)
 
     # Caught, a flick toward the month coming in takes it there, even with the
-    # page still mostly on December's side.
+    # page still mostly on December's side; not a month further, which is not drawn.
     sim.settle(False)
     sim.swipe(300, 160, 240, 160, 80)
     sim.swipe(200, 160, 150, 160, 40)  # its touch catches the page
@@ -189,7 +189,7 @@ def test_catch_slide(sim):
 
 
 def test_catch_at_the_end(sim):
-    # Past the last month the page follows the finger at kEndResistance of its pace.
+    # Past the last month the page follows the finger rubber-banded (ui::paging).
     # Caught while it springs back, it stays where it is under the finger: the
     # pull it shows is not damped a second time.
     sim.tap(*MONTH_TITLE)
@@ -209,10 +209,10 @@ def test_catch_at_the_end(sim):
     sim.touch("down", 150, 160)
     sim.advance(16)
     caught = sim.frame()
-    sim.touch("move", 149, 160)  # kEndResistance of a pixel on the page
+    sim.touch("move", 150, 161)  # no travel along the page: banded once, it stays put
     sim.advance(16)
     assert sim.frame() == caught, "the page jumped when the finger first moved"
-    sim.touch("up", 149, 160)
+    sim.touch("up", 150, 161)
     sim.settle(True)
     sim.advance(600)
     expect(sim, cal_year=2099, cal_month=12, cal_sliding=False)
