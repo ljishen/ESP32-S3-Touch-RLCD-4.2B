@@ -260,6 +260,21 @@ TEST(mcp_screen_open_goes_through_the_shell_hook_on_the_ui_turn) {
     offerScreens({});
 }
 
+TEST(mcp_screen_open_follows_a_new_app_list) {
+    // The shell offers the screens again when the app table changes.
+    boot();
+    mcp::addScreenTool({{"clock", "时钟, Clock", {}}, {"example.counter", "计数器, Counter", {}}}, [](auto&, auto&) {});
+    CHECK_EQ(text(call("self.screen.open", Json::object().set("app", "example.counter"))), std::string("Opened"));
+    offerScreens({});
+    CHECK_EQ(errorCode(call("self.screen.open", Json::object().set("app", "example.counter"))), -32602);
+    int screenTools = 0;
+    const Json listed = mcp::handle(request(1, "tools/list"));
+    for (const Json& tool : listed["result"]["tools"].items()) {
+        screenTools += tool["name"].asString() == "self.screen.open";
+    }
+    CHECK_EQ(screenTools, 1);
+}
+
 TEST(mcp_screen_open_offers_the_apps_and_routes_it_is_given) {
     boot();
     std::vector<std::pair<std::string, std::string>> opened;

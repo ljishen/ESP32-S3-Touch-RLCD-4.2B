@@ -8,7 +8,8 @@ own): the counter from sdk/examples, packages around two modules from
 tests/fixtures/wasm (one loops forever, one pushes a screen on every tap), three
 more copies of the counter (one with the id "clock", which has no dot as a
 built-in app's; test.zz1, which fills Home's first page; test.zz2, which opens a
-second) and one with a broken manifest. Rows are found with `row TITLE` and read
+second) and one with a broken manifest. test_rescan adds and removes packages
+while the simulator runs and has it read them again. Rows are found with `row TITLE` and read
 back with `rows`. The last scenario starts the simulator again on a layout that
 moves test.zz2, left in home.json.new as an interrupted save leaves it. Captures go to build/host/shots/installed/.
 """
@@ -232,6 +233,60 @@ def test_broken_package_is_left_out(sim):
     raise AssertionError("a package with a broken manifest must not be installed")
 
 
+def add_copy(storage, app_id, name):
+    package = os.path.join(storage, "data", "apps", app_id)
+    shutil.copytree(COUNTER, package)
+    with open(os.path.join(package, "manifest.json"), "w") as f:
+        json.dump({"id": app_id, "version": "1.0.0", "api": 1, "name": name}, f, ensure_ascii=False)
+
+
+def opens(sim, app_id):
+    try:
+        sim.request("open " + app_id)
+    except CommandError:
+        return False
+    return True
+
+
+def test_rescan(sim, storage):
+    # Installed while the counter is open: it keeps running and its new page-mate shows.
+    sim.request("open " + COUNTER_ID)
+    sim.advance(600)
+    count = rows(sim)["计数"]
+    add_copy(storage, "test.zz3", {"zh": "三号", "en": "Three"})
+    sim.request("rescan")
+    expect(sim, scene="app", app=COUNTER_ID, homePages=2)
+    tap_row(sim, "加一")
+    assert rows(sim)["计数"] == str(int(count) + 1), rows(sim)
+    assert home_json(storage)["pages"][1] == ["test.zz2", "test.zz3"], home_json(storage)
+    # Removed while suspended: it is quit, and its place closes up.
+    sim.request("open test.zz2")
+    sim.advance(600)
+    sim.request("home")
+    sim.advance(600)
+    expect(sim, suspended="test.zz2")
+    shutil.rmtree(os.path.join(storage, "data", "apps", "test.zz2"))
+    sim.request("rescan")
+    expect(sim, scene="home", suspended="")
+    assert home_json(storage)["pages"][1] == ["test.zz3"], home_json(storage)
+    assert not opens(sim, "test.zz2"), "a removed app must not open"
+    # Removed while open: back to Home, and the emptied page goes.
+    sim.request("open test.zz3")
+    sim.advance(600)
+    shutil.rmtree(os.path.join(storage, "data", "apps", "test.zz3"))
+    sim.request("rescan")
+    sim.advance(600)
+    expect(sim, scene="home", app="", suspended="", homePages=1)
+    # test.zz2 back: on a second page again, after the others.
+    add_copy(storage, "test.zz2", {"en": "Two"})
+    sim.request("rescan")
+    expect(sim, homePages=2)
+    assert home_json(storage)["pages"][1] == ["test.zz2"], home_json(storage)
+    assert opens(sim, "test.zz2")
+    sim.request("home")
+    sim.advance(600)
+
+
 def test_layout_is_kept(storage):
     # Moved to the front of the first page, test.zz2 is found there on the next start.
     # The layout is left as a save leaves it when power is lost between removing
@@ -261,13 +316,13 @@ def main():
     storage = tempfile.mkdtemp(prefix="installed-ui-")
     tests = [test_second_page, test_home, test_count, test_idle_draws_nothing, test_push_and_pop, test_survives_leaving,
              test_english_and_dark, test_app_that_hangs_is_quit, test_app_that_pushes_too_deep_is_quit,
-             test_broken_package_is_left_out]
+             test_broken_package_is_left_out, test_rescan]
     try:
         install(storage)
         with Sim(os.environ.get("SIM_BINARY"), args=["--storage", storage]) as sim:
             sim.request("set autolock 0")
             for test in tests:
-                if test is test_second_page:
+                if test in (test_second_page, test_rescan):
                     test(sim, storage)
                 else:
                     test(sim)

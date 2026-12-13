@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "apps/calculator/calculator_app.h"
@@ -91,13 +93,33 @@ std::vector<sys::AppInfo> makeTable() {
 
 namespace sys {
 
+namespace {
+
+std::vector<AppInfo>& table() {
+    static std::vector<AppInfo> rows = app::makeTable();
+    return rows;
+}
+
+bool gBuilt = false;
+std::function<void()> gChanged;
+
+}  // namespace
+
 const std::vector<AppInfo>& apps() {
-    static const std::vector<AppInfo> table = app::makeTable();
-    return table;
+    gBuilt = true;
+    return table();
 }
 
 void setInstalledApps(std::vector<AppInfo> installed) {
     app::gInstalled = std::move(installed);
+    if (!gBuilt) return;
+    // The old rows stay alive until the listener has let go of them.
+    std::vector<AppInfo> old = std::exchange(table(), app::makeTable());
+    if (gChanged) gChanged();
+}
+
+void onAppsChanged(std::function<void()> changed) {
+    gChanged = std::move(changed);
 }
 
 const AppInfo* findApp(const char* id) {

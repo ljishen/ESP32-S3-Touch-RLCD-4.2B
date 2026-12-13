@@ -218,12 +218,19 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
     return true;
 }
 
-void installApps() {
-    registerConsole();
-    // The table points at these for the rest of the program; a deque never moves them.
+bool installApps() {
+    static bool registered = false;
+    if (!registered) {
+        registered = true;
+        registerConsole();
+    }
+    // The table and running apps point at these for the rest of the program; a
+    // deque never moves them. A package read again unchanged is reused; an updated
+    // one is added, and the old one stays for an app still running on it: never
+    // freed, a few hundred bytes for each version installed until the next boot.
     static std::deque<Package> packages;
     std::vector<hal::fs::Entry> entries;
-    if (!hal::fs::list(kAppsDir, entries)) return;
+    if (!hal::fs::list(kAppsDir, entries)) return false;
     std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
     std::vector<sys::AppInfo> rows;
     for (const hal::fs::Entry& entry : entries) {
@@ -235,7 +242,11 @@ void installApps() {
             std::fprintf(stderr, "wasm: %s: %s\n", dir.c_str(), error.c_str());
             continue;
         }
-        Package& p = packages.emplace_back(std::move(package));
+        auto same = std::find_if(packages.begin(), packages.end(), [&](const Package& known) {
+            return known.dir == package.dir && known.version == package.version && known.nameZh == package.nameZh &&
+                   known.nameEn == package.nameEn && known.glyphBits == package.glyphBits;
+        });
+        Package& p = same != packages.end() ? *same : packages.emplace_back(std::move(package));
         p.glyph.data = p.glyphBits.data();
         rows.push_back({.id = p.id.c_str(),
                         .nameZh = p.nameZh.c_str(),
@@ -247,6 +258,7 @@ void installApps() {
                         .followsLanguage = true});
     }
     sys::setInstalledApps(std::move(rows));
+    return true;
 }
 
 }  // namespace wasm

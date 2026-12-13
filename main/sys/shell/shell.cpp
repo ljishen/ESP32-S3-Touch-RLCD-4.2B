@@ -58,6 +58,7 @@ public:
     bool open(const AppInfo& app, const char* route);
     void goHome(float speed = 0);  // the card's shrink speed at release, px of width/s
     void quit(const char* id);
+    void appsChanged();
     const char* foreground() const { return !locked_ && front_ == Front::App && app_ != nullptr ? app_->id : ""; }
     ui::ModalHost& modals() { return modals_; }
     void setChromeHidden(bool hidden);
@@ -338,6 +339,21 @@ void Shell::quit(const char* id) {
         else goHome();
     }
     closeApp();
+    syncScene();
+}
+
+// The app table was rebuilt (an app installed, updated or removed): the old rows
+// are still alive. The open or suspended app is found again by id, or quit when
+// it is gone; an updated one keeps running on its old package until it closes.
+void Shell::appsChanged() {
+    home_.reload();  // first: an app that is gone zooms home to the middle, not to its old place
+    if (app_ != nullptr) {
+        if (const AppInfo* now = findApp(app_->id)) {
+            app_ = now;
+        } else {
+            quit(app_->id);
+        }
+    }
     syncScene();
 }
 
@@ -804,13 +820,10 @@ void noteUserActivity() {
 
 namespace shell {
 
-void create() {
-    // On the heap, so the board puts its 4 KB in PSRAM rather than internal RAM.
-    static Shell& instance = *new Shell;
-    gShell = &instance;
-    sys::setRoot(&instance);
-    sys::setTouchFilter([](const hal::touch::Sample& sample) { return gShell->filterTouch(sample); });
-    sys::setButtonHandler([](const hal::buttons::Event& event) { gShell->onButton(event); });
+namespace {
+
+// The assistant's self.screen.open tool, over the apps in the table.
+void offerScreens() {
     std::vector<svc::mcp::App> offered;
     for (const AppInfo& app : apps()) {
         offered.push_back({app.id, shell::assistantAppName(app.nameZh, app.nameEn),
@@ -820,6 +833,22 @@ void create() {
         if (app.empty()) gShell->goHome();
         else if (app == "standby") gShell->lock();
         else openApp(app.c_str(), route.c_str());
+    });
+}
+
+}  // namespace
+
+void create() {
+    // On the heap, so the board puts its 4 KB in PSRAM rather than internal RAM.
+    static Shell& instance = *new Shell;
+    gShell = &instance;
+    sys::setRoot(&instance);
+    sys::setTouchFilter([](const hal::touch::Sample& sample) { return gShell->filterTouch(sample); });
+    sys::setButtonHandler([](const hal::buttons::Event& event) { gShell->onButton(event); });
+    offerScreens();
+    sys::onAppsChanged([] {
+        gShell->appsChanged();
+        offerScreens();
     });
 }
 

@@ -171,6 +171,10 @@ private:
 
 void registerConsole() {
     sys::console::addStateHook([](sys::console::Fields& f) { f.text("wasmError", gLastError); });
+    // After a package was copied into or removed from /data/apps.
+    sys::console::registerCommand("rescan", [](const sys::console::Args&, sys::console::Writer& out) {
+        out.line(installApps() ? "OK" : "ERR /data/apps cannot be listed");
+    });
 }
 
 std::unique_ptr<ui::Screen> makeRoot(const Package& package) {

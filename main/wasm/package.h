@@ -60,9 +60,11 @@ bool readFile(const std::string& virtualPath, size_t maxBytes, std::vector<uint8
 // Parses a binary PBM of exactly width x height pixels.
 bool parsePbm(const std::vector<uint8_t>& file, int width, int height, std::vector<uint8_t>& bits);
 
-// Adds the packages in kAppsDir to the app table (sys::setInstalledApps), in
-// order of id. Call before sys::boot(). A package that cannot be read is left
-// out with a line on stderr.
-void installApps();
+// Puts the packages in kAppsDir in the app table (sys::setInstalledApps), in
+// order of id. Called before sys::boot(), and again (console `rescan`) after
+// packages were added, updated or removed. A package that cannot be read is
+// left out with a line on stderr. False, the table untouched, when kAppsDir cannot
+// be listed (it is missing or the file system failed).
+bool installApps();
 
 }  // namespace wasm
