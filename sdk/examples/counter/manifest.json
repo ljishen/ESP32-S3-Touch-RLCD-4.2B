@@ -1,1 +1,1 @@
-{"id": "counter", "version": "1.0.0", "api": 1, "name": {"zh": "计数器", "en": "Counter"}}
+{"id": "example.counter", "version": "1.0.0", "api": 1, "name": {"zh": "计数器", "en": "Counter"}}

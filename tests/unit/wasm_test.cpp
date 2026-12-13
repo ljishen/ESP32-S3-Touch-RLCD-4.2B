@@ -1,6 +1,7 @@
 // The WebAssembly host (main/wasm) against the example app in sdk/examples and
 // the modules in tests/fixtures/wasm, which tools/build_wasm.sh builds.
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -14,6 +15,7 @@
 #include "wasm/package.h"
 #include "wasm/runtime.h"
 #include "wasm/screen.h"
+#include "sys/app.h"
 #include "sys/runtime.h"
 #include "ui/controls/list_screen.h"
 #include "wasm_export.h"
@@ -339,10 +341,10 @@ TEST(wasm_compiler_calls_link_against_the_sdk) {
 TEST(wasm_loading_row_waits_for_a_slow_compile) {
     core::setLanguage(core::Language::Chinese);
     Storage storage;
-    storage.install("counter");
+    storage.install("example.counter");
     wasm::Package package;
     std::string error;
-    CHECK(wasm::readPackage("/data/apps/counter", package, error));
+    CHECK(wasm::readPackage("/data/apps/example.counter", package, error));
     auto titles = [](ui::Screen& screen) {
         ui::ListView& list = screen.listScreen()->list();
         std::string text;
@@ -369,12 +371,12 @@ TEST(wasm_loading_row_waits_for_a_slow_compile) {
 
 TEST(wasm_package_is_read_and_checked) {
     Storage storage;
-    std::string dir = storage.install("counter");
+    std::string dir = storage.install("example.counter");
     wasm::Package package;
     std::string error;
-    CHECK(wasm::readPackage("/data/apps/counter", package, error));
+    CHECK(wasm::readPackage("/data/apps/example.counter", package, error));
     CHECK_EQ(error, std::string());
-    CHECK_EQ(package.id, std::string("counter"));
+    CHECK_EQ(package.id, std::string("example.counter"));
     CHECK_EQ(package.nameZh, std::string("计数器"));
     CHECK_EQ(package.nameEn, std::string("Counter"));
     CHECK_EQ(package.version, std::string("1.0.0"));
@@ -385,15 +387,21 @@ TEST(wasm_package_is_read_and_checked) {
     CHECK_EQ(package.glyphBits[0], 0);
 
     // The directory must carry the id.
-    storage.install("other");
-    CHECK(!wasm::readPackage("/data/apps/other", package, error));
+    storage.install("example.other");
+    CHECK(!wasm::readPackage("/data/apps/example.other", package, error));
     CHECK(!error.empty());
+    // An installed id has a dot, so it never takes a built-in app's.
+    std::string plain = storage.install("counter");
+    std::ofstream(plain + "/manifest.json")
+        << "{\"id\": \"counter\", \"version\": \"1.0.0\", \"api\": 1, \"name\": {\"zh\": \"a\", \"en\": \"a\"}}";
+    CHECK(!wasm::readPackage("/data/apps/counter", package, error));
+    CHECK(error.rfind("id must be", 0) == 0);
 
     // The manifest's fields, one broken at a time.
     auto manifest = [&](const std::string& fields) {
         std::ofstream(dir + "/manifest.json")
-            << "{\"id\": \"counter\", \"name\": {\"zh\": \"a\", \"en\": \"a\"}, " << fields << "}";
-        return wasm::readPackage("/data/apps/counter", package, error);
+            << "{\"id\": \"example.counter\", \"name\": {\"zh\": \"a\", \"en\": \"a\"}, " << fields << "}";
+        return wasm::readPackage("/data/apps/example.counter", package, error);
     };
     CHECK(manifest("\"version\": \"2.10.0\", \"api\": 1"));
     CHECK_EQ(package.version, std::string("2.10.0"));
@@ -414,13 +422,25 @@ TEST(wasm_package_is_read_and_checked) {
     CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 1, \"permissions\": [\"network\"]"));
     CHECK_EQ(error, std::string("permissions are not supported yet"));
     CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 1, \"permissions\": \"network\""));
-    std::ofstream(dir + "/manifest.json") << "{\"id\": \"counter\", \"version\": \"1.0.0\", \"api\": 1, \"name\": {\"zh\": \"\", \"en\": \"a\"}}";
-    CHECK(!wasm::readPackage("/data/apps/counter", package, error));
+    std::ofstream(dir + "/manifest.json") << "{\"id\": \"example.counter\", \"version\": \"1.0.0\", \"api\": 1, \"name\": {\"zh\": \"\", \"en\": \"a\"}}";
+    CHECK(!wasm::readPackage("/data/apps/example.counter", package, error));
     std::ofstream(dir + "/manifest.json") << "not json";
-    CHECK(!wasm::readPackage("/data/apps/counter", package, error));
+    CHECK(!wasm::readPackage("/data/apps/example.counter", package, error));
     stdfs::remove(dir + "/icon.pbm");
     CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 1"));
     CHECK_EQ(error, std::string("icon.pbm must be a 30 x 30 binary PBM"));
+}
+
+TEST(wasm_ids_have_a_dot) {
+    for (const char* id : {"owner.app", "a.b", "my-co.app-2", "a.b.c", "x2.y", "abcdefghijklmnop.abcdefghijklmno"}) {
+        CHECK(wasm::validId(id));
+    }
+    for (const char* id : {"", "counter", ".app", "owner.", "owner..app", "Owner.app", "owner.app_1", "owner app.x",
+                           "owner/app.x", "abcdefghijklmnop.abcdefghijklmnop"}) {
+        CHECK(!wasm::validId(id));
+    }
+    // Built-in apps have no dot, so no installed app can take one's id.
+    for (const sys::AppInfo& app : sys::apps()) CHECK(std::strchr(app.id, '.') == nullptr);
 }
 
 TEST(wasm_pbm_is_parsed_strictly) {

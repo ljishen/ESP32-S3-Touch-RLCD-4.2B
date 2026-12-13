@@ -17,11 +17,26 @@ namespace {
 
 constexpr int kGlyphSize = 30;
 
-bool validId(const std::string& id) {
-    if (id.empty() || id.size() > kMaxIdLength) return false;
-    return std::all_of(id.begin(), id.end(),
-                       [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
+}  // namespace
+
+bool validId(std::string_view id) {
+    if (id.size() > kMaxIdLength) return false;
+    size_t dots = 0, run = 0;
+    for (char c : id) {
+        if (c == '.') {
+            if (run == 0) return false;
+            ++dots;
+            run = 0;
+        } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+            ++run;
+        } else {
+            return false;
+        }
+    }
+    return dots > 0 && run > 0;
 }
+
+namespace {
 
 // MAJOR.MINOR.PATCH, each part 1 to 9 digits without a leading zero: what
 // svc::update::compareVersions orders, and one spelling for each version.
@@ -126,7 +141,8 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
     }
     out.id = manifest["id"].asString();
     if (!validId(out.id) || dir.substr(dir.find_last_of('/') + 1) != out.id) {
-        error = "id must be 1 to " + std::to_string(kMaxIdLength) + " of a-z, 0-9 and '-', and name the directory";
+        error = "id must be at most " + std::to_string(kMaxIdLength) +
+                " bytes of a-z, 0-9 and '-' in parts joined by dots (owner.app), and name the directory";
         return false;
     }
     out.nameZh = manifest["name"]["zh"].asString();

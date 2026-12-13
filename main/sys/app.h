@@ -39,7 +39,7 @@ inline constexpr int kAppInsetTop = ui::metrics::kStatusBarHeight;
 inline constexpr int kAppInsetBottom = 12;
 
 struct AppInfo {
-    const char* id;      // "clock", "calendar", "weather", "photos", "music", "home", "calculator", "settings"
+    const char* id;      // built-in: "clock", "calendar", ... with no dot; installed: "owner.app"
     const char* nameZh;  // label under the icon
     const char* nameEn;
     const gfx::Bitmap* glyph;  // 30 px, drawn in paper on the ink squircle
@@ -69,9 +69,10 @@ struct AppInfo {
 const std::vector<AppInfo>& apps();
 const AppInfo* findApp(const char* id);  // null for an unknown id
 // Apps installed on the device (main/wasm), placed on the grid after the built-in
-// ones. Only those that fit on Home's one page are kept, and none whose id is
-// already taken; the first apps() call names the others in a banner. Takes effect
-// only before that call; what the rows point to must outlive the program.
+// ones. None whose id lacks a dot is kept (owner.app; built-in ids have none),
+// and only those that fit on Home's one page; the first apps() call names the
+// apps with no place in a banner. Takes effect only before that call; what the
+// rows point to must outlive the program.
 void setInstalledApps(std::vector<AppInfo> installed);
 
 // The standard icon: ink squircle with `glyph` centred in paper.

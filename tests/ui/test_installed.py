@@ -6,10 +6,10 @@
 Installs packages into the simulator's /data/apps (a --storage directory of its
 own): the counter from sdk/examples, packages around two modules from
 tests/fixtures/wasm (one loops forever, one pushes a screen on every tap), three
-more copies of the counter (one with the id "clock", which is taken; zz1, which
-fills Home; zz2, which has no place) and one with a broken manifest. Rows are
-found with `row TITLE` and read back with `rows`. Captures go to
-build/host/shots/installed/.
+more copies of the counter (one with the id "clock", which has no dot as a
+built-in app's; test.zz1, which fills Home; test.zz2, which has no place) and one
+with a broken manifest. Rows are found with `row TITLE` and read back with
+`rows`. Captures go to build/host/shots/installed/.
 """
 import glob
 import json
@@ -26,6 +26,7 @@ from devctl import CommandError  # noqa: E402
 SHOTS = os.path.join(ROOT, "build", "host", "shots", "installed")
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "wasm")
 COUNTER = os.path.join(ROOT, "sdk", "examples", "counter")
+COUNTER_ID = "example.counter"
 
 # The first installed app takes the grid's fifth place: row 2, column 1.
 COUNTER_ICON = (35 + 27, 34 + 84 + 27)
@@ -61,8 +62,8 @@ def rows(sim):
 
 def install(storage):
     apps = os.path.join(storage, "data", "apps")
-    shutil.copytree(COUNTER, os.path.join(apps, "counter"))
-    for app_id, module, zh, en in [("spin", "loop", "空转", "Spin"), ("deep", "deep", "深处", "Deep")]:
+    shutil.copytree(COUNTER, os.path.join(apps, COUNTER_ID))
+    for app_id, module, zh, en in [("test.spin", "loop", "空转", "Spin"), ("test.deep", "deep", "深处", "Deep")]:
         package = os.path.join(apps, app_id)
         os.makedirs(package)
         shutil.copy(os.path.join(FIXTURES, module + ".wasm"), os.path.join(package, "app.wasm"))
@@ -70,9 +71,10 @@ def install(storage):
         with open(os.path.join(package, "manifest.json"), "w") as f:
             json.dump({"id": app_id, "version": "1.0.0", "api": 1, "name": {"zh": zh, "en": en}}, f,
                       ensure_ascii=False)
-    # "clock" is a built-in app's id. Home has four free places: counter, deep, spin
-    # and zz1 take them, so zz2 is left out.
-    for app_id, zh, en in [("clock", "冒名", "Impostor"), ("zz1", "一号", "One"), ("zz2", "二号", "Two")]:
+    # "clock" is a built-in app's id; without a dot the package is refused. Home has
+    # four free places: the counter, test.deep, test.spin and test.zz1 take them, so
+    # test.zz2 is left out.
+    for app_id, zh, en in [("clock", "冒名", "Impostor"), ("test.zz1", "一号", "One"), ("test.zz2", "二号", "Two")]:
         package = os.path.join(apps, app_id)
         shutil.copytree(COUNTER, package)
         with open(os.path.join(package, "manifest.json"), "w") as f:
@@ -85,17 +87,14 @@ def install(storage):
 
 
 def test_apps_left_out_are_named(sim):
-    # One banner per reason, posted when Home is first shown: the impostor's id is taken, zz2 has no place.
+    # One banner, posted when Home is first shown: test.zz2 has no place.
     sim.request("home")
     expect(sim, scene="home", overlay="banner")
-    shot(sim, "00_left_out_taken")
-    sim.advance(4500)
-    expect(sim, overlay="banner")
     shot(sim, "00_left_out_full")
     sim.advance(4500)
     expect(sim, overlay="none")
     try:
-        sim.request("open zz2")
+        sim.request("open test.zz2")
     except CommandError:
         pass
     else:
@@ -112,7 +111,7 @@ def test_home(sim):
     shot(sim, "01_home")
     sim.tap(*COUNTER_ICON)
     sim.advance(600)
-    expect(sim, scene="app", app="counter", screen="计数器", depth=1, wasmError="")
+    expect(sim, scene="app", app=COUNTER_ID, screen="计数器", depth=1, wasmError="")
     shot(sim, "02_counter")
 
 
@@ -153,10 +152,10 @@ def test_push_and_pop(sim):
 
 def test_survives_leaving(sim):
     sim.request("home")
-    expect(sim, scene="home", suspended="counter")
+    expect(sim, scene="home", suspended=COUNTER_ID)
     sim.tap(*COUNTER_ICON)
     sim.advance(600)
-    expect(sim, app="counter")
+    expect(sim, app=COUNTER_ID)
     assert rows(sim)["计数"] == "5"
 
 
@@ -164,7 +163,7 @@ def test_english_and_dark(sim):
     # A change of language restarts the app: the count starts again.
     sim.request("set language en")
     sim.advance(300)
-    expect(sim, app="counter", screen="Counter")
+    expect(sim, app=COUNTER_ID, screen="Counter")
     assert rows(sim) == {"Count": "0", "Add": "", "Reset": "", "Double": "[off]", "Details": ""}, rows(sim)
     shot(sim, "05_english")
     sim.request("set language zh")
@@ -177,7 +176,7 @@ def test_english_and_dark(sim):
 
 
 def test_app_that_hangs_is_quit(sim):
-    sim.request("open spin")
+    sim.request("open test.spin")
     sim.advance(600)
     expect(sim, scene="home", app="", suspended="", wasmError="instruction limit exceeded", overlay="banner")
     shot(sim, "07_quit_banner")
@@ -185,11 +184,11 @@ def test_app_that_hangs_is_quit(sim):
 
 
 def test_app_that_pushes_too_deep_is_quit(sim):
-    sim.request("open deep")
+    sim.request("open test.deep")
     sim.advance(600)
     for depth in range(2, 9):
         tap_row(sim, "deeper")
-        expect(sim, app="deep", depth=depth)
+        expect(sim, app="test.deep", depth=depth)
     tap_row(sim, "deeper")
     sim.advance(600)
     expect(sim, scene="home", app="", wasmError="more than 8 screens")

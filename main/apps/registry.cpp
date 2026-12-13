@@ -4,7 +4,6 @@
 //   namespace app::<name> { std::unique_ptr<ui::Screen> makeRoot(); }
 // (and optionally `void openRoute(ui::NavStack&, const char* route)` with its routes). To add one,
 // include its header here and give it a row in makeTable().
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -77,28 +76,27 @@ std::vector<sys::AppInfo> makeTable() {
     namespace m = ui::metrics;
     int slots = (m::kDockY - m::kHomeFirstY) / m::kHomeRowPitch * m::kHomeColumns;
     for (const sys::AppInfo& app : table) slots -= app.dock ? 0 : 1;
-    // Apps left out are named in one banner per reason, critical so Do Not Disturb
-    // does not drop it: it is posted once.
-    std::string taken, full;
+    // Apps with no place are named in one banner, critical so Do Not Disturb does
+    // not drop it: it is posted once.
+    // An installed app's id has a dot and a built-in one has none, so they never
+    // clash: a firmware that adds an app cannot take an installed app's place.
+    // wasm::readPackage already refuses an id without one; the table checks the
+    // dot again so the rule holds here too.
+    std::string full;
     for (sys::AppInfo& app : gInstalled) {
-        bool clash = std::any_of(table.begin(), table.end(),
-                                 [&](const sys::AppInfo& other) { return std::strcmp(other.id, app.id) == 0; });
-        if (clash || slots <= 0) {
-            std::fprintf(stderr, "wasm: %s left out: %s\n", app.id, clash ? "id taken" : "Home is full");
-            std::string& names = clash ? taken : full;
-            names += (names.empty() ? "" : L("、", ", "));
-            names += app.name();
+        if (std::strchr(app.id, '.') == nullptr) {
+            std::fprintf(stderr, "wasm: %s left out: id has no dot\n", app.id);
+            continue;
+        }
+        if (slots <= 0) {
+            std::fprintf(stderr, "wasm: %s left out: Home is full\n", app.id);
+            full += (full.empty() ? "" : L("、", ", "));
+            full += app.name();
             continue;
         }
         --slots;
         app.dock = false;
         table.push_back(std::move(app));
-    }
-    if (!taken.empty()) {
-        svc::notify::post({.icon = "bell_fill",
-                           .title = taken,
-                           .message = L("与内置应用的 id 相同，未添加", "Not added: a built-in app has its id"),
-                           .critical = true});
     }
     if (!full.empty()) {
         svc::notify::post({.icon = "bell_fill",

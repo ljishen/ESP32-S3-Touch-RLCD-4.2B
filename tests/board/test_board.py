@@ -38,7 +38,7 @@ RING_STOP_ONLY, RING_STOP = (200, 236), (284, 236)
 INTERNAL_FLOOR = 32 * 1024
 PSRAM_FLOOR = 4 * 1024 * 1024
 # The installed app step_memory runs, when the board has it (sdk/examples/counter).
-INSTALLED_APP = "counter"
+INSTALLED_APP = "example.counter"
 
 
 def shot(board, name):

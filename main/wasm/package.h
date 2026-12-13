@@ -1,6 +1,10 @@
 // Installed apps on disk: one directory per app under /data/apps, holding
-//   manifest.json  {"id": "counter", "version": "1.0.0", "api": 1,
+//   manifest.json  {"id": "example.counter", "version": "1.0.0", "api": 1,
 //                   "name": {"zh": "计数器", "en": "Counter"}}
+//                  id       parts of a-z, 0-9 and '-' joined by dots, at least
+//                           one dot (owner.app), at most kMaxIdLength bytes.
+//                           Built-in apps have no dot, so a firmware that adds
+//                           one never takes an installed app's id
 //                  version  the app's own, MAJOR.MINOR.PATCH, to tell releases apart
 //                  api      the lowest host API level the app needs (kApiLevel)
 //                  permissions  reserved: absent or [] until the host grants any;
@@ -14,6 +18,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "gfx/canvas.h"
@@ -34,11 +39,13 @@ struct Package {
     std::string version;
     std::string nameZh;
     std::string nameEn;
-    std::string dir;                  // virtual path, e.g. /data/apps/counter
+    std::string dir;                  // virtual path, e.g. /data/apps/example.counter
     std::vector<uint8_t> glyphBits;   // row-major, MSB first, rows padded to bytes
     gfx::Bitmap glyph{};              // points into glyphBits
 };
 
+// An installed app's id: see manifest.json above.
+bool validId(std::string_view id);
 // Reads the manifest and icon of the package in `dir` (a virtual path); the
 // module is read when the app launches. False with the reason in `error`.
 bool readPackage(const std::string& dir, Package& out, std::string& error);
