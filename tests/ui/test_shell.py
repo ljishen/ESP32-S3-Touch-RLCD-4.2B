@@ -990,6 +990,14 @@ def test_idle(sim):
     sim.request("set autolock 0")
     sim.advance(3000)  # the page dots leave
     assert_idle(sim, "StandBy widgets")
+    # The assistant's state changes while no one talks to it: nothing shows it.
+    to_minute_start(sim)
+    sim.perf(reset=True)
+    sim.request("set asst_on 0")
+    sim.advance(2000)
+    sim.request("set asst_on 1")
+    sim.advance(2000)
+    assert frames(sim) == 0, f"{frames(sim)} frames for an assistant nobody sees"
     sim.request("standby 1 0")
     sim.advance(3000)
     assert_idle(sim, "StandBy digital")

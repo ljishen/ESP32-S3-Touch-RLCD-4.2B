@@ -113,7 +113,9 @@ void AssistantOverlay::sync() {
             dismiss();
         });
     }
-    invalidate();
+    // Hidden, it shows none of it: a change of the service's state while no one
+    // talks to it (switched off, Wi-Fi gone, a binding check) must not draw a frame.
+    if (!hidden) invalidate();
 }
 
 void AssistantOverlay::stepWave() {
