@@ -11,7 +11,8 @@
 //                           ("zh", "en", "pt-BR"), each 1 to kMaxNameBytes.
 //                           "en" is required and is shown for a language the
 //                           map lacks; a language the system adds later needs
-//                           only a new key
+//                           only a new key. Chinese is shown from "zh", or
+//                           from zh-Hans, zh-CN and the like
 //                  permissions  reserved: absent or [] until the host grants any;
 //                           a package that asks for one is refused
 //   app.wasm       the module (runtime.h)
@@ -42,7 +43,7 @@ inline constexpr size_t kMaxManifestBytes = 4096;
 struct Package {
     std::string id;
     std::string version;
-    std::string nameZh;  // name["zh"], or name["en"] when the map lacks it
+    std::string nameZh;  // name["zh"], else zh-Hans or zh-CN and the like, else name["en"]
     std::string nameEn;
     std::string dir;                  // virtual path, e.g. /data/apps/example.counter
     std::vector<uint8_t> glyphBits;   // row-major, MSB first, rows padded to bytes

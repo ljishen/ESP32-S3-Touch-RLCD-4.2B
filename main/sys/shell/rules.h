@@ -3,6 +3,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace sys::shell {
 
@@ -24,5 +26,9 @@ bool shouldAutoLock(const LockInputs& in);
 // Setting "appearance": 0 light, 1 dark, 2 automatic. Automatic follows the sun at
 // the forecast place when there is a forecast, else it is dark from 19:00 to 07:00.
 bool resolveDark(int appearance, bool hasForecast, bool daylight, int localHour);
+
+// An app as the assistant's screen tool names it: "日历, Calendar", or one name when
+// the two are the same (an installed app with no Simplified Chinese name).
+std::string assistantAppName(std::string_view zh, std::string_view en);
 
 }  // namespace sys::shell

@@ -52,3 +52,9 @@ TEST(shell_dark_appearance) {
     CHECK(resolveDark(2, false, true, 6));
     CHECK(!resolveDark(2, false, false, 7));
 }
+
+TEST(shell_assistant_app_name) {
+    CHECK_EQ(sys::shell::assistantAppName("日历", "Calendar"), std::string("日历, Calendar"));
+    // An installed app named only in English (its Chinese name falls back to it) is named once.
+    CHECK_EQ(sys::shell::assistantAppName("Two", "Two"), std::string("Two"));
+}

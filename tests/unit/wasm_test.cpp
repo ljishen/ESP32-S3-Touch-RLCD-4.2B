@@ -433,6 +433,15 @@ TEST(wasm_package_is_read_and_checked) {
     CHECK_EQ(package.nameZh, std::string("Tally"));
     CHECK(named(R"({"en": "Tally", "zh": "计数", "pt-BR": "Contador", "zh-Hant": "計數"})"));
     CHECK_EQ(package.nameZh, std::string("计数"));
+    // Simplified Chinese under a longer tag; "zh" itself, then a Hans script, then a region.
+    CHECK(named(R"({"en": "Tally", "zh-Hant": "計數", "zh-CN": "计数"})"));
+    CHECK_EQ(package.nameZh, std::string("计数"));
+    CHECK(named(R"({"en": "Tally", "zh-cn": "地区", "zh-Hans": "简体"})"));
+    CHECK_EQ(package.nameZh, std::string("简体"));
+    CHECK(named(R"({"en": "Tally", "zh-Hans-SG": "简体", "zh": "中文"})"));
+    CHECK_EQ(package.nameZh, std::string("中文"));
+    CHECK(named(R"({"en": "Tally", "zh-TW": "計數", "zh-Hant": "計數"})"));
+    CHECK_EQ(package.nameZh, std::string("Tally"));
     for (const char* name : {R"({"zh": "计数"})", R"({"en": ""})", R"({"en": "a", "zh": ""})", R"({"en": 1})",
                              R"({"en": "a", "zh": 1})", R"({"en": "a", "EN": "a"})", R"({"en": "a", "e": "a"})",
                              R"({"en": "a", "zh-": "a"})", R"({"en": "a", "zh_CN": "a"})", R"("Tally")",

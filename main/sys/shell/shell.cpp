@@ -811,7 +811,7 @@ void create() {
     sys::setButtonHandler([](const hal::buttons::Event& event) { gShell->onButton(event); });
     std::vector<svc::mcp::App> offered;
     for (const AppInfo& app : apps()) {
-        offered.push_back({app.id, std::string(app.nameZh) + ", " + app.nameEn,
+        offered.push_back({app.id, shell::assistantAppName(app.nameZh, app.nameEn),
                            std::vector<std::string>(app.routes.begin(), app.routes.end())});
     }
     svc::mcp::addScreenTool(std::move(offered), [](const std::string& app, const std::string& route) {

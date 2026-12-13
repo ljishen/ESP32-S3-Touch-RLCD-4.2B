@@ -18,4 +18,9 @@ bool resolveDark(int appearance, bool hasForecast, bool daylight, int localHour)
     return localHour >= 19 || localHour < 7;
 }
 
+std::string assistantAppName(std::string_view zh, std::string_view en) {
+    if (zh == en) return std::string(en);
+    return std::string(zh) + ", " + std::string(en);
+}
+
 }  // namespace sys::shell
