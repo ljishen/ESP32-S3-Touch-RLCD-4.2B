@@ -63,7 +63,7 @@ Interaction never waits for animation: a new touch during a transition retargets
 2. *Clock*: a full-screen face. Swipe vertically to change: Digital (`numeral120`), Analog (dial with hands and a seconds hand while awake), World (time, date, lunar date).
 3. *Photo*: one picture full screen with the time and date in a corner plate.
 
-**Home.** Status bar, a 4 × 2 grid, a dock. Calendar's icon shows today's date; Clock's icon shows the current time. Touching an icon dims it; releasing launches with the zoom. Swipe up from the bottom returns to StandBy.
+**Home.** Status bar, a 4 × 2 grid, a dock. Calendar's icon shows today's date; Clock's icon shows the current time. Touching an icon dims it; releasing launches with the zoom. Swipe up from the bottom raises StandBy from below, under the finger: let go past a quarter of the screen or with a flick up to stay on it, otherwise it sinks back.
 
 **Clock.** Tab bar: Alarm, Stopwatch, Timer. Alarms are a large-title list of times with switches, with Edit and `+` in the bar; `+` or a row opens a full-height sheet: Cancel and Save, hour and minute wheels on the left, label and snooze rows (and Delete) on the right, the seven repeat days along the bottom. Stopwatch and Timer have no navigation bar, and their two 44 circular buttons sit either side of the tab bar: Lap/Reset left and Start/Stop right under a `numeral72` readout and the lap list (best and worst marked); Cancel left and Start/Pause right under hour, minute and second wheels with capsules for recent durations, then a ring that empties around the remaining time and the time it ends.
 

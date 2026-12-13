@@ -64,8 +64,8 @@ public:
     void noteActivity() { lastInput_ = hal::millis(); }
 
     // --- shell.h ---
-    void lock();
-    void unlock(float speed = 0);  // the finger's release speed upward, px/s
+    void lock(float speed = 0);    // the finger's release speed upward, px/s
+    void unlock(float speed = 0);  // the same
     void settleLift(float target, float speed);
     void toggleControlCenter();
     void setStandByPage(int page, int face);
@@ -122,8 +122,11 @@ private:
     bool appActive_ = false;   // the app's top screen has been told it is visible
     bool chromeHidden_ = false;
 
-    ui::Animated lift_;        // StandBy: 0 = covering the screen, 1 = lifted away
-    bool lifting_ = false;     // the finger holds StandBy
+    // StandBy: 0 = covering the screen, 1 = lifted away above it, -1 = below it.
+    ui::Animated lift_;
+    bool lifting_ = false;     // the finger holds StandBy, lifting it away
+    bool raising_ = false;     // the finger holds StandBy, raising it from below Home
+    float raiseBase_ = 0;      // share of the screen it had risen when the finger took it
 
     // One offscreen frame for the app while it is shown as a card, kept for the
     // life of the shell so a transition allocates nothing.
@@ -208,7 +211,7 @@ Shell::Shell() : ui::View(kScreen), language_(core::language()) {
 // Derives which layers are on screen from the scene state. Cheap; called after
 // every change and once per frame.
 void Shell::syncScene() {
-    bool lifted = lift_.value() > 0 || lifting_;
+    bool lifted = lift_.value() != 0 || lifting_;  // off the screen by some way, either way
     bool covered = setup_ != nullptr || (locked_ && !lifted);
     bool appShows = front_ == Front::App && nav_ != nullptr;
     home_.hidden = covered || (appShows && !zooming_);
@@ -221,8 +224,8 @@ void Shell::syncScene() {
     statusBar_.hidden = !chrome || banner_.showing();
     indicator_.hidden = !chrome;
     modals_.hidden = covered;
-    standby_.hidden = setup_ != nullptr || (!locked_ && lift_.value() >= 1);
-    standby_.frame.y = -static_cast<int>(std::lround(std::clamp(lift_.value(), 0.0f, 1.0f) * m::kScreenHeight));
+    standby_.hidden = setup_ != nullptr || (!locked_ && std::fabs(lift_.value()) >= 1);
+    standby_.frame.y = -static_cast<int>(std::lround(std::clamp(lift_.value(), -1.0f, 1.0f) * m::kScreenHeight));
     invalidate();
 }
 
@@ -334,14 +337,18 @@ void Shell::quit(const char* id) {
     syncScene();
 }
 
-void Shell::lock() {
+// StandBy rises from wherever it is below the screen (a pull at Home left it
+// there); otherwise it comes down from above.
+void Shell::lock(float speed) {
     if (locked_ || setup_ != nullptr) return;
     locked_ = true;
     lifting_ = false;
+    if (!raising_ && lift_.value() <= -1) lift_.set(1);
+    raising_ = false;
     cc_.close();
     standby_.hidden = false;
     standby_.wake();
-    settleLift(0, 0);
+    settleLift(0, speed);
     syncAppActive();
     syncScene();
 }
@@ -360,7 +367,7 @@ void Shell::unlock(float speed) {
 // left, sooner when a flick carries it.
 void Shell::settleLift(float target, float speed) {
     static_assert(ui::motion::kAppOpenCurve == ui::Curve::EaseOut, "easeOutMs assumes it");
-    float remaining = std::fabs(target - std::clamp(lift_.value(), 0.0f, 1.0f));
+    float remaining = std::fabs(target - std::clamp(lift_.value(), -1.0f, 1.0f));
     auto ms = static_cast<uint32_t>(ui::motion::kAppOpenMs * remaining);
     lift_.animateTo(target, ui::motion::kAppOpenCurve,
                     ui::easeOutMs(remaining * m::kScreenHeight, speed, ui::motion::kSettleMinMs, ms));
@@ -388,6 +395,11 @@ void Shell::finishSetup() {
 void Shell::summon() {
     if (setup_ != nullptr || ringing_.active()) return;
     cc_.close();
+    if (raising_) {
+        // A long press of the side button came during the pull: StandBy goes back down.
+        raising_ = false;
+        settleLift(-1, 0);
+    }
     svc::assistant::summon();
     assistant_.summoned();
 }
@@ -455,6 +467,13 @@ bool Shell::canBegin(Edge edge) {
             if (locked_) {
                 lifting_ = true;
                 lift_.stop();
+            } else if (atHome()) {
+                // Caught sinking, it goes on from where it is; still lifting away
+                // after an unlock, it is gone and a new one rises.
+                raising_ = true;
+                lift_.stop();
+                if (lift_.value() > 0) lift_.set(1);
+                raiseBase_ = lift_.value() < 0 ? lift_.value() + 1 : 0;
             }
             return true;
         case Edge::Left:
@@ -499,6 +518,18 @@ void Shell::onPan(const EdgePan& pan) {
                     lifting_ = false;
                     settleLift(0, pan.vy);
                 }
+            } else if (raising_) {
+                // StandBy rises from below under the finger; let go to stay on it. It
+                // goes on if an app opens meanwhile (the assistant): it covers the app.
+                float risen = raiseBase_ - dy / static_cast<float>(m::kScreenHeight);
+                if (!end) {
+                    lift_.set(std::clamp(risen, 0.0f, 1.0f) - 1.0f);
+                } else if (shell::panCompletes(risen * m::kScreenHeight, -pan.vy, m::kScreenHeight, kSwipeFraction)) {
+                    lock(-pan.vy);
+                } else {
+                    raising_ = false;
+                    settleLift(-1, pan.vy);
+                }
             } else if (inApp() && nav_ != nullptr) {
                 // The app shrinks to a card under the finger; let go to send it Home.
                 float pull = std::clamp(-dy / kCardPullPx, 0.0f, 1.0f);
@@ -519,8 +550,6 @@ void Shell::onPan(const EdgePan& pan) {
                 } else {
                     startZoom(cardFrom_, kScreen, -shrink);
                 }
-            } else if (atHome() && end && completes) {
-                lock();
             }
             break;
         }
@@ -720,6 +749,8 @@ void Shell::describe(console::Fields& f) {
     f.number("standbyPage", standby_.page());
     f.number("standbyFace", standby_.face());
     f.flag("standbyDots", standby_.dotsVisible());
+    f.flag("standbyShown", !standby_.hidden);
+    f.number("standbyTop", standby_.frame.y);  // 0 covering, below 0 lifted away, above 0 rising from below
     f.text("standbyStatus", standby_.model().statusIcon);
     f.flag("statusBar", !statusBar_.hidden);
     f.flag("homeIndicator", !indicator_.hidden);

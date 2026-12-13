@@ -454,8 +454,9 @@ void StandByView::draw(gfx::Canvas& c) {
 }
 
 void StandByView::drawOverlay(gfx::Canvas& c) {
-    // Its lower edge, where Home shows beneath it.
+    // The edge Home shows beyond: the lower one lifted away, the upper one rising.
     if (frame.y < 0) c.hline(0, frame.h - 1, frame.w, gfx::kInk);
+    if (frame.y > 0) c.hline(0, 0, frame.w, gfx::kInk);
     // Both sit on paper plates so they read over a photograph too.
     if (model_.batteryLow >= 0) {
         std::string percent = std::to_string(model_.batteryLow) + "%";

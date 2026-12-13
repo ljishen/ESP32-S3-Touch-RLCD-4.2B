@@ -292,10 +292,41 @@ def test_home_gesture(sim):
     sim.request("open calendar")
     expect(sim, scene="app")
 
-    # From Home the same gesture goes to StandBy; from StandBy it lifts it away.
+    # From Home the same gesture raises StandBy from below, under the finger;
+    # from StandBy it lifts it away.
     sim.key("home")
+    sim.advance(500)
+    sim.touch("down", 200, 297)
+    sim.touch("move", 200, 270)
+    sim.touch("move", 200, 240)
+    expect(sim, scene="home", standbyShown=True, standbyTop=300 - 57)
+    sim.touch("move", 200, 200)
+    expect(sim, scene="home", standbyTop=300 - 97)
+    shot(sim, "standby_raise")
+    sim.advance(200)
+    sim.touch("move", 200, 262)
+    sim.advance(200)
+    sim.touch("up", 200, 262)  # taken back down and let go slowly: it sinks away
+    sim.advance(500)
+    expect(sim, scene="home", standbyShown=False)
+    # An app opened during the pull (the assistant) does not strand it: it stays
+    # under the finger over the app and sinks when let go.
+    sim.touch("down", 200, 297)
+    sim.touch("move", 200, 270)
+    sim.touch("move", 200, 240)
+    sim.request("open calendar")
+    sim.touch("move", 200, 230)
+    expect(sim, scene="app", standbyTop=300 - 67)
+    sim.advance(200)
+    sim.touch("move", 200, 280)
+    sim.advance(200)
+    sim.touch("up", 200, 280)
+    sim.advance(600)
+    expect(sim, scene="app", app="calendar", standbyShown=False)
+    sim.key("home")
+    sim.advance(500)
     swipe_home(sim)
-    expect(sim, scene="standby", statusBar=False)
+    expect(sim, scene="standby", statusBar=False, standbyTop=0)
     sim.touch("down", 200, 297)
     sim.touch("move", 200, 270)
     sim.touch("move", 200, 240)
