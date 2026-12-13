@@ -20,8 +20,9 @@
 //   app.wasm       the module (runtime.h)
 //   icon.pbm       the 30 x 30 glyph as a binary PBM (P4); its black pixels are
 //                  drawn in paper on the ink squircle, like the built-in glyphs
-// The directory is named after the id. Nothing checks a signature yet: these are
-// apps the owner put there.
+// The directory is named after the id: /data/apps/<id> for one the owner copied
+// there, /data/apps/<id>.<gen> for one the store installed (svc/store.h), whose
+// catalog is signed. Where both exist the store's is used.
 #pragma once
 
 #include <cstdint>
@@ -33,11 +34,11 @@
 
 namespace wasm {
 
-inline constexpr const char* kAppsDir = "/data/apps";
-// The API level this host offers. A level adds imports and never changes or
-// removes one, so an app built for any level up to this one runs; the import
-// modules keep the suffix of the level that added them (rlcd_*_v1).
-inline constexpr int kApiLevel = 1;
+inline constexpr const char* kAppsDir = core::kAppsDir;
+// The API level this host offers (core::kAppApiLevel): an app built for any
+// level up to it runs; the import modules keep the suffix of the level that
+// added them (rlcd_*_v1).
+inline constexpr int kApiLevel = core::kAppApiLevel;
 inline constexpr size_t kMaxManifestBytes = core::kMaxAppManifestBytes;
 
 struct Package {
@@ -58,8 +59,9 @@ bool readFile(const std::string& virtualPath, size_t maxBytes, std::vector<uint8
 // Parses a binary PBM of exactly width x height pixels.
 bool parsePbm(const std::vector<uint8_t>& file, int width, int height, std::vector<uint8_t>& bits);
 
-// Puts the packages in kAppsDir in the app table (sys::setInstalledApps), in
-// order of id. Called before sys::boot(). A package that cannot be read is
+// Readies the store (svc::store::prepare) and puts the packages in kAppsDir in
+// the app table (sys::setInstalledApps), in order of id; the store's changes
+// rescan it. Called before sys::boot(). A package that cannot be read is
 // left out with a line on stderr. False, the table untouched, when kAppsDir cannot
 // be listed (it is missing or the file system failed).
 bool installApps();

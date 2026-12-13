@@ -1,9 +1,23 @@
+#include <stdlib.h>
+
+#include <algorithm>
+#include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "core/json.h"
+#include "hal/hal.h"
+#include "platform/host/host.h"
+#include "svc/network.h"
+#include "svc/settings.h"
+#include "svc/store.h"
 #include "svc/store_catalog.h"
+#include "sys/app.h"
+#include "sys/runtime.h"
+#include "wasm/package.h"
 #include "test.h"
 
 namespace store = svc::store;
@@ -115,4 +129,361 @@ TEST(store_catalog_bounds_its_lists) {
         revoked += std::string(i == 0 ? "" : ",") + "{\"id\":\"example.old\",\"version\":\"1.0." + std::to_string(i) + "\"}";
     }
     CHECK(!store::parseCatalog(catalogWith("{\"id\":\"example.old\",\"version\":\"1.0.0\"}", revoked), catalog, error));
+}
+
+// --- The store: install, update, revoke, remove -----------------------------
+
+namespace {
+
+namespace stdfs = std::filesystem;
+
+void run(uint32_t ms) {
+    sys::runPending();
+    while (ms > 0) {
+        uint32_t step = std::max<uint32_t>(1, std::min(ms, sys::nextTimerDelayMs()));
+        host::advance(step);
+        ms -= step;
+        sys::runPending();
+    }
+}
+
+// A device online with an empty /data, and the release served from a fixture
+// directory: tests/fixtures/store/<release>/ for catalog.json and catalog.sig
+// ("" for the top one), tests/fixtures/store/files/ for the package files.
+struct Device {
+    std::string root;
+    std::string release;
+    std::map<std::string, std::string> replaced;  // asset name -> body served instead
+    std::map<std::string, int> dropped;            // asset name -> connections that fail before it is served
+    std::vector<std::string> requests;
+    int changed = 0;
+
+    Device() {
+        std::string pattern = (stdfs::temp_directory_path() / "store-test-XXXXXX").string();
+        root = mkdtemp(pattern.data());
+        stdfs::create_directories(root + "/data");
+        host::reset();
+        host::setStorageRoot(root);
+        host::setNetworks({{"Home", "", -55}});
+        host::setHttpHandler([this](const hal::http::Request& request) { return serve(request); });
+        svc::settings::begin();
+        svc::network::begin();
+        svc::network::join("Home", "");
+        run(2000);
+        store::onInstalledChanged([this] { ++changed; });
+        store::prepare();
+    }
+    ~Device() {
+        sys::setInstalledApps({});  // for the tests after this one
+        std::error_code ec;
+        stdfs::remove_all(root, ec);
+    }
+
+    hal::http::Response serve(const hal::http::Request& request) {
+        hal::http::Response response;
+        std::string prefix = store::kReleaseUrl;
+        if (!request.url.starts_with(prefix)) return response;
+        std::string name = request.url.substr(prefix.size());
+        requests.push_back(name);
+        if (int& drops = dropped[name]; drops > 0) {
+            --drops;
+            response.error = "offline";
+            return response;
+        }
+        std::string body;
+        if (auto it = replaced.find(name); it != replaced.end()) {
+            body = it->second;
+        } else {
+            bool catalog = name.starts_with("catalog.");
+            std::string here = __FILE__;
+            std::string path = here.substr(0, here.rfind('/')) + "/../fixtures/store/" +
+                               (catalog ? (release.empty() ? "" : release + "/") : "files/") + name;
+            std::ifstream file(path, std::ios::binary);
+            if (!file.good()) {
+                response.status = 404;
+                return response;
+            }
+            std::stringstream text;
+            text << file.rdbuf();
+            body = text.str();
+        }
+        response.status = 200;
+        if (request.onData && !request.onData(reinterpret_cast<const uint8_t*>(body.data()), body.size())) {
+            response.error = "cancelled";
+        }
+        return response;
+    }
+
+    bool exists(const std::string& virtualPath) const { return stdfs::exists(root + virtualPath); }
+    void write(const std::string& virtualPath, const std::string& text) const {
+        stdfs::create_directories(stdfs::path(root + virtualPath).parent_path());
+        std::ofstream(root + virtualPath, std::ios::binary) << text;
+    }
+    std::string read(const std::string& virtualPath) const {
+        std::ifstream file(root + virtualPath, std::ios::binary);
+        std::stringstream text;
+        text << file.rdbuf();
+        return text.str();
+    }
+
+    store::Failure refresh() {
+        CHECK(store::refresh());
+        run(0);
+        return store::snapshot().failure;
+    }
+    store::Failure install(const std::string& id) {
+        CHECK(store::install(id));
+        run(0);
+        return store::snapshot().failure;
+    }
+    std::string installedDir(const std::string& id) const {
+        for (const store::Installed& app : store::installed()) {
+            if (app.id == id) return app.dir;
+        }
+        return "";
+    }
+};
+
+}  // namespace
+
+TEST(store_installs_updates_and_revokes_an_app) {
+    Device device;
+    CHECK(store::installed().empty());
+    CHECK(device.install("example.counter") == store::Failure::NotListed);  // no catalog yet
+
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(store::snapshot().haveCatalog);
+    CHECK(device.install("example.counter") == store::Failure::None);
+    CHECK_EQ(device.installedDir("example.counter"), std::string("/data/apps/example.counter.1"));
+    CHECK_EQ(device.read("/data/apps/example.counter.1/app.wasm").size(), size_t{1990});
+    CHECK_EQ(device.changed, 1);
+    CHECK_EQ(store::installed()[0].version, std::string("1.0.0"));
+
+    // A reboot reads the same back.
+    store::prepare();
+    CHECK_EQ(device.installedDir("example.counter"), std::string("/data/apps/example.counter.1"));
+
+    // An update goes into a new generation; the old one stays until the next sweep.
+    device.release = "update";
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(device.install("example.counter") == store::Failure::None);
+    CHECK_EQ(device.installedDir("example.counter"), std::string("/data/apps/example.counter.2"));
+    CHECK_EQ(store::installed()[0].version, std::string("1.0.1"));
+    CHECK(device.exists("/data/apps/example.counter.1"));
+    CHECK(device.exists("/data/apps/example.counter.2"));
+    CHECK_EQ(device.changed, 2);
+    // Only a boot deletes it, before the app table is read: the operations
+    // after an update may run before the table has moved off it.
+    CHECK(device.install("example.counter") == store::Failure::None);
+    CHECK(device.exists("/data/apps/example.counter.1"));
+    CHECK(device.exists("/data/apps/example.counter.2"));
+    store::prepare();
+    CHECK(!device.exists("/data/apps/example.counter.2"));
+    CHECK(!device.exists("/data/apps/example.counter.1"));
+    CHECK(device.exists("/data/apps/example.counter.3/manifest.json"));
+
+    // An older catalog is refused once a newer one was accepted, after a reboot too.
+    device.release = "";
+    CHECK(device.refresh() == store::Failure::OldCatalog);
+
+    // A revoked version is uninstalled.
+    device.release = "revoke";
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(store::installed().empty());
+    CHECK_EQ(device.changed, 4);
+    store::prepare();
+    CHECK(!device.exists("/data/apps/example.counter.3"));
+    device.release = "update";
+    CHECK(device.refresh() == store::Failure::OldCatalog);
+}
+
+TEST(store_refuses_what_is_not_signed_or_not_as_listed) {
+    Device device;
+    device.replaced["catalog.sig"] = fixture("catalog.stranger.sig");
+    CHECK(device.refresh() == store::Failure::BadSignature);
+    CHECK(!store::snapshot().haveCatalog);
+    device.replaced.clear();
+    CHECK(device.refresh() == store::Failure::None);
+
+    // One byte of the module changed: nothing is written, nothing installed.
+    std::string here = __FILE__;
+    std::ifstream file(here.substr(0, here.rfind('/')) + "/../fixtures/store/files/example.counter-1.0.0-app.wasm",
+                       std::ios::binary);
+    std::stringstream text;
+    text << file.rdbuf();
+    std::string changed = text.str();
+    changed[100] ^= 1;
+    device.replaced["example.counter-1.0.0-app.wasm"] = changed;
+    CHECK(device.install("example.counter") == store::Failure::Corrupt);
+    CHECK(store::installed().empty());
+    CHECK(!device.exists("/data/apps/example.counter.1"));
+    CHECK_EQ(device.changed, 0);
+
+    // A longer file is cut off at its listed size and not asked for again.
+    device.replaced["example.counter-1.0.0-app.wasm"] = text.str() + std::string(100000, 'x');
+    device.requests.clear();
+    CHECK(device.install("example.counter") == store::Failure::Corrupt);
+    CHECK_EQ(std::count(device.requests.begin(), device.requests.end(), "example.counter-1.0.0-app.wasm"), 1);
+    CHECK(store::installed().empty());
+
+    device.replaced.clear();
+    CHECK(device.install("example.counter") == store::Failure::None);
+}
+
+TEST(store_index_survives_a_write_cut_short) {
+    Device device;
+    CHECK(device.refresh() == store::Failure::None);  // serial 1000: the first index write
+    CHECK(device.install("example.counter") == store::Failure::None);
+    // Two writes so far, one in each file; the newer names the app.
+    std::string a = device.read("/data/store-a"), b = device.read("/data/store-b");
+    CHECK(!a.empty() && !b.empty());
+    const char* newer = b.find("example.counter") != std::string::npos ? "/data/store-b" : "/data/store-a";
+
+    // Power lost while writing the newer one: the older counts, and the
+    // generation only the newer named is deleted.
+    std::string text = device.read(newer);
+    device.write(newer, text.substr(0, text.size() / 2));
+    store::prepare();
+    CHECK(store::installed().empty());
+    CHECK(!device.exists("/data/apps/example.counter.1"));
+
+    // A directory a download cut short left is deleted; a developer's own stays.
+    device.write("/data/apps/example.counter.7/app.wasm", "partial");
+    device.write("/data/apps/example.dev/manifest.json", "{}");
+    store::prepare();
+    CHECK(!device.exists("/data/apps/example.counter.7"));
+    CHECK(device.exists("/data/apps/example.dev/manifest.json"));
+
+    // Both files unreadable: the apps stay on disk, not shown.
+    CHECK(device.install("example.counter") == store::Failure::NotListed);  // the reboot dropped the catalog
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(device.install("example.counter") == store::Failure::None);
+    std::string dir = device.installedDir("example.counter");
+    device.write("/data/store-a", "x");
+    device.write("/data/store-b", "x");
+    store::prepare();
+    CHECK(store::installed().empty());
+    CHECK(device.exists(dir + "/app.wasm"));
+    // Nothing is written then: not a new index without the app, nor an older
+    // catalog's serial; a boot that reads the files again finds all as it was.
+    CHECK(device.refresh() == store::Failure::Storage);
+    CHECK(!store::snapshot().haveCatalog);
+    CHECK_EQ(device.read("/data/store-a"), std::string("x"));
+    CHECK_EQ(device.read("/data/store-b"), std::string("x"));
+    store::prepare();
+    CHECK(device.exists(dir + "/app.wasm"));
+}
+
+TEST(store_remove_deletes_the_app_and_its_data) {
+    Device device;
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(device.install("example.counter") == store::Failure::None);
+    device.write("/data/appdata/example.counter/a", "saved");
+    CHECK(store::remove("example.counter"));
+    run(0);
+    CHECK(store::snapshot().failure == store::Failure::None);
+    CHECK(store::installed().empty());
+    CHECK(!device.exists("/data/appdata/example.counter"));
+    CHECK_EQ(device.changed, 2);
+    store::prepare();
+    CHECK(!device.exists("/data/apps/example.counter.1"));
+}
+
+TEST(store_runs_one_operation_at_a_time) {
+    Device device;
+    host::holdWorkers(true);
+    CHECK(store::refresh());
+    CHECK(store::snapshot().phase == store::Phase::Checking);
+    CHECK(!store::refresh());
+    CHECK(!store::install("example.counter"));
+    CHECK_EQ(host::heldWorkers(), size_t{1});
+    host::runHeldWorker();
+    host::holdWorkers(false);
+    CHECK(store::snapshot().phase == store::Phase::Idle);
+    CHECK(store::snapshot().haveCatalog);
+    CHECK(store::install("example.counter"));
+}
+
+TEST(store_apps_are_in_the_app_table_before_a_developers_copy) {
+    Device device;
+    // A developer's copy of the same id, named apart.
+    device.write("/data/apps/example.counter/manifest.json",
+                 R"({"id": "example.counter", "version": "0.0.1", "api": 1, "name": {"en": "Dev Counter"}})");
+    std::string here = __FILE__;
+    std::ifstream icon(here.substr(0, here.rfind('/')) + "/../fixtures/store/files/example.counter-1.0.0-icon.pbm",
+                       std::ios::binary);
+    std::stringstream bits;
+    bits << icon.rdbuf();
+    device.write("/data/apps/example.counter/icon.pbm", bits.str());
+    CHECK(wasm::installApps());
+    const sys::AppInfo* app = sys::findApp("example.counter");
+    CHECK(app != nullptr && std::string(app->nameEn) == "Dev Counter");
+
+    // Installing rescans: the store's generation takes its place.
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(device.install("example.counter") == store::Failure::None);
+    run(0);
+    app = sys::findApp("example.counter");
+    CHECK(app != nullptr && std::string(app->nameEn) == "Counter");
+
+    // Removed from the store, the developer's copy is back.
+    CHECK(store::remove("example.counter"));
+    run(0);
+    app = sys::findApp("example.counter");
+    CHECK(app != nullptr && std::string(app->nameEn) == "Dev Counter");
+
+    // A generation directory must hold its own id.
+    wasm::Package package;
+    std::string error;
+    device.write("/data/apps/example.other.3/manifest.json", device.read("/data/apps/example.counter/manifest.json"));
+    device.write("/data/apps/example.other.3/icon.pbm", bits.str());
+    CHECK(!wasm::readPackage("/data/apps/example.other.3", package, error));
+    CHECK(wasm::readPackage("/data/apps/example.counter", package, error));
+}
+
+TEST(store_downloads_ride_out_a_network_that_comes_back) {
+    Device device;
+    // Ten failed connections take 1+2+4+8+15*6 s of pauses, under the 180 s
+    // allowed without a new byte.
+    device.dropped["catalog.json"] = 10;
+    CHECK(device.refresh() == store::Failure::None);
+    device.dropped["example.counter-1.0.0-app.wasm"] = 3;
+    CHECK(device.install("example.counter") == store::Failure::None);
+
+    // Gone for good: it gives up, and nothing is installed.
+    CHECK(store::remove("example.counter"));
+    run(0);
+    device.dropped["example.counter-1.0.0-icon.pbm"] = 1000;
+    uint32_t before = hal::millis();
+    CHECK(device.install("example.counter") == store::Failure::Network);
+    CHECK(hal::millis() - before >= 180'000);
+    CHECK(hal::millis() - before < 200'000);
+    CHECK(store::installed().empty());
+
+    // Not there (404): no retries.
+    device.dropped.clear();
+    device.requests.clear();
+    device.release = "missing";
+    CHECK(device.refresh() == store::Failure::Network);
+    CHECK_EQ(device.requests.size(), size_t{1});
+}
+
+TEST(store_operations_can_be_cancelled) {
+    Device device;
+    CHECK(device.refresh() == store::Failure::None);
+    host::holdWorkers(true);
+    CHECK(store::install("example.counter"));
+    store::cancel();
+    host::runHeldWorker();
+    host::holdWorkers(false);
+    run(0);
+    CHECK(store::snapshot().failure == store::Failure::Cancelled);
+    CHECK(store::installed().empty());
+    CHECK_EQ(device.changed, 0);
+    // The next one starts afresh.
+    CHECK(device.install("example.counter") == store::Failure::None);
+    // Removing what the store did not install says so.
+    CHECK(store::remove("example.other"));
+    run(0);
+    CHECK(store::snapshot().failure == store::Failure::NotListed);
 }

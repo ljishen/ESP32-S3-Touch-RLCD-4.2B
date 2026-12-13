@@ -10,6 +10,11 @@ namespace core {
 
 class Json;
 
+// The API level this firmware offers installed apps (wasm/package.h). A level
+// adds imports and never changes or removes one.
+inline constexpr int kAppApiLevel = 1;
+// Where installed apps live, one directory each (wasm/package.h).
+inline constexpr const char* kAppsDir = "/data/apps";
 inline constexpr size_t kMaxAppIdLength = 32;
 inline constexpr size_t kMaxAppNameBytes = 48;  // a label under a 92 px wide grid cell
 // The largest file of each kind in a package (wasm reads them, the store downloads them).

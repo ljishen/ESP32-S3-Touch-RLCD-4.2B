@@ -4,12 +4,14 @@
 #include <cctype>
 #include <cstdio>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 
 #include "core/app_manifest.h"
 #include "core/json.h"
 #include "hal/storage.h"
+#include "svc/store.h"
 #include "sys/app.h"
 #include "sys/console.h"
 #include "sys/runtime.h"
@@ -100,7 +102,14 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
         return false;
     }
     out.id = manifest["id"].asString();
-    if (!core::validAppId(out.id) || dir.substr(dir.find_last_of('/') + 1) != out.id) {
+    // The directory is <id>, or <id>.<gen> from the store.
+    std::string_view named = std::string_view(dir).substr(dir.find_last_of('/') + 1);
+    if (size_t dot = named.find_last_of('.');
+        dot != std::string_view::npos && dot + 1 < named.size() &&
+        std::all_of(named.begin() + dot + 1, named.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+        named = named.substr(0, dot);
+    }
+    if (!core::validAppId(out.id) || named != out.id) {
         error = "id must be at most " + std::to_string(core::kMaxAppIdLength) +
                 " bytes of a-z, 0-9 and '-' in parts joined by dots (owner.app), the last "
                 "not digits only, and name the directory";
@@ -132,18 +141,38 @@ Scan scanApps() {
     std::vector<hal::fs::Entry> entries;
     if (!hal::fs::list(kAppsDir, entries)) return scan;
     scan.listed = true;
-    std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    // The store's apps, then each directory a developer named after an id the
+    // store did not install. A generation the store no longer names (<id>.<gen>)
+    // is left out: the store deletes it.
+    std::vector<std::string> dirs;
+    std::set<std::string> ids;
+    for (const svc::store::Installed& app : svc::store::installed()) {
+        dirs.push_back(app.dir);
+        ids.insert(app.id);
+    }
     for (const hal::fs::Entry& entry : entries) {
-        if (!entry.directory) continue;
+        if (!entry.directory || ids.contains(entry.name)) continue;
+        if (core::validAppId(entry.name)) {
+            dirs.push_back(std::string(kAppsDir) + "/" + entry.name);
+        } else if (size_t dot = entry.name.find_last_of('.');
+                   dot == std::string::npos || dot + 1 == entry.name.size() ||
+                   entry.name.find_first_not_of("0123456789", dot + 1) != std::string::npos ||
+                   !core::validAppId(std::string_view(entry.name).substr(0, dot))) {
+            // Not <id>.<gen> either: a developer's directory misnamed.
+            std::fprintf(stderr, "wasm: %s/%s: a package's directory is named after its id (owner.app)\n", kAppsDir,
+                         entry.name.c_str());
+        }
+    }
+    for (const std::string& dir : dirs) {
         Package package;
         std::string error;
-        std::string dir = std::string(kAppsDir) + "/" + entry.name;
         if (!readPackage(dir, package, error)) {
             std::fprintf(stderr, "wasm: %s: %s\n", dir.c_str(), error.c_str());
             continue;
         }
         scan.packages.push_back(std::move(package));
     }
+    std::sort(scan.packages.begin(), scan.packages.end(), [](const Package& a, const Package& b) { return a.id < b.id; });
     return scan;
 }
 
@@ -209,6 +238,30 @@ void registerOnce() {
         f.text("appsScanError", gScanError);
         f.number("appsPackages", static_cast<long long>(livePackages()));
         f.number("appsPackagesMade", gMade);
+        svc::store::Snapshot store = svc::store::snapshot();
+        static constexpr const char* kPhases[] = {"idle", "checking", "downloading", "installing", "removing"};
+        f.text("storePhase", kPhases[static_cast<int>(store.phase)]);
+        f.text("storeFailure", svc::store::failureName(store.failure));
+        f.number("storeSerial", store.haveCatalog ? store.catalog.serial : 0);
+        std::string installed;
+        for (const svc::store::Installed& app : store.installed) installed += (installed.empty() ? "" : " ") + app.id + "@" + app.version;
+        f.text("storeInstalled", installed);
+    });
+    // The store without its app: `store refresh`, `store install ID`, `store
+    // remove ID`, `store cancel`. Answers once the operation has started; `state` shows
+    // storePhase until it is done, then storeFailure.
+    sys::console::registerCommand("store", [](const sys::console::Args& args, sys::console::Writer& out) {
+        std::string verb = args.size() > 1 ? std::string(args[1]) : "";
+        std::string id = args.size() > 2 ? std::string(args[2]) : "";
+        if (verb == "cancel") {
+            svc::store::cancel();
+            return out.line("OK");
+        }
+        bool started = verb == "refresh"   ? svc::store::refresh()
+                       : verb == "install" ? !id.empty() && svc::store::install(id)
+                       : verb == "remove"  ? !id.empty() && svc::store::remove(id)
+                                           : false;
+        out.line(started ? "OK" : "ERR store refresh | install ID | remove ID | cancel, one at a time");
     });
 }
 
@@ -216,6 +269,8 @@ void registerOnce() {
 
 bool installApps() {
     registerOnce();
+    svc::store::prepare();
+    svc::store::onInstalledChanged(rescanApps);
     Scan scan = scanApps();
     if (!scan.listed) return false;
     applyScan(std::move(scan.packages));

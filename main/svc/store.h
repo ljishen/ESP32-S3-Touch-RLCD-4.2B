@@ -1,0 +1,95 @@
+// The app store: fetches the signed catalog (store_catalog.h), installs,
+// updates and removes apps in /data, and keeps what is installed. Thread-safe;
+// the transfers run on a worker, one operation at a time.
+//
+// On /data:
+//   apps/<id>.<gen>/      a package the store installed (manifest.json,
+//                         icon.pbm, app.wasm). gen counts up with every
+//                         install, so an update never writes into the
+//                         directory an app was read from
+//   store-a, store-b      the index: the generation and version of each app
+//                         installed, the newest catalog serial accepted and the
+//                         next generation, with a sequence number and a CRC-32.
+//                         The newer valid file counts. A change is written over
+//                         the older one, so power lost mid-write leaves the
+//                         other whole: writing it is the commit
+//   apps/<id>/            a package copied there by hand (development); the
+//                         store leaves it alone, and an installed generation of
+//                         the same id is shown in its place
+//   appdata/<id>/         the app's saved data; removing the app deletes it
+// A directory <id>.<gen> that the index does not name (a download cut short,
+// the generation an update replaced, a removed app) is deleted at boot, before
+// the app table is read, so never while the table may point at it.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "svc/store_catalog.h"
+
+namespace svc::store {
+
+// Assets of the GitHub release tagged "store": catalog.json, catalog.sig and
+// each package file as <id>-<version>-<file> (tools/store_publish.py).
+inline constexpr const char* kReleaseUrl = "https://github.com/ljishen/ESP32-S3-Touch-RLCD-4.2B/releases/download/store/";
+inline constexpr const char* kAppDataDir = "/data/appdata";
+
+// Reads the index and deletes the generations it does not name. At boot,
+// before the app table is read (wasm::installApps).
+void prepare();
+
+struct Installed {
+    std::string id;
+    std::string version;
+    std::string dir;  // /data/apps/<id>.<gen>
+};
+// What the store installed, in order of id.
+std::vector<Installed> installed();
+
+enum class Phase : uint8_t { Idle, Checking, Downloading, Installing, Removing };
+enum class Failure : uint8_t {
+    None,
+    Network,       // a download failed
+    BadSignature,  // the catalog is not signed by a key the firmware holds
+    BadCatalog,    // signed but out of shape
+    OldCatalog,    // older than one accepted before
+    NotListed,     // no catalog yet, or the app is not in it
+    Revoked,
+    NeedsUpdate,   // the app needs a newer API level than this firmware's
+    Corrupt,       // a file's size or SHA-256 is not the catalog's
+    NoSpace,
+    Storage,       // writing to /data failed
+    Cancelled,
+};
+const char* failureName(Failure failure);
+
+struct Snapshot {
+    uint32_t version = 0;  // bumps with every change
+    Phase phase = Phase::Idle;
+    std::string busyId;               // the app being installed or removed
+    float progress = 0;               // of the download, 0..1
+    Failure failure = Failure::None;  // of the last operation
+    bool haveCatalog = false;         // since boot
+    Catalog catalog;
+    std::vector<Installed> installed;
+};
+Snapshot snapshot();
+uint32_t version();
+
+// Each starts on a worker and returns at once; false while another runs. A
+// transfer keeps one of the two workers until it ends: up to kGiveUpMs
+// (store.cpp) without a new byte for each file, or until cancel().
+bool refresh();                       // fetches and checks the catalog
+bool install(const std::string& id);  // installs or updates to the catalog's version
+bool remove(const std::string& id);   // and its data in kAppDataDir
+// Stops a download at its next chunk or pause; the operation ends Cancelled
+// with nothing installed. Writing to /data, once begun, is not stopped.
+void cancel();
+
+// Called on the UI thread after the installed apps changed (the app table
+// must be read again). Set once, by wasm.
+void onInstalledChanged(std::function<void()> changed);
+
+}  // namespace svc::store
