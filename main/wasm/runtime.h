@@ -32,6 +32,8 @@
 #include <string>
 #include <vector>
 
+#include "core/app_manifest.h"
+
 // The floors installed apps may count on (RLCD_MIN_*), and not the app side.
 #define RLCD_GUARANTEES_ONLY
 #include "../../sdk/rlcd.h"
@@ -46,7 +48,7 @@ namespace wasm {
 // Limits that keep one app from taking the device or the UI thread. Those an
 // app may count on have a floor in sdk/rlcd.h (RLCD_MIN_*): a limit here may be
 // raised, never set below its floor, which the static_asserts below hold.
-inline constexpr size_t kMaxModuleBytes = 64 * 1024;
+inline constexpr size_t kMaxModuleBytes = core::kMaxAppModuleBytes;
 inline constexpr uint32_t kMaxMemoryPages = 4;       // 256 KiB of linear memory, in PSRAM
 inline constexpr uint32_t kStackBytes = 16 * 1024;   // the interpreter's operand and call stack
 // Interpreted instructions per call: about 43 ms on the board, which runs

@@ -110,7 +110,7 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
         error = "name must map language tags to 1 to " + std::to_string(core::kMaxAppNameBytes) + " bytes, with \"en\"";
         return false;
     }
-    if (!readFile(dir + "/icon.pbm", 1024, bytes) || !parsePbm(bytes, kGlyphSize, kGlyphSize, out.glyphBits)) {
+    if (!readFile(dir + "/icon.pbm", core::kMaxAppIconBytes, bytes) || !parsePbm(bytes, kGlyphSize, kGlyphSize, out.glyphBits)) {
         error = "icon.pbm must be a " + std::to_string(kGlyphSize) + " x " + std::to_string(kGlyphSize) + " binary PBM";
         return false;
     }

@@ -12,7 +12,7 @@ ifneq ($(COMPILER),$(file < $(BUILD)/compiler))
 $(shell rm -rf $(BUILD) && mkdir -p $(BUILD) && echo '$(COMPILER)' > $(BUILD)/compiler)
 endif
 CXXFLAGS := -std=c++20 -O2 -g -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I$(ROOT)/main \
-            -I$(ROOT)/third_party/wamr/core/iwasm/include
+            -I$(ROOT)/third_party/wamr/core/iwasm/include -I$(ROOT)/third_party/micro-ecc
 DEPFLAGS  = -MMD -MP
 
 # Portable source directories (relative to the repo root).
@@ -35,6 +35,9 @@ SIM_SRCS  := $(wildcard $(ROOT)/sim/*.cpp $(ROOT)/sim/demo/*.cpp $(ROOT)/sim/dem
 objs = $(patsubst $(ROOT)/%.cpp,$(1)/obj/%.o,$(2))
 # Vendored C (see THIRD_PARTY_NOTICES.md): built as C, without this project's warnings.
 C_SRCS := $(ROOT)/third_party/tjpgd/tjpgd.c
+# micro-ecc (tools/vendor_uecc.sh), with its options in main/core/uecc_config.h.
+UECC_SRCS := $(ROOT)/third_party/micro-ecc/uECC.c
+C_SRCS += $(UECC_SRCS)
 # WebAssembly Micro Runtime (tools/vendor_wamr.sh), with the options the
 # firmware uses (main/wasm/wamr_config.h) and the Linux platform layer.
 WAMR      := $(ROOT)/third_party/wamr
@@ -68,6 +71,8 @@ $(1)/obj/%.o: $(ROOT)/%.s
 	@mkdir -p $$(@D)
 	$$(CC) -Wa,--noexecstack $(2) -c $$< -o $$@
 
+$$(patsubst $(ROOT)/%.c,$(1)/obj/%.o,$$(UECC_SRCS)): VENDOR_CFLAGS := -include $(ROOT)/main/core/uecc_config.h
+$$(patsubst $(ROOT)/%.c,$(1)/obj/%.o,$$(UECC_SRCS)): $(ROOT)/main/core/uecc_config.h
 $$(patsubst $(ROOT)/%.c,$(1)/obj/%.o,$$(WAMR_SRCS)): VENDOR_CFLAGS := $$(WAMR_CFLAGS)
 $$(patsubst $(ROOT)/%.c,$(1)/obj/%.o,$$(WAMR_SRCS)): $(ROOT)/main/wasm/wamr_config.h
 

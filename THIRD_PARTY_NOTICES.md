@@ -109,3 +109,10 @@ These are Espressif components that the build downloads from the ESP Component R
 - Copyright (C) 2019 Intel Corporation and the WAMR contributors
 - Apache License 2.0 with LLVM Exception, in `third_party/wamr/LICENSE`
 - In this repository: the part of `third_party/wamr/` that `tools/vendor_wamr.sh` copies (the fast interpreter, the common runtime, the EMS allocator, the shared utilities, the Linux and ESP-IDF platform layers, the native-call bridges), unmodified. Runs installed apps (`main/wasm/`). On the board the ESP-IDF layer's thread functions are replaced by `main/platform/esp32/wamr_thread.c`, because its `os_self_thread` asserts on a task that is not a pthread.
+
+### micro-ecc
+
+- Release v1.1 (commit `24c60e243580c7868f4334a1ba3123481fe1aa48`, the one ESP-IDF's bootloader uses), https://github.com/kmackay/micro-ecc
+- Copyright (c) 2014, Kenneth MacKay
+- BSD 2-Clause License, in `third_party/micro-ecc/LICENSE.txt`
+- In this repository: the files of `third_party/micro-ecc/` that `tools/vendor_uecc.sh` copies, unmodified, built with `main/core/uecc_config.h` (the P-256 curve only). Checks the signature on the app store's catalog (`main/core/p256.cpp`).

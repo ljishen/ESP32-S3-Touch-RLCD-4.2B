@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "core/app_manifest.h"
 #include "gfx/canvas.h"
 
 namespace wasm {
@@ -37,7 +38,7 @@ inline constexpr const char* kAppsDir = "/data/apps";
 // removes one, so an app built for any level up to this one runs; the import
 // modules keep the suffix of the level that added them (rlcd_*_v1).
 inline constexpr int kApiLevel = 1;
-inline constexpr size_t kMaxManifestBytes = 4096;
+inline constexpr size_t kMaxManifestBytes = core::kMaxAppManifestBytes;
 
 struct Package {
     std::string id;

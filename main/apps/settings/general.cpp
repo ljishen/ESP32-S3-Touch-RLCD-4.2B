@@ -59,6 +59,7 @@ public:
         b.row({.title = "stb_image", .subtitle = "Sean Barrett · MIT / Unlicense"});
         b.row({.title = "TJpgDec", .subtitle = "ChaN · free software"});
         b.row({.title = "WAMR", .subtitle = "Intel · Apache 2.0 with LLVM exception"});
+        b.row({.title = "micro-ecc", .subtitle = "Kenneth MacKay · BSD 2-Clause"});
     }
 };
 

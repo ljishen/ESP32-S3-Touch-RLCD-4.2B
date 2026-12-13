@@ -12,6 +12,10 @@ class Json;
 
 inline constexpr size_t kMaxAppIdLength = 32;
 inline constexpr size_t kMaxAppNameBytes = 48;  // a label under a 92 px wide grid cell
+// The largest file of each kind in a package (wasm reads them, the store downloads them).
+inline constexpr size_t kMaxAppManifestBytes = 4096;
+inline constexpr size_t kMaxAppIconBytes = 1024;
+inline constexpr size_t kMaxAppModuleBytes = 64 * 1024;
 
 // Parts of a-z, 0-9 and '-' joined by dots, at least one dot (owner.app), the
 // last part not digits only (so that <id>.<number> never reads as an id), at

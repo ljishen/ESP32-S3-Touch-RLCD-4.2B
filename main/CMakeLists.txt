@@ -16,6 +16,8 @@ file(GLOB_RECURSE found ${watch} "${CMAKE_CURRENT_LIST_DIR}/apps/*.cpp")
 list(APPEND sources ${found})
 # Vendored C (see THIRD_PARTY_NOTICES.md).
 set(vendored "${CMAKE_CURRENT_LIST_DIR}/../third_party/tjpgd/tjpgd.c")
+# micro-ecc (tools/vendor_uecc.sh), with its options in core/uecc_config.h.
+set(uecc "${CMAKE_CURRENT_LIST_DIR}/../third_party/micro-ecc")
 # WebAssembly Micro Runtime (tools/vendor_wamr.sh) for installed apps, with the
 # options in wasm/wamr_config.h and the ESP-IDF platform layer. The vendored
 # tree also holds the Linux layer and the other architectures' native-call
@@ -31,9 +33,9 @@ set(wamr_bridge "${wamr}/iwasm/common/arch/invokeNative_xtensa.s")
 set(wamr_thread "${CMAKE_CURRENT_LIST_DIR}/platform/esp32/wamr_thread.c")
 
 idf_component_register(
-    SRCS ${sources} ${vendored} ${wamr_sources} ${wamr_bridge} ${wamr_thread}
+    SRCS ${sources} ${vendored} "${uecc}/uECC.c" ${wamr_sources} ${wamr_bridge} ${wamr_thread}
     INCLUDE_DIRS "."
-    PRIV_INCLUDE_DIRS "${wamr}/iwasm/include"
+    PRIV_INCLUDE_DIRS "${wamr}/iwasm/include" "${uecc}"
     PRIV_REQUIRES
         app_update
         esp_adc
@@ -67,6 +69,8 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
 )
 # Vendored code is built without this project's warnings.
 set_source_files_properties(${vendored} PROPERTIES COMPILE_OPTIONS "-w")
+set_source_files_properties("${uecc}/uECC.c" PROPERTIES
+    COMPILE_OPTIONS "-w;-include;${CMAKE_CURRENT_LIST_DIR}/core/uecc_config.h")
 # WAMR's headers stay out of the rest of the component: names like config.h
 # and bh_platform.h are its own. It is built for speed: the interpreter is
 # where an installed app spends its budget. WASM_MEM_DUAL_BUS_MIRROR puts the
