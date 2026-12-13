@@ -304,7 +304,7 @@ TEST(wasm_module_that_would_run_unbudgeted_or_map_too_much_is_refused) {
 }
 
 TEST(wasm_two_largest_apps_fit_at_once) {
-    // A change of language launches the app again before the old launch is gone.
+    // Opening another app launches it before the old launch is gone.
     // Code, not data, is what the loader keeps in the pool: a module of
     // kMaxModuleBytes as a few long functions, and as many short ones.
     for (Shape largest : {Shape{.functions = 250, .loadsPerFunction = 25}, Shape{.functions = 1450, .loadsPerFunction = 4}}) {

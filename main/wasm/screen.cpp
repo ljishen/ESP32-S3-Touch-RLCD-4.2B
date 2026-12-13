@@ -41,8 +41,8 @@ struct Session {
 };
 
 // The newest launch. A module compiled for an older one (the shell closed it,
-// and may have launched the app again, as on a change of language) is dropped:
-// the old root can outlive its launch until the shell's next tick.
+// and may have launched the app again) is dropped: the old root can outlive
+// its launch until the shell's next tick.
 std::weak_ptr<Session> gCurrent;
 // Counts launches, so the compute task skips a compile that a newer launch made
 // stale before it started: quick relaunches queue one compile each.
@@ -72,20 +72,26 @@ public:
     ~AppScreen() override {
         if (s_->root == this) s_->root = nullptr;
     }
+    // A change of language keeps the app running: the screen on display describes
+    // itself again (the app reads the language as it does); those below it do so
+    // when they appear.
+    void tick(uint32_t nowMs) override {
+        ui::ListScreen::tick(nowMs);
+        if (core::language() != language_) reload();
+    }
     void build(ui::ListBuilder& b) override {
+        language_ = core::language();
         App* app = s_->app.get();
         if (app == nullptr && s_->loadError.empty()) {
             // The module compiles on hal::compute's task.
+            setTitle("");
             if (s_->slow) b.row({.title = L("正在载入…", "Loading…")});
             return;
         }
         if (app == nullptr || app->stopped()) return;
         Page page;
         if (!app->build(screen_, page)) return quit(*s_);
-        if (!page.title.empty() && page.title != title) {
-            title = std::move(page.title);
-            invalidate();
-        }
+        setTitle(std::move(page.title));
         for (SectionSpec& section : page.sections) {
             b.section(std::move(section.header), std::move(section.footer));
             for (RowSpec& spec : section.rows) b.row(toRow(spec));
@@ -95,6 +101,7 @@ public:
 private:
     std::shared_ptr<Session> s_;
     int32_t screen_;
+    core::Language language_ = core::language();  // the one the rows were described in
 
     ui::Row toRow(RowSpec& spec) {
         ui::Row row{.title = std::move(spec.title), .value = std::move(spec.value)};
@@ -120,6 +127,15 @@ private:
         }
         if (id != 0) row.onTap = [this, id] { send(id, 0); };
         return row;
+    }
+
+    // The app's title, or on the root without one the app's name in the
+    // current language.
+    void setTitle(std::string given) {
+        if (given.empty() && screen_ == 0) given = L(s_->package->nameZh.c_str(), s_->package->nameEn.c_str());
+        if (given.empty() || given == title) return;
+        title = std::move(given);
+        invalidate();
     }
 
     void send(int32_t id, int32_t value) {

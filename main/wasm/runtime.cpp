@@ -18,17 +18,21 @@ namespace {
 
 // Modules, instances and the runtime's own structures come out of this one
 // pool, in PSRAM. Linear memory is mapped on its own (os_mmap, also PSRAM on
-// the board), bounded by kMaxMemoryPages. The pool must hold two launches: a
-// change of language launches the app again while the old launch lives on
-// until the shell's next tick (on the simulator, where sys::async runs inline,
-// the new one is loaded by then, where sys::compute also runs inline).
+// the board), bounded by kMaxMemoryPages. The pool holds two launches: opening
+// another installed app launches it while the old launch lives on until the
+// shell's next tick (on the simulator, where sys::compute runs inline, the new
+// one is loaded by then). A change of language keeps the app and its launch.
+// On the board one launch of the largest module measured 337 KB (1450
+// functions); switching between two such apps peaked at 338 KB in one run,
+// but nothing bounds the overlap except when the next tick comes. The host,
+// with 64-bit pointers, needs about 1.5 times as much.
 // Compiles run on hal::compute's task, one at a time unless it fell back to the
 // workers, and one a newer launch made stale is skipped. Measured on the host
 // (wasm_test): a launch takes about 4 times its code plus about 180 bytes a
 // function, so a module of kMaxModuleBytes takes 270 KB as 250 functions and
-// 500 KB as 1500; two of those fit. Past about 1700 functions a second launch no longer fits (the app
-// stops with a banner on a change of language), and past about 4500 one does
-// not load at all.
+// 500 KB as 1500; two of those fit. Past about 1700 functions a second launch no longer fits (opening
+// it straight from another such app can then fail), and past about 4500 one
+// does not load at all.
 constexpr size_t kPoolBytes = 1024 * 1024;
 constexpr int kMaxLogLines = 16;  // per call: the log goes to a serial port on the board
 

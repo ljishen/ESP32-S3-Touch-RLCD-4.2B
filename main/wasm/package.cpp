@@ -215,7 +215,8 @@ void installApps() {
                         .glyph = &p.glyph,
                         .makeRoot = [&p] { return makeRoot(p); },
                         .drawIcon = nullptr,
-                        .dock = false});
+                        .dock = false,
+                        .followsLanguage = true});
     }
     sys::setInstalledApps(std::move(rows));
 }

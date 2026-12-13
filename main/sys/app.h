@@ -55,11 +55,16 @@ struct AppInfo {
     void (*openRoute)(ui::NavStack& nav, const char* route) = nullptr;
     // Optional: the route that leads back to where the app is now, "" for its root.
     // Screens hold their strings, so the shell relaunches the visible app when the
-    // language changes, and opens this route so that the user stays in place.
+    // language changes (unless followsLanguage), and opens this route so that the
+    // user stays in place.
     std::string (*route)(const ui::NavStack& nav) = nullptr;
     // Every route openRoute handles. The shell offers them to the assistant
     // (self.screen.open), so a page left out here cannot be opened by voice.
     std::span<const char* const> routes = {};
+    // Its screens rebuild their own text when the language changes (installed
+    // apps describe each screen again), so the shell keeps the app, with its
+    // state and its screens, instead of relaunching it.
+    bool followsLanguage = false;
 
     const char* name() const;  // in the current language
 };

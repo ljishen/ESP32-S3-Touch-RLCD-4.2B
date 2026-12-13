@@ -161,14 +161,27 @@ def test_survives_leaving(sim):
 
 
 def test_english_and_dark(sim):
-    # A change of language restarts the app: the count starts again.
+    # A change of language keeps the app and its screens: each describes itself again.
+    tap_row(sim, "详情")
+    expect(sim, screen="详情", depth=2)
     sim.request("set language en")
     sim.advance(300)
-    expect(sim, app=COUNTER_ID, screen="Counter")
-    assert rows(sim) == {"Count": "0", "Add": "", "Reset": "", "Double": "[off]", "Details": ""}, rows(sim)
+    expect(sim, app=COUNTER_ID, screen="Details", depth=2)
+    assert rows(sim) == {"Count": "5", "Back": ""}, rows(sim)
+    tap_row(sim, "Back")
+    expect(sim, screen="Counter", depth=1)
+    assert rows(sim) == {"Count": "5", "Add": "", "Reset": "", "Double": "[on]", "Details": ""}, rows(sim)
     shot(sim, "05_english")
+    # An app left at Home is kept as well, and speaks the new language when it is back.
+    sim.request("home")
+    sim.advance(600)
     sim.request("set language zh")
     sim.advance(300)
+    expect(sim, scene="home", suspended=COUNTER_ID)
+    sim.tap(*COUNTER_ICON)
+    sim.advance(600)
+    expect(sim, app=COUNTER_ID, screen="计数器", depth=1)
+    assert rows(sim)["计数"] == "5"
     sim.request("set appearance 1")
     sim.advance(100)
     shot(sim, "06_dark")

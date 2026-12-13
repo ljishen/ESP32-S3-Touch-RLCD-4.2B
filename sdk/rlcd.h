@@ -115,7 +115,9 @@ static inline void rlcd_row(int id, const char* title, const char* value, int ac
 }
 static inline void rlcd_log(const char* text) { rlcd_log_n(text, rlcd_strlen(text)); }
 
-/* Chinese or English by the system language. */
+/* Chinese or English by the system language. The language can change while
+ * the app runs: the app keeps its state and rlcd_build is called again for
+ * each screen, so choose text in rlcd_build, not in rlcd_event or ahead. */
 static inline const char* rlcd_tr(const char* zh, const char* en) { return rlcd_language() == 1 ? en : zh; }
 
 /* Writes n in decimal and a NUL into out (12 bytes is enough); returns out. */

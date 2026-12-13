@@ -625,10 +625,10 @@ void Shell::applyAppearance() {
 
 // Screens hold their strings: an app that is not on screen is closed and starts
 // fresh next time; the one on screen is rebuilt, and led back to where it was if
-// it can say where that is.
+// it can say where that is. An app whose screens follow the language is kept.
 void Shell::languageChanged() {
     const AppInfo* app = app_;
-    if (app != nullptr) {
+    if (app != nullptr && !app->followsLanguage) {
         bool visible = inApp();
         std::string route = visible && app->route != nullptr && app->openRoute != nullptr ? app->route(*nav_) : "";
         closeApp();
