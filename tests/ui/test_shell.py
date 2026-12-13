@@ -404,6 +404,18 @@ def test_tap_while_opening(sim):
     expect(sim, scene="app", app="calendar", transitioning=False)
 
 
+def test_tap_on_label(sim):
+    # The label belongs to its icon to the last pixel: a tap on its lowest row
+    # opens the app (the first-row icon ends at y 87, then the 4 px gap and the
+    # 15 px label, y 92 to 106).
+    swipe_home(sim)
+    expect(sim, scene="home")
+    sim.tap(GRID["photos"][0], 106)
+    sim.advance(600)
+    expect(sim, scene="app", app="photos")
+    swipe_home(sim)
+
+
 def test_home_flick_speed(sim):
     # A fast flick sends the card Home at the pace the finger was shrinking it,
     # sooner than the 300 ms zoom of the Home button.
@@ -1036,6 +1048,7 @@ TESTS = [
     (test_home_gesture, ()),
     (test_standby_caught, ()),
     (test_tap_while_opening, ()),
+    (test_tap_on_label, ()),
     (test_home_flick_speed, ()),
     (test_buttons, ()),
     (test_app_services, ()),

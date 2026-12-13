@@ -160,20 +160,24 @@ void HomeIcons::draw(gfx::Canvas& c) {
     }
 }
 
+// What a touch on icon i hits: the label belongs to the icon; the gaps between icons do not.
+core::Rect HomeIcons::target(size_t i) const {
+    core::Rect target = icons_[i].rect.inset(-6);
+    if (labels_) target.h += m::kAppLabelGap + gfx::type::caption.lineHeight;
+    return target;
+}
+
 void HomeIcons::touch(const ui::TouchEvent& e) {
     using Phase = ui::TouchEvent::Phase;
     if (e.phase == Phase::Down) {
         pressed_ = -1;
         for (size_t i = 0; i < icons_.size(); ++i) {
-            // The label belongs to the icon; the gaps between icons do not.
-            core::Rect target = icons_[i].rect.inset(-6);
-            if (labels_) target.h += m::kAppLabelGap + gfx::type::caption.lineHeight;
-            if (target.contains(e.pos)) pressed_ = static_cast<int>(i);
+            if (target(i).contains(e.pos)) pressed_ = static_cast<int>(i);
         }
         if (pressed_ >= 0) press_.press();
     } else if (pressed_ < 0) {
         return;
-    } else if (e.phase == Phase::Cancel || !icons_[pressed_].rect.inset(-m::kPressSlop - 6).contains(e.pos)) {
+    } else if (e.phase == Phase::Cancel || !target(static_cast<size_t>(pressed_)).inset(-m::kPressSlop).contains(e.pos)) {
         press_.cancel();
         pressed_ = -1;
     } else if (e.phase == Phase::Up) {

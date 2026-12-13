@@ -111,6 +111,8 @@ public:
     void touch(const ui::TouchEvent& e) override;
 
 private:
+    core::Rect target(size_t i) const;
+
     std::vector<Placed> icons_;
     bool labels_ = true;
     int pressed_ = -1;
