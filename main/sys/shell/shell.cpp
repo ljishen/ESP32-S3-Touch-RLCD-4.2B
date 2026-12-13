@@ -127,6 +127,7 @@ private:
     bool lifting_ = false;     // the finger holds StandBy, lifting it away
     bool raising_ = false;     // the finger holds StandBy, raising it from below Home
     float raiseBase_ = 0;      // share of the screen it had risen when the finger took it
+    float liftBase_ = 0;       // share of the screen it was lifted when the finger took it
 
     // One offscreen frame for the app while it is shown as a card, kept for the
     // life of the shell so a transition allocates nothing.
@@ -225,6 +226,9 @@ void Shell::syncScene() {
     indicator_.hidden = !chrome;
     modals_.hidden = covered;
     standby_.hidden = setup_ != nullptr || (!locked_ && std::fabs(lift_.value()) >= 1);
+    // Leaving (sinking back below Home, or lifting away after an unlock), it takes no
+    // new taps: they reach what is under it.
+    standby_.enabled = locked_;
     standby_.frame.y = -static_cast<int>(std::lround(std::clamp(lift_.value(), -1.0f, 1.0f) * m::kScreenHeight));
     invalidate();
 }
@@ -337,8 +341,8 @@ void Shell::quit(const char* id) {
     syncScene();
 }
 
-// StandBy rises from wherever it is below the screen (a pull at Home left it
-// there); otherwise it comes down from above.
+// StandBy rises from wherever it is below the screen (a pull at Home, or an
+// unlock while it was still rising, left it there); otherwise it comes down from above.
 void Shell::lock(float speed) {
     if (locked_ || setup_ != nullptr) return;
     locked_ = true;
@@ -357,7 +361,8 @@ void Shell::unlock(float speed) {
     locked_ = false;
     lifting_ = false;
     lastInput_ = hal::millis();
-    settleLift(1, speed);
+    // Still rising from below Home, it goes back down the way it came.
+    settleLift(lift_.value() < 0 ? -1 : 1, speed);
     armAutoLock();
     syncAppActive();
     syncScene();
@@ -465,8 +470,10 @@ bool Shell::canBegin(Edge edge) {
     switch (edge) {
         case Edge::Bottom:
             if (locked_) {
+                // Caught springing back or coming down, it goes on from where it is.
                 lifting_ = true;
                 lift_.stop();
+                liftBase_ = std::clamp(lift_.value(), 0.0f, 1.0f);
             } else if (atHome()) {
                 // Caught sinking, it goes on from where it is; still lifting away
                 // after an unlock, it is gone and a new one rises.
@@ -510,9 +517,10 @@ void Shell::onPan(const EdgePan& pan) {
             bool completes = shell::panCompletes(static_cast<float>(-dy), -pan.vy, m::kScreenHeight, kSwipeFraction);
             if (lifting_) {
                 // StandBy follows the finger up and off the screen.
+                float lifted = liftBase_ - dy / static_cast<float>(m::kScreenHeight);
                 if (!end) {
-                    lift_.set(std::clamp(-dy / static_cast<float>(m::kScreenHeight), 0.0f, 1.0f));
-                } else if (completes) {
+                    lift_.set(std::clamp(lifted, 0.0f, 1.0f));
+                } else if (shell::panCompletes(lifted * m::kScreenHeight, -pan.vy, m::kScreenHeight, kSwipeFraction)) {
                     unlock(-pan.vy);
                 } else {
                     lifting_ = false;

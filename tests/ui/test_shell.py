@@ -340,6 +340,55 @@ def test_home_gesture(sim):
     expect(sim, scene="home")
 
 
+def test_standby_caught(sim):
+    # StandBy caught as it comes down over Home goes on from where the finger took
+    # it; it does not first drop to the bottom and rise by the finger's 32 px alone.
+    sim.key("home")
+    expect(sim, scene="home")
+    sim.settle(False)
+    sim.key("home")
+    sim.touch("down", 200, 297)
+    top = sim.state()["standbyTop"]
+    assert top < -32, top  # still coming down
+    sim.touch("move", 200, 265)
+    caught = sim.state()["standbyTop"]
+    assert caught < -32 - 10, (top, caught)
+    sim.advance(200)
+    sim.touch("up", 200, 265)  # past a quarter of the screen: it goes
+    sim.advance(600)
+    expect(sim, scene="home", standbyShown=False)
+
+    # Leaving, StandBy takes no taps: lifting away after the side button wakes Home,
+    # a tap on the part it still covers reaches the icon under it.
+    sim.key("side")
+    sim.advance(500)
+    expect(sim, scene="standby", standbyTop=0)
+    sim.key("side")
+    sim.touch("down", *GRID["calendar"])
+    top = expect(sim, scene="home", standbyShown=True)["standbyTop"]
+    assert top + 300 > GRID["calendar"][1], top  # it still covers the icon
+    sim.touch("up", *GRID["calendar"])
+    sim.advance(600)
+    expect(sim, scene="app", app="calendar", standbyShown=False)
+
+    # Rising after a pull from Home, the side button sends it back down: Home stays.
+    sim.key("home")
+    sim.advance(500)
+    sim.touch("down", 200, 297)
+    sim.touch("move", 200, 270)
+    sim.touch("move", 200, 160)
+    sim.touch("up", 200, 160)
+    top = expect(sim, scene="standby")["standbyTop"]
+    assert top > 0, top  # still rising
+    sim.key("side")
+    sim.advance(20)  # the press is read a frame later
+    after = sim.state()["standbyTop"]
+    assert after > top, (top, after)  # on its way down, not up across the screen
+    sim.advance(600)
+    expect(sim, scene="home", standbyShown=False)
+    sim.settle(True)
+
+
 def test_tap_while_opening(sim):
     # While an app grows from its icon, Home is still drawn under it but takes
     # no touch: a second tap must not open the icon under the finger.
@@ -977,6 +1026,7 @@ TESTS = [
     (test_standby_low_battery, ()),
     (test_home_and_apps, ()),
     (test_home_gesture, ()),
+    (test_standby_caught, ()),
     (test_tap_while_opening, ()),
     (test_home_flick_speed, ()),
     (test_buttons, ()),
