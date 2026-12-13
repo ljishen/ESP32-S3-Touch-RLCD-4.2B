@@ -19,7 +19,7 @@ inline constexpr size_t kMaxDepth = 8;  // screens on the app's stack
 // takes longer than kLoadingRowDelayMs (screen.cpp); then it shows what the app describes. If the module
 // cannot be loaded, or the app stops later, the shell quits the app and a
 // banner says so.
-std::unique_ptr<ui::Screen> makeRoot(const Package& package);
+std::unique_ptr<ui::Screen> makeRoot(std::shared_ptr<const Package> package);
 
 // The debug console's `state` field wasmError: why the last installed app
 // stopped, "" while none has.

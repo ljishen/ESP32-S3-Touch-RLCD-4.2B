@@ -32,7 +32,7 @@ class AppScreen;
 
 // One launch of an app: what all its screens share.
 struct Session {
-    const Package* package = nullptr;
+    std::shared_ptr<const Package> package;  // kept for this launch, also after an update replaced it
     std::unique_ptr<App> app;  // null while the module compiles, and when it did not load
     std::string loadError;
     AppScreen* root = nullptr;  // null once the root screen is destroyed
@@ -179,9 +179,9 @@ void registerConsole() {
     });
 }
 
-std::unique_ptr<ui::Screen> makeRoot(const Package& package) {
+std::unique_ptr<ui::Screen> makeRoot(std::shared_ptr<const Package> package) {
     auto session = std::make_shared<Session>();
-    session->package = &package;
+    session->package = package;
     auto root = std::make_unique<AppScreen>(session, 0);
     session->root = root.get();
     gCurrent = session;
@@ -194,7 +194,7 @@ std::unique_ptr<ui::Screen> makeRoot(const Package& package) {
         std::string error;
     };
     auto compiled = std::make_shared<Compiled>();
-    if (!readFile(package.dir + "/app.wasm", kMaxModuleBytes, compiled->bytes)) {
+    if (!readFile(package->dir + "/app.wasm", kMaxModuleBytes, compiled->bytes)) {
         compiled->error = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
     }
     sys::after(kLoadingRowDelayMs, [weak = std::weak_ptr<Session>(session)] {

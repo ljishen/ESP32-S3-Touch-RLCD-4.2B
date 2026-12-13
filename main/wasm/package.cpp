@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <deque>
 #include <memory>
 #include <string>
 #include <utility>
@@ -250,26 +249,43 @@ Scan scanApps() {
     return scan;
 }
 
+// Every package read so far that a table row or a running app still holds.
+std::vector<std::weak_ptr<const Package>> gKnown;
+
+size_t livePackages() {
+    std::erase_if(gKnown, [](const auto& known) { return known.expired(); });
+    return gKnown.size();
+}
+
 // Puts what a scan found in the app table. UI thread, or before sys::boot().
 void applyScan(std::vector<Package> found) {
-    // The table and running apps point at these for the rest of the program; a
-    // deque never moves them. A package read again unchanged is reused; an updated
-    // one is added, and the old one stays for an app still running on it: never
-    // freed, a few hundred bytes for each version installed until the next boot.
-    static std::deque<Package> packages;
+    // A row holds its package (what id, names and glyph point into) through its
+    // makeRoot, and a running app through its session, so a package replaced by
+    // an update is freed once the table has moved on and the app closed. One
+    // read again unchanged is reused.
+    livePackages();
     std::vector<sys::AppInfo> rows;
     for (Package& package : found) {
-        auto same = std::find_if(packages.begin(), packages.end(), [&](const Package& known) {
-            return known.dir == package.dir && known.version == package.version && known.nameZh == package.nameZh &&
-                   known.nameEn == package.nameEn && known.glyphBits == package.glyphBits;
-        });
-        Package& p = same != packages.end() ? *same : packages.emplace_back(std::move(package));
-        p.glyph.data = p.glyphBits.data();
-        rows.push_back({.id = p.id.c_str(),
-                        .nameZh = p.nameZh.c_str(),
-                        .nameEn = p.nameEn.c_str(),
-                        .glyph = &p.glyph,
-                        .makeRoot = [&p] { return makeRoot(p); },
+        std::shared_ptr<const Package> p;
+        for (const auto& known : gKnown) {
+            std::shared_ptr<const Package> k = known.lock();
+            if (k != nullptr && k->dir == package.dir && k->version == package.version && k->nameZh == package.nameZh &&
+                k->nameEn == package.nameEn && k->glyphBits == package.glyphBits) {
+                p = std::move(k);
+                break;
+            }
+        }
+        if (p == nullptr) {
+            auto made = std::make_shared<Package>(std::move(package));
+            made->glyph.data = made->glyphBits.data();
+            p = made;
+            gKnown.push_back(p);
+        }
+        rows.push_back({.id = p->id.c_str(),
+                        .nameZh = p->nameZh.c_str(),
+                        .nameEn = p->nameEn.c_str(),
+                        .glyph = &p->glyph,
+                        .makeRoot = [p] { return makeRoot(p); },
                         .drawIcon = nullptr,
                         .dock = false,
                         .followsLanguage = true});
@@ -291,6 +307,7 @@ void registerOnce() {
     sys::console::addStateHook([](sys::console::Fields& f) {
         f.flag("appsScanning", gScanning);
         f.text("appsScanError", gScanError);
+        f.number("appsPackages", static_cast<long long>(livePackages()));
     });
 }
 

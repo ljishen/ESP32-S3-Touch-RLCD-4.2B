@@ -352,7 +352,7 @@ TEST(wasm_loading_row_waits_for_a_slow_compile) {
         return text;
     };
     host::holdWorkers(true);  // the compile waits, as behind a busy compute task
-    auto root = wasm::makeRoot(package);
+    auto root = wasm::makeRoot(std::make_shared<const wasm::Package>(package));
     root->frame = {0, 0, 400, 300};
     for (int i = 0; i < 3; ++i) root->layoutIfNeeded();  // a list arranges rows once it has a width
     CHECK_EQ(titles(*root), std::string());  // a quick load would show no "Loading…"

@@ -76,10 +76,11 @@ const std::vector<AppInfo>& apps();
 const AppInfo* findApp(const char* id);  // null for an unknown id
 // Apps installed on the device (main/wasm), in the table after the built-in ones;
 // Home places them by id on its pages. None whose id lacks a dot is kept
-// (owner.app; built-in ids have none). What the rows point to must outlive the
-// program. Called again after the table is in use (on the UI thread), it rebuilds
-// the table, calls the onAppsChanged listener and then frees the old rows, so a
-// pointer into the table is good until that listener returns.
+// (owner.app; built-in ids have none). A row owns what it points to (through
+// its makeRoot). Called again after the table is in use (on the UI thread), it
+// rebuilds the table, calls the onAppsChanged listener and then frees the old
+// rows, so a pointer into the table, or into a row's strings and glyph, is good
+// until that listener returns.
 void setInstalledApps(std::vector<AppInfo> installed);
 // The shell's: finds its apps again by id in the new table.
 void onAppsChanged(std::function<void()> changed);
