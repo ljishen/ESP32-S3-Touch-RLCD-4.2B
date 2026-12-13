@@ -147,10 +147,11 @@ void ScrollView::beginDrag(const TouchEvent& e) {
     dragging_ = true;
     coasting_ = false;
     if (paging) {
-        // A flick turns one page on from where the view was resting or heading:
-        // a second flick before the first has settled turns a second page.
+        // Where the pages rest or are heading, and where they were caught: endDrag
+        // turns from them.
         int view = std::max(1, viewLength());
         caught_ = pos_.running();
+        catchAt_ = pos_.value();
         float heading = caught_ ? pos_.target() : pos_.value();
         dragPage_ = std::clamp(static_cast<int>(std::lround(heading / view)), 0, pageCount() - 1);
     }
@@ -185,8 +186,20 @@ void ScrollView::endDrag(float velocity) {
     }
     if (paging) {
         int view = std::max(1, viewLength());
-        int target = dragPage_ + paging::step(v - static_cast<float>(dragPage_ * view), velocity,
+        float at = v / static_cast<float>(view);  // in pages
+        // Pages caught two pages on can be far from where they head, so a slow
+        // release settles on the nearest page, not half a page from the heading.
+        int target = static_cast<int>(std::lround(at));
+        float heading = static_cast<float>(dragPage_ * view) - catchAt_;
+        bool dragBack = caught_ && heading * (v - catchAt_) < 0;
+        if (std::fabs(velocity) > paging::kFlick && dragBack) {
+            // Caught and dragged against their heading: the next page past the finger.
+            target = velocity > 0 ? static_cast<int>(std::floor(at)) + 1 : static_cast<int>(std::ceil(at)) - 1;
+        } else if (std::fabs(velocity) > paging::kFlick) {
+            // From the page they rest on or head to: a second quick flick turns a second page.
+            target = dragPage_ + paging::step(v - static_cast<float>(dragPage_ * view), velocity,
                                               static_cast<float>(view), caught_);
+        }
         target = std::clamp(target, 0, pageCount() - 1);
         pos_.springTo(static_cast<float>(std::min(target * view, maxOffset())),
                       motion::kScrollSpring, velocity);

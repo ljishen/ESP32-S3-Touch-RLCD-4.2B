@@ -276,3 +276,58 @@ TEST(ui_scroll_insets_reveal_and_short_content) {
     CHECK(!f.scroll.dragging());
     f.finger.up();
 }
+
+TEST(ui_scroll_paging_caught_goes_to_the_nearest_page) {
+    Fixture f(ui::ScrollView::Axis::Horizontal);
+    f.scroll.paging = true;
+    f.scroll.setContentLength(1600);  // four pages of 400
+    f.root.layoutIfNeeded();
+    auto twoFlicks = [&](uint32_t catchAfter = 40) {
+        f.scroll.setPage(0, false);
+        f.finger.down(300, 150);
+        f.finger.move(-60, 0, 6);
+        f.finger.up();
+        run(60);
+        f.finger.down(300, 150);
+        f.finger.move(-60, 0, 6);
+        f.finger.up();
+        run(catchAfter);
+    };
+    // Caught on the way to page 2, dragged back near page 0 and let go slowly: page 0,
+    // the nearest, not one page short of page 2.
+    twoFlicks();
+    CHECK(f.scroll.offset() > 200 && f.scroll.offset() < 400);
+    f.finger.down(40, 150);
+    f.finger.move(f.scroll.offset() - 60, 0, 30);
+    f.finger.rest(200);
+    f.finger.up();
+    settle();
+    CHECK_EQ(f.scroll.offset(), 0);
+    // The same, flicked back at the end: still page 0, behind the finger.
+    twoFlicks();
+    f.finger.down(40, 150);
+    f.finger.move(f.scroll.offset() - 160, 0, 20);
+    f.finger.move(60, 0, 3);
+    f.finger.up();
+    settle();
+    CHECK_EQ(f.scroll.offset(), 0);
+    // Caught past page 1 on the way to page 2, dragged back less than a page and
+    // flicked on: page 2, the next past the finger, not page 3.
+    twoFlicks(120);
+    CHECK(f.scroll.offset() > 500 && f.scroll.offset() < 800);
+    f.finger.down(40, 150);
+    f.finger.move(f.scroll.offset() - 460, 0, 20);
+    f.finger.rest(100);
+    f.finger.move(-60, 0, 3);
+    f.finger.up();
+    settle();
+    CHECK_EQ(f.scroll.offset(), 800);
+    // Dragged back near page 0 and flicked on: page 1, the next past the finger, not page 3.
+    twoFlicks();
+    f.finger.down(40, 150);
+    f.finger.move(f.scroll.offset() - 20, 0, 30);
+    f.finger.move(-60, 0, 3);
+    f.finger.up();
+    settle();
+    CHECK_EQ(f.scroll.offset(), 400);
+}

@@ -1,6 +1,7 @@
 // One paging rule for every surface that turns pages under the finger: ScrollView
-// paging (StandBy's pages and faces), Calendar's months and the Photos viewer.
-// They used to decide with three thresholds of their own.
+// paging (StandBy's pages and faces, Home), Calendar's months and the Photos viewer.
+// They used to decide with three thresholds of their own. ScrollView adds its own
+// handling of pages caught two pages on: see ScrollView::endDrag.
 #pragma once
 
 namespace ui::paging {
