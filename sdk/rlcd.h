@@ -1,6 +1,7 @@
 /* rlcd.h: the system interface of an installed app, for C compiled to
  * WebAssembly. Build with tools/build_wasm.sh; the device side, with the
- * limits it enforces, is main/wasm/runtime.h.
+ * limits it enforces, is main/wasm/runtime.h. What API level 2 adds is marked
+ * "level 2": an app that uses it says "api": 2 in its manifest.json.
  *
  * An app defines two functions and the system calls them:
  *
@@ -26,10 +27,12 @@
  * apps. An app that counts on more than a floor may be stopped on another
  * firmware. Other limits (module size, stack, screen depth) have no floor
  * yet. The device's own limits are in main/wasm/runtime.h, which checks at
- * compile time that each of these five meets its floor.
+ * compile time that each limit meets its floor here.
  *
- *   RLCD_MIN_INSTRUCTIONS  instructions in one call of rlcd_build or
- *                          rlcd_event, as the device's interpreter (WAMR's
+ *   RLCD_MIN_INSTRUCTIONS  instructions in one call of an export the system
+ *                          calls (rlcd_build, rlcd_event, and from level 2
+ *                          rlcd_answer, rlcd_timer and rlcd_visible), as the
+ *                          device's interpreter (WAMR's
  *                          fast interpreter) counts them; a call into the
  *                          system counts as one
  *   RLCD_MIN_MEMORY_PAGES  64 KiB pages of linear memory the module may declare
@@ -42,6 +45,20 @@
 #define RLCD_MIN_ROWS 64
 #define RLCD_MIN_SECTIONS 16
 #define RLCD_MIN_TEXT_BYTES 256
+
+/* Level 2 adds two, on the same terms:
+ *
+ *   RLCD_MIN_SAVE_BYTES    bytes of saved data (rlcd_save)
+ *   RLCD_MIN_MENU_OPTIONS  options in one menu (rlcd_menu)
+ */
+#define RLCD_MIN_SAVE_BYTES 8192
+#define RLCD_MIN_MENU_OPTIONS 4
+
+/* Level 2's fixed rules: the shortest timer, the time between two banners,
+ * and the routes a manifest may name (core::kMaxAppRoutes). */
+#define RLCD_TIMER_MIN_MS 1000
+#define RLCD_BANNER_INTERVAL_MS 10000
+#define RLCD_MAX_ROUTES 8
 
 #endif
 
@@ -99,6 +116,85 @@ RLCD_IMPORT("rlcd_ui_v1", "reload") void rlcd_reload(void);
 RLCD_IMPORT("rlcd_sys_v1", "language") int rlcd_language(void); /* 0 Chinese, 1 English */
 RLCD_IMPORT("rlcd_sys_v1", "log") void rlcd_log_n(const char* text, int len);
 
+/* Level 2. Icons for rlcd_row2, from the system's 20 px set. */
+enum {
+    RLCD_ICON_NONE = 0,
+    RLCD_ICON_INFO = 1,
+    RLCD_ICON_WARNING = 2,
+    RLCD_ICON_GEAR = 3,
+    RLCD_ICON_CLOCK = 4,
+    RLCD_ICON_ALARM = 5,
+    RLCD_ICON_TIMER = 6,
+    RLCD_ICON_MUSIC = 7,
+    RLCD_ICON_SUN = 8,
+    RLCD_ICON_MOON = 9,
+    RLCD_ICON_CLOUD = 10,
+    RLCD_ICON_DROP = 11,
+    RLCD_ICON_THERMOMETER = 12,
+    RLCD_ICON_WIFI = 13,
+    RLCD_ICON_MIC = 14,
+    RLCD_ICON_DOWNLOAD = 15,
+    RLCD_ICON_BATTERY = 16,
+};
+
+/* Level 2, rlcd_ui_v2: a row with an icon and a second line (inside rlcd_build). */
+RLCD_IMPORT("rlcd_ui_v2", "row2")
+void rlcd_row2_n(int id, int icon, const char* title, int title_len, const char* subtitle, int subtitle_len,
+                 const char* value, int value_len, int accessory);
+
+/* Level 2, rlcd_ui_v2: questions. Outside rlcd_build and rlcd_visible; the
+ * question is put once the call returns, and the answer comes later as
+ *
+ *   RLCD_EXPORT("rlcd_answer") void rlcd_answer(int tag, int choice)
+ *
+ * with the tag given here: for a confirmation 1 (the button) or 0 (Cancel);
+ * for a menu the option, counted from 0, or -1; for an input the text's length
+ * in bytes, or -1 for Cancel, and rlcd_answer_text copies the text (only
+ * inside rlcd_answer). One question at a time: each returns 0, and asks
+ * nothing, while another waits for its answer. An app that imports one of
+ * them must export rlcd_answer. The answer can also be Cancel when the user
+ * leaves the app: rlcd_answer then runs while the app is away, where it
+ * cannot navigate (rlcd_push and rlcd_pop are ignored), and a question it
+ * asks is put when the app is back. */
+RLCD_IMPORT("rlcd_ui_v2", "confirm")
+int rlcd_confirm_n(int tag, const char* title, int title_len, const char* message, int message_len,
+                   const char* ok, int ok_len, int destructive);
+/* options: 1 to RLCD_MIN_MENU_OPTIONS texts separated by '\n', none empty. */
+RLCD_IMPORT("rlcd_ui_v2", "menu")
+int rlcd_menu_n(int tag, const char* title, int title_len, const char* options, int options_len);
+/* A keyboard for a text of at most max_bytes (1 to RLCD_MIN_TEXT_BYTES), starting with `text`. */
+RLCD_IMPORT("rlcd_ui_v2", "input")
+int rlcd_input_n(int tag, const char* title, int title_len, const char* text, int text_len, int max_bytes);
+RLCD_IMPORT("rlcd_ui_v2", "answer_text") int rlcd_answer_text(char* out, int capacity);
+
+/* Level 2, rlcd_sys_v2. Saved data is one block of at most
+ * RLCD_MIN_SAVE_BYTES, replaced whole by each save (1 when kept, 0 when too
+ * large) and kept on the device while the app is installed. rlcd_load copies
+ * at most `capacity` bytes and returns the size saved, or -1 when nothing is. */
+RLCD_IMPORT("rlcd_sys_v2", "save") int rlcd_save(const void* data, int len);
+RLCD_IMPORT("rlcd_sys_v2", "load") int rlcd_load(void* out, int capacity);
+/* Calls
+ *
+ *   RLCD_EXPORT("rlcd_timer") void rlcd_timer(void)
+ *
+ * once after `ms` (at least RLCD_TIMER_MIN_MS; less is taken as that), and only while one
+ * of the app's screens is on display: a timer due while the app is away
+ * comes when it is back. A new call replaces the timer; 0 cancels it. An app
+ * that imports it must export rlcd_timer. */
+RLCD_IMPORT("rlcd_sys_v2", "timer") void rlcd_set_timer(int ms);
+/* A banner over whatever is on screen; 0, and none shown, within RLCD_BANNER_INTERVAL_MS of the last. */
+RLCD_IMPORT("rlcd_sys_v2", "banner")
+int rlcd_banner_n(const char* title, int title_len, const char* message, int message_len);
+
+/* Level 2, optional export: screen `screen` came on display (shown 1) or
+ * left it (0), also when the whole app goes to the background and back.
+ * It may call rlcd_reload, but not navigate or ask.
+ *
+ *   RLCD_EXPORT("rlcd_visible") void rlcd_visible(int screen, int shown)
+ *
+ * And in manifest.json, "routes": {"name": screen, ...} names up to RLCD_MAX_ROUTES screens
+ * the assistant can open: the system pushes that screen over the root. */
+
 static inline int rlcd_strlen(const char* s) {
     int n = 0;
     while (s[n] != '\0') ++n;
@@ -114,6 +210,24 @@ static inline void rlcd_row(int id, const char* title, const char* value, int ac
     rlcd_row_n(id, title, rlcd_strlen(title), value, rlcd_strlen(value), accessory);
 }
 static inline void rlcd_log(const char* text) { rlcd_log_n(text, rlcd_strlen(text)); }
+static inline void rlcd_row2(int id, int icon, const char* title, const char* subtitle, const char* value,
+                             int accessory) {
+    rlcd_row2_n(id, icon, title, rlcd_strlen(title), subtitle, rlcd_strlen(subtitle), value, rlcd_strlen(value),
+                accessory);
+}
+static inline int rlcd_confirm(int tag, const char* title, const char* message, const char* ok, int destructive) {
+    return rlcd_confirm_n(tag, title, rlcd_strlen(title), message, rlcd_strlen(message), ok, rlcd_strlen(ok),
+                          destructive);
+}
+static inline int rlcd_menu(int tag, const char* title, const char* options) {
+    return rlcd_menu_n(tag, title, rlcd_strlen(title), options, rlcd_strlen(options));
+}
+static inline int rlcd_input(int tag, const char* title, const char* text, int max_bytes) {
+    return rlcd_input_n(tag, title, rlcd_strlen(title), text, rlcd_strlen(text), max_bytes);
+}
+static inline int rlcd_banner(const char* title, const char* message) {
+    return rlcd_banner_n(title, rlcd_strlen(title), message, rlcd_strlen(message));
+}
 
 /* Chinese or English by the system language. The language can change while
  * the app runs: the app keeps its state and rlcd_build is called again for

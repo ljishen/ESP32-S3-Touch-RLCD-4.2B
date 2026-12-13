@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace core {
 
@@ -12,7 +14,7 @@ class Json;
 
 // The API level this firmware offers installed apps (wasm/package.h). A level
 // adds imports and never changes or removes one.
-inline constexpr int kAppApiLevel = 1;
+inline constexpr int kAppApiLevel = 2;
 // Where installed apps live, one directory each (wasm/package.h).
 inline constexpr const char* kAppsDir = "/data/apps";
 inline constexpr size_t kMaxAppIdLength = 32;
@@ -28,6 +30,16 @@ inline constexpr size_t kMaxAppModuleBytes = 64 * 1024;
 bool validAppId(std::string_view id);
 // MAJOR.MINOR.PATCH, each part 1 to 9 digits without a leading zero.
 bool validAppVersion(std::string_view version);
+// "routes" (API level 2): pages the assistant can open, by name. Each name is
+// 1 to kMaxAppRouteLength bytes of a-z, 0-9 and '_', and leads to a screen
+// number from 1 to kMaxAppRouteScreen, which the system pushes over the root.
+inline constexpr size_t kMaxAppRoutes = 8;  // RLCD_MAX_ROUTES in sdk/rlcd.h (wasm/runtime.h checks)
+inline constexpr size_t kMaxAppRouteLength = 24;
+inline constexpr int kMaxAppRouteScreen = 1000000;
+using AppRoutes = std::vector<std::pair<std::string, int>>;
+// Null reads as none. False for anything but an object of valid entries.
+bool readAppRoutes(const Json& routes, AppRoutes& out);
+
 // A name map by BCP 47 tag, with "en" required: the Chinese label (from "zh",
 // else a Simplified Chinese tag, else "en") and the English one.
 bool readAppName(const Json& name, std::string& zh, std::string& en);

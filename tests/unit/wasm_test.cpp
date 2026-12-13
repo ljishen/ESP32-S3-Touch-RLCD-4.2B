@@ -408,8 +408,20 @@ TEST(wasm_package_is_read_and_checked) {
     CHECK_EQ(package.version, std::string("2.10.0"));
     CHECK(manifest("\"version\": \"1.0.0\", \"api\": 1, \"permissions\": []"));
     // api is the lowest level the app needs: one this host does not reach is refused.
-    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 2"));
+    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 3"));
     CHECK_EQ(error, "manifest api must be 1 to " + std::to_string(wasm::kApiLevel));
+    // Routes (level 2): names to the screens the assistant can open.
+    CHECK(manifest("\"version\": \"1.0.0\", \"api\": 2, \"routes\": {\"history\": 3, \"new_item\": 1}"));
+    CHECK(package.routes == core::AppRoutes({{"history", 3}, {"new_item", 1}}));
+    CHECK(manifest("\"version\": \"1.0.0\", \"api\": 2"));
+    CHECK(package.routes.empty());
+    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 1, \"routes\": {\"history\": 3}"));  // needs level 2
+    for (const char* routes : {"[]", "{\"History\": 3}", "{\"a-b\": 3}", "{\"\": 3}", "{\"history\": 0}",
+                               "{\"history\": 1.5}", "{\"history\": \"3\"}",
+                               "{\"a\": 1, \"b\": 1, \"c\": 1, \"d\": 1, \"e\": 1, \"f\": 1, \"g\": 1, \"h\": 1, \"i\": 1}",
+                               "{\"abcdefghijklmnopqrstuvwxy\": 1}"}) {
+        CHECK(!manifest(std::string("\"version\": \"1.0.0\", \"api\": 2, \"routes\": ") + routes));
+    }
     CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 0"));
     CHECK(!manifest("\"version\": \"1.0.0\""));
     CHECK(manifest("\"version\": \"0.999999999.10\", \"api\": 1"));

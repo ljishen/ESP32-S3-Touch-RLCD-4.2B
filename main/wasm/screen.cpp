@@ -4,16 +4,22 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "core/l10n.h"
+#include "gfx/icons.h"
+#include "svc/appdata.h"
 #include "svc/notify.h"
 #include "sys/app.h"
 #include "sys/console.h"
 #include "sys/runtime.h"
+#include "ui/controls/alert.h"
 #include "ui/controls/list_screen.h"
+#include "ui/controls/text_entry.h"
 #include "ui/nav_stack.h"
 #include "wasm/package.h"
 #include "wasm/runtime.h"
@@ -28,6 +34,27 @@ std::string gLastError;
 // root shows only its title, so a quick load does not flash a "Loading…" row.
 constexpr uint32_t kLoadingRowDelayMs = 300;
 
+// At most `max` bytes of `text`, not cutting a UTF-8 sequence.
+std::string clampBytes(std::string text, size_t max) {
+    if (text.size() <= max) return text;
+    size_t n = max;
+    while (n > 0 && (static_cast<uint8_t>(text[n]) & 0xC0) == 0x80) --n;
+    text.resize(n);
+    return text;
+}
+
+// rlcd_row2's icons, RLCD_ICON_* in sdk/rlcd.h: the numbers never change.
+const gfx::Bitmap* const kRowIcons[kIcons] = {
+    &gfx::icon::info_circle_fill_20,  &gfx::icon::exclamationmark_triangle_fill_20,
+    &gfx::icon::gear_alt_fill_20,     &gfx::icon::clock_fill_20,
+    &gfx::icon::alarm_fill_20,        &gfx::icon::timer_20,
+    &gfx::icon::music_note_list_20,   &gfx::icon::sun_max_fill_20,
+    &gfx::icon::moon_fill_20,         &gfx::icon::cloud_fill_20,
+    &gfx::icon::drop_fill_20,         &gfx::icon::thermometer_20,
+    &gfx::icon::wifi_20,              &gfx::icon::mic_fill_20,
+    &gfx::icon::arrow_down_circle_fill_20, &gfx::icon::battery_100_20,
+};
+
 class AppScreen;
 
 // One launch of an app: what all its screens share.
@@ -35,9 +62,16 @@ struct Session {
     std::shared_ptr<const Package> package;  // kept for this launch, also after an update replaced it
     std::unique_ptr<App> app;  // null while the module compiles, and when it did not load
     std::string loadError;
-    AppScreen* root = nullptr;  // null once the root screen is destroyed
+    AppScreen* root = nullptr;   // null once the root screen is destroyed
+    AppScreen* shown = nullptr;  // the screen on display, null while the app is away
+    sys::TimerId timer = 0;      // the app's rlcd_set_timer
+    bool timerDue = false;       // it came while the app was away
+    std::optional<Question> waiting;  // asked by an answer that came while the app was away
     bool quitting = false;
     bool slow = false;  // still compiling after kLoadingRowDelayMs: say so
+    ~Session() {
+        if (timer != 0) sys::cancel(timer);
+    }
 };
 
 // The newest launch. A module compiled for an older one (the shell closed it,
@@ -71,7 +105,32 @@ public:
           screen_(screen) {}
     ~AppScreen() override {
         if (s_->root == this) s_->root = nullptr;
+        if (s_->shown == this) s_->shown = nullptr;
     }
+    void onAppear() override {
+        ui::ListScreen::onAppear();
+        s_->shown = this;
+        tellVisible(true);
+        if (s_->timerDue && s_->shown == this) fireTimer(s_);
+        if (s_->waiting && s_->shown == this && s_->app != nullptr && !s_->app->stopped()) {
+            Question q = std::move(*s_->waiting);
+            s_->waiting.reset();
+            ask(q);
+        }
+    }
+    void onDisappear() override {
+        if (s_->shown == this) s_->shown = nullptr;
+        tellVisible(false);
+        ui::ListScreen::onDisappear();
+    }
+    // The app was loaded while this screen was on display.
+    void loaded() {
+        reload();
+        if (s_->shown == this) tellVisible(true);
+    }
+    // After any call into the app: what it asked for. False when it stopped.
+    bool handle(bool ok);
+    static void fireTimer(const std::shared_ptr<Session>& s);
     // A change of language keeps the app running: the screen on display describes
     // itself again (the app reads the language as it does); those below it do so
     // when they appear.
@@ -103,8 +162,17 @@ private:
     int32_t screen_;
     core::Language language_ = core::language();  // the one the rows were described in
 
+    void tellVisible(bool shown) {
+        App* app = s_->app.get();
+        if (app == nullptr || app->stopped()) return;
+        handle(app->visible(screen_, shown));
+    }
+
     ui::Row toRow(RowSpec& spec) {
-        ui::Row row{.title = std::move(spec.title), .value = std::move(spec.value)};
+        ui::Row row{.icon = spec.icon > 0 ? kRowIcons[spec.icon - 1] : nullptr,
+                    .title = std::move(spec.title),
+                    .subtitle = std::move(spec.subtitle),
+                    .value = std::move(spec.value)};
         int32_t id = spec.id;
         switch (spec.accessory) {
         case Accessory::None:
@@ -141,31 +209,152 @@ private:
     void send(int32_t id, int32_t value) {
         App* app = s_->app.get();
         if (app == nullptr || app->stopped()) return;
-        if (!app->event(screen_, id, value)) return quit(*s_);
-        // Reloads are merged into one rebuild at the end: each rebuild has a full budget.
-        bool rebuild = false;
-        for (const Request& r : app->takeRequests()) {
-            if (app->stopped()) return;  // a Pop's rebuild of the screen below stopped the app
-            switch (r.kind) {
-            case Request::Kind::Push:
-                if (nav()->depth() >= kMaxDepth) {
-                    app->stop("more than " + std::to_string(kMaxDepth) + " screens");
-                    return quit(*s_);
-                }
-                nav()->push(std::make_unique<AppScreen>(s_, r.screen));
-                break;
-            case Request::Kind::Pop:
-                // Popped after its transition, never inside this call.
-                nav()->pop();
-                break;
-            case Request::Kind::Reload:
-                rebuild = true;
-                break;
-            }
-        }
-        if (rebuild && !app->stopped()) reload();
+        handle(app->event(screen_, id, value));
     }
+
+    void ask(const Question& q);
 };
+
+bool AppScreen::handle(bool ok) {
+    App* app = s_->app.get();
+    if (!ok) {
+        quit(*s_);
+        return false;
+    }
+    std::optional<Question> question = app->takeQuestion();
+    // Reloads are merged into one rebuild at the end: each rebuild has a full budget.
+    bool rebuild = false;
+    for (const Request& r : app->takeRequests()) {
+        if (app->stopped()) return false;  // a Pop's rebuild of the screen below stopped the app
+        switch (r.kind) {
+        case Request::Kind::Push:
+            if (nav() == nullptr) break;  // not on a stack: the app is closing
+            if (nav()->depth() >= kMaxDepth) {
+                app->stop("more than " + std::to_string(kMaxDepth) + " screens");
+                quit(*s_);
+                return false;
+            }
+            nav()->push(std::make_unique<AppScreen>(s_, r.screen));
+            break;
+        case Request::Kind::Pop:
+            // Popped after its transition, never inside this call.
+            if (nav() != nullptr) nav()->pop();
+            break;
+        case Request::Kind::Reload:
+            rebuild = true;
+            break;
+        }
+    }
+    if (rebuild && !app->stopped()) reload();
+    if (question && !app->stopped()) ask(*question);
+    return !app->stopped();
+}
+
+// Puts the question to the user; the answer goes to whichever screen is on
+// display by then. Leaving the app dismisses it, which answers Cancel.
+void AppScreen::ask(const Question& q) {
+    struct Asked {
+        std::weak_ptr<Session> session;
+        int32_t tag;
+        int32_t cancel;
+        bool answered = false;
+    };
+    auto asked = std::make_shared<Asked>(Asked{s_, q.tag, q.kind == Question::Kind::Confirm ? 0 : -1});
+    auto answer = [asked](int32_t choice, std::string text) {
+        if (asked->answered) return;
+        asked->answered = true;
+        std::shared_ptr<Session> s = asked->session.lock();
+        if (s == nullptr || s->app == nullptr || s->app->stopped()) return;
+        bool ok = s->app->answer(asked->tag, choice, std::move(text));
+        if (s->shown != nullptr) {
+            s->shown->handle(ok);
+        } else if (!ok) {
+            quit(*s);
+        } else {
+            // The user has left the app (going Home answers Cancel): it may not
+            // move its screens behind Home, and a new question waits for its return.
+            s->app->takeRequests();
+            s->waiting = s->app->takeQuestion();
+        }
+    };
+    ui::Modal* modal = nullptr;
+    switch (q.kind) {
+    case Question::Kind::Confirm:
+        modal = ui::Alert::show(q.title, q.message,
+                                {{.label = L("取消", "Cancel"), .role = ui::AlertButton::Role::Cancel},
+                                 {.label = q.text.empty() ? L("好", "OK") : q.text,
+                                  .role = q.destructive ? ui::AlertButton::Role::Destructive
+                                                        : ui::AlertButton::Role::Default,
+                                  .action = [answer] { answer(1, {}); }}});
+        break;
+    case Question::Kind::Menu: {
+        std::vector<ui::AlertButton> options;
+        for (size_t i = 0; i < q.options.size(); ++i) {
+            options.push_back({.label = q.options[i],
+                               .action = [answer, i] { answer(static_cast<int32_t>(i), {}); }});
+        }
+        modal = ui::ActionSheet::show(q.title, std::move(options));
+        break;
+    }
+    case Question::Kind::Input:
+        // The field counts characters, the app bytes: the text is cut to its bytes.
+        modal = ui::presentTextEntry({.title = q.title, .text = clampBytes(q.text, q.maxBytes), .maxLength = q.maxBytes},
+                                     [answer, max = q.maxBytes](const std::string& typed) {
+                                         std::string text = clampBytes(typed, max);
+                                         auto length = static_cast<int32_t>(text.size());  // before the move
+                                         answer(length, std::move(text));
+                                     });
+        break;
+    }
+    // Posted: an app that asks again on Cancel would otherwise recurse here.
+    if (modal == nullptr) return sys::post([answer, cancel = asked->cancel] { answer(cancel, {}); });
+    modal->onDismiss = [answer, asked] { answer(asked->cancel, {}); };
+}
+
+void AppScreen::fireTimer(const std::shared_ptr<Session>& s) {
+    s->timerDue = false;
+    if (s->app == nullptr || s->app->stopped()) return;
+    if (s->shown == nullptr) {
+        s->timerDue = true;  // comes when the app is back
+        return;
+    }
+    s->shown->handle(s->app->timer());
+}
+
+// What the app reaches beyond its screens.
+Services servicesFor(const std::shared_ptr<Session>& session, uint32_t dataEpoch) {
+    std::weak_ptr<Session> weak = session;
+    std::string id = session->package->id;
+    Services services;
+    // Read when the app was opened: one opened before the store removed it
+    // saves nothing more.
+    services.save = [id, epoch = dataEpoch](std::vector<uint8_t> data) {
+        return svc::appdata::save(id, std::move(data), epoch);
+    };
+    services.load = [id](std::vector<uint8_t>& out) { return svc::appdata::load(id, out); };
+    services.timer = [weak](uint32_t ms) {
+        std::shared_ptr<Session> s = weak.lock();
+        if (s == nullptr) return;
+        if (s->timer != 0) sys::cancel(s->timer);
+        s->timer = 0;
+        s->timerDue = false;
+        if (ms == 0) return;
+        s->timer = sys::after(ms, [weak] {
+            std::shared_ptr<Session> s = weak.lock();
+            if (s == nullptr) return;
+            s->timer = 0;
+            AppScreen::fireTimer(s);
+        });
+    };
+    services.banner = [weak](std::string title, std::string message) {
+        std::shared_ptr<Session> s = weak.lock();
+        if (s == nullptr) return;
+        svc::notify::post({.icon = "bell_fill",
+                           .title = title.empty() ? L(s->package->nameZh.c_str(), s->package->nameEn.c_str()) : title,
+                           .message = std::move(message)});
+    };
+    return services;
+}
 
 }  // namespace
 
@@ -177,6 +366,29 @@ void registerConsole() {
         rescanApps();
         out.line("OK");
     });
+}
+
+void openRoute(ui::NavStack& nav, const char* route) {
+    std::shared_ptr<Session> s = gCurrent.lock();
+    if (s == nullptr || s->root == nullptr || nav.rootScreen() != s->root || route == nullptr) return;
+    for (const auto& [name, screen] : s->package->routes) {
+        if (name != route) continue;
+        nav.popToRoot(false);
+        nav.push(std::make_unique<AppScreen>(s, screen), false);
+        return;
+    }
+    // A route of a newer package than the one running (an update came while it
+    // ran): start that one, as the assistant was offered its routes.
+    const sys::AppInfo* app = sys::findApp(s->package->id.c_str());
+    if (app == nullptr) return;
+    for (const char* name : app->routes) {
+        if (std::string_view(name) != route) continue;
+        sys::post([id = s->package->id, r = std::string(route)] {
+            sys::quitApp(id.c_str());
+            sys::openApp(id.c_str(), r.c_str());
+        });
+        return;
+    }
 }
 
 std::unique_ptr<ui::Screen> makeRoot(std::shared_ptr<const Package> package) {
@@ -208,16 +420,26 @@ std::unique_ptr<ui::Screen> makeRoot(std::shared_ptr<const Package> package) {
             if (!compiled->error.empty() || gLaunches != launch) return;
             compiled->app = App::compile(std::move(compiled->bytes), compiled->error);
         },
-        [session, compiled] {
+        [session, compiled, dataEpoch = svc::appdata::epoch(package->id)] {
             // Destroyed here, on the UI thread, if the user has left meanwhile.
             std::unique_ptr<App> app = std::move(compiled->app);
             if (session->root == nullptr || gCurrent.lock() != session) return;
+            // An app's level-2 imports are missing from a level-1 firmware: its
+            // manifest must say so, or the store would offer it there.
+            if (app != nullptr && app->importLevel() > session->package->api) {
+                compiled->error = "imports API level " + std::to_string(app->importLevel()) + " but its manifest says api " +
+                                  std::to_string(session->package->api);
+                app.reset();
+            }
             if (app == nullptr || !app->instantiate(compiled->error)) {
                 session->loadError = compiled->error;
                 return quit(*session);
             }
             session->app = std::move(app);
-            session->root->reload();
+            session->app->setServices(servicesFor(session, dataEpoch));
+            // A route may have pushed a screen over the root meanwhile.
+            if (session->shown != nullptr) session->shown->loaded();
+            if (session->root != nullptr && session->root != session->shown) session->root->reload();
         });
     return root;
 }

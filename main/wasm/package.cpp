@@ -87,8 +87,15 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
         return false;
     }
     // An app built for a newer host would call imports this one lacks.
-    if (int64_t api = manifest["api"].asInt(-1); api < 1 || api > kApiLevel) {
+    int64_t api = manifest["api"].asInt(-1);
+    if (api < 1 || api > kApiLevel) {
         error = "manifest api must be 1 to " + std::to_string(kApiLevel);
+        return false;
+    }
+    out.api = static_cast<int>(api);
+    if (!core::readAppRoutes(manifest["routes"], out.routes) || (api < 2 && !out.routes.empty())) {
+        error = "routes need api 2 and must map up to " + std::to_string(core::kMaxAppRoutes) +
+                " names of a-z, 0-9 and '_' to screens 1 to " + std::to_string(core::kMaxAppRouteScreen);
         return false;
     }
     out.version = manifest["version"].asString();
@@ -198,7 +205,7 @@ void applyScan(std::vector<Package> found) {
         for (const auto& known : gKnown) {
             std::shared_ptr<const Package> k = known.lock();
             if (k != nullptr && k->dir == package.dir && k->version == package.version && k->nameZh == package.nameZh &&
-                k->nameEn == package.nameEn && k->glyphBits == package.glyphBits) {
+                k->nameEn == package.nameEn && k->glyphBits == package.glyphBits && k->routes == package.routes && k->api == package.api) {
                 p = std::move(k);
                 break;
             }
@@ -206,6 +213,7 @@ void applyScan(std::vector<Package> found) {
         if (p == nullptr) {
             auto made = std::make_shared<Package>(std::move(package));
             made->glyph.data = made->glyphBits.data();
+            for (const auto& route : made->routes) made->routeNames.push_back(route.first.c_str());
             p = made;
             gKnown.push_back(p);
             ++gMade;
@@ -217,6 +225,8 @@ void applyScan(std::vector<Package> found) {
                         .makeRoot = [p] { return makeRoot(p); },
                         .drawIcon = nullptr,
                         .dock = false,
+                        .openRoute = p->routes.empty() ? nullptr : openRoute,
+                        .routes = p->routeNames,
                         .followsLanguage = true});
     }
     sys::setInstalledApps(std::move(rows));

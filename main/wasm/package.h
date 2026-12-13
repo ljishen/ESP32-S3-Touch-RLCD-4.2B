@@ -15,6 +15,8 @@
 //                           map lacks; a language the system adds later needs
 //                           only a new key. Chinese is shown from "zh", or
 //                           from zh-Hans, zh-CN and the like
+//                  routes   API level 2, optional: {"name": screen, ...}, pages
+//                           the assistant can open (core::readAppRoutes)
 //                  permissions  reserved: absent or [] until the host grants any;
 //                           a package that asks for one is refused
 //   app.wasm       the module (runtime.h)
@@ -44,11 +46,14 @@ inline constexpr size_t kMaxManifestBytes = core::kMaxAppManifestBytes;
 struct Package {
     std::string id;
     std::string version;
+    int api = 1;  // the lowest level it needs
     std::string nameZh;  // name["zh"], else zh-Hans or zh-CN and the like, else name["en"]
     std::string nameEn;
     std::string dir;                  // virtual path, e.g. /data/apps/example.counter
     std::vector<uint8_t> glyphBits;   // row-major, MSB first, rows padded to bytes
     gfx::Bitmap glyph{};              // points into glyphBits
+    core::AppRoutes routes;           // name, screen
+    std::vector<const char*> routeNames;  // into routes, for AppInfo::routes; set where the package stays
 };
 
 // Reads the manifest and icon of the package in `dir` (a virtual path); the

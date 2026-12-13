@@ -34,7 +34,6 @@ namespace svc::store {
 // Assets of the GitHub release tagged "store": catalog.json, catalog.sig and
 // each package file as <id>-<version>-<file> (tools/store_publish.py).
 inline constexpr const char* kReleaseUrl = "https://github.com/ljishen/ESP32-S3-Touch-RLCD-4.2B/releases/download/store/";
-inline constexpr const char* kAppDataDir = "/data/appdata";
 
 // Reads the index and deletes the generations it does not name. At boot,
 // before the app table is read (wasm::installApps).
@@ -87,7 +86,7 @@ inline constexpr char kAppPageRoute[] = "app/";
 // (store.cpp) without a new byte for each file, or until cancel().
 bool refresh();                       // fetches and checks the catalog
 bool install(const std::string& id);  // installs or updates to the catalog's version
-bool remove(const std::string& id);   // and its data in kAppDataDir
+bool remove(const std::string& id);   // and what it saved (svc/appdata.h)
 // Stops a download at its next chunk or pause; the operation ends Cancelled
 // with nothing installed. Writing to /data, once begun, is not stopped.
 void cancel();

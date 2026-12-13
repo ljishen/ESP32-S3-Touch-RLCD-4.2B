@@ -108,6 +108,51 @@ def check_version(version, where):
           f"{where}: version {version!r} is not MAJOR.MINOR.PATCH")
 
 
+def uleb(data, at):
+    """A LEB128 number in `data` at `at`, and where it ends."""
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if byte < 0x80:
+            return value, at
+
+
+def import_level(module):
+    """The highest API level whose imports a module uses: rlcd_*_vN is level N."""
+    level, at = 1, 8
+    while at < len(module):
+        section, at = module[at], at + 1
+        size, at = uleb(module, at)
+        end = at + size
+        if section == 2:
+            count, at = uleb(module, at)
+            for _ in range(count):
+                names = []
+                for _ in range(2):
+                    length, at = uleb(module, at)
+                    names.append(module[at:at + length].decode("utf-8", "replace"))
+                    at += length
+                match = re.fullmatch(r"rlcd_\w+_v(\d+)", names[0])
+                level = max(level, int(match.group(1)) if match else 1)
+                kind, at = module[at], at + 1
+                if kind == 0:
+                    _, at = uleb(module, at)
+                elif kind in (1, 2):
+                    at += kind == 1  # a table's element type
+                    flags, at = uleb(module, at)
+                    _, at = uleb(module, at)
+                    if flags & 1:
+                        _, at = uleb(module, at)
+                else:
+                    at += 2  # a global's type and mutability
+            return level
+        at = end
+    return level
+
+
 def package(directory):
     """The listing of the package in `directory`, and its files' bytes."""
     files = {}
@@ -126,6 +171,16 @@ def package(directory):
           and all(LANGUAGE_TAG.fullmatch(tag) and isinstance(label, str) and 1 <= len(label.encode()) <= most
                   for tag, label in name.items()),
           f"{directory}: name must map language tags to 1 to {most} bytes, with \"en\"")
+    needs = import_level(files["app.wasm"])
+    check(type(entry["api"]) is not int or entry["api"] >= needs,
+          f"{directory}: app.wasm imports API level {needs} but the manifest says api {entry['api']}")
+    routes = manifest.get("routes")
+    route_max, length = cpp_constant(MANIFEST, "kMaxAppRoutes"), cpp_constant(MANIFEST, "kMaxAppRouteLength")
+    check(routes is None or (entry["api"] >= 2 and isinstance(routes, dict) and len(routes) <= route_max
+                             and all(re.fullmatch(rf"[a-z0-9_]{{1,{length}}}", r) and type(screen) is int
+                                     and 1 <= screen <= cpp_constant(MANIFEST, "kMaxAppRouteScreen")
+                                     for r, screen in routes.items())),
+          f"{directory}: routes need api 2 and must map up to {route_max} names to screens (core::readAppRoutes)")
     entry["files"] = {n: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()} for n, data in files.items()}
     return entry, files
 

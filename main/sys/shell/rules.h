@@ -38,6 +38,9 @@ std::string assistantAppName(std::string_view zh, std::string_view en);
 // description and to the enum of ids, and the size the service accepts for
 // tools/list is unknown. Built-in apps are always listed.
 inline constexpr size_t kMaxAssistantInstalled = 16;
+// And of their routes (from manifest.json, up to core::kMaxAppRoutes each), the first this many
+// in the same order: each adds a page name to the tool's description and enum.
+inline constexpr size_t kMaxAssistantInstalledRoutes = 16;
 // Of the installed apps `ids`, those the tool lists: the first
 // kMaxAssistantInstalled in Home's order (page by page), so the ones the user
 // keeps up front; an app not on Home (not yet placed) after them.

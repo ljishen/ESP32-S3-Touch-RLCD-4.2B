@@ -833,11 +833,18 @@ void offerScreens() {
     const std::vector<std::string> listed = shell::installedForAssistant(gShell->homeLayout(), installed);
     std::vector<svc::mcp::App> offered;
     for (const AppInfo& app : apps()) {
-        if (std::strchr(app.id, '.') != nullptr && std::find(listed.begin(), listed.end(), app.id) == listed.end()) {
-            continue;
-        }
+        if (std::strchr(app.id, '.') != nullptr) continue;  // below, in Home's order
         offered.push_back({app.id, shell::assistantAppName(app.nameZh, app.nameEn),
                            std::vector<std::string>(app.routes.begin(), app.routes.end())});
+    }
+    size_t routesLeft = shell::kMaxAssistantInstalledRoutes;
+    for (const std::string& id : listed) {
+        const AppInfo* app = findApp(id.c_str());
+        if (app == nullptr) continue;
+        size_t take = std::min(routesLeft, app->routes.size());
+        routesLeft -= take;
+        offered.push_back({app->id, shell::assistantAppName(app->nameZh, app->nameEn),
+                           std::vector<std::string>(app->routes.begin(), app->routes.begin() + take)});
     }
     svc::mcp::addScreenTool(std::move(offered), installed.size() - listed.size(),
                             [](const std::string& app, const std::string& route) {

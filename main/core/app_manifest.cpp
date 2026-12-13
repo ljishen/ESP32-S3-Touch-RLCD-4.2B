@@ -1,5 +1,6 @@
 #include "core/app_manifest.h"
 
+#include <algorithm>
 #include <cctype>
 
 #include "core/json.h"
@@ -109,6 +110,25 @@ bool readAppName(const Json& name, std::string& zh, std::string& en) {
     }
     en = name["en"].asString();
     if (best < 0) zh = en;
+    return true;
+}
+
+bool readAppRoutes(const Json& routes, AppRoutes& out) {
+    out.clear();
+    if (routes.isNull()) return true;
+    if (!routes.isObject() || routes.members().size() > kMaxAppRoutes) return false;
+    for (const auto& [name, screen] : routes.members()) {
+        bool named = !name.empty() && name.size() <= kMaxAppRouteLength &&
+                     std::all_of(name.begin(), name.end(), [](char c) {
+                         return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+                     });
+        if (!named || !screen.isNumber() || screen.asDouble() != static_cast<double>(screen.asInt()) ||
+            screen.asInt() < 1 || screen.asInt() > kMaxAppRouteScreen) {
+            out.clear();
+            return false;
+        }
+        out.emplace_back(name, static_cast<int>(screen.asInt()));
+    }
     return true;
 }
 

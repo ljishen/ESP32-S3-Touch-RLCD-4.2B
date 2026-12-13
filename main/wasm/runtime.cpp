@@ -6,10 +6,12 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "core/l10n.h"
 #include "hal/device.h"
+#include "hal/hal.h"
 #include "wasm_export.h"
 
 namespace wasm {
@@ -68,6 +70,10 @@ struct Natives {
             fail(env, "navigation inside rlcd_build");
             return false;
         }
+        if (app(env).in_ == App::In::Visible && r.kind != Request::Kind::Reload) {
+            fail(env, "navigation inside rlcd_visible");
+            return false;
+        }
         std::vector<Request>& requests = app(env).requests_;
         if (requests.size() >= kMaxRequests) {
             fail(env, "too many navigation requests in one call");
@@ -91,8 +97,8 @@ struct Natives {
         if (!text(env, header, headerLen, s.header) || !text(env, footer, footerLen, s.footer)) return;
         p->sections.push_back(std::move(s));
     }
-    static void row(wasm_exec_env_t env, int32_t id, const char* title, uint32_t titleLen, const char* value,
-                    uint32_t valueLen, int32_t accessory) {
+    static void addRow(wasm_exec_env_t env, RowSpec r, const char* title, uint32_t titleLen, const char* value,
+                       uint32_t valueLen, int32_t accessory) {
         Page* p = page(env);
         if (p == nullptr) return;
         App& a = app(env);
@@ -100,12 +106,119 @@ struct Natives {
         if (accessory < 0 || accessory > static_cast<int32_t>(Accessory::Checkmark)) {
             return fail(env, "unknown row accessory");
         }
-        RowSpec r{.id = id, .title = {}, .value = {}, .accessory = static_cast<Accessory>(accessory)};
+        r.accessory = static_cast<Accessory>(accessory);
         if (!text(env, title, titleLen, r.title) || !text(env, value, valueLen, r.value)) return;
         // Rows before any section go into an untitled one, as in ui::ListBuilder.
         if (p->sections.empty()) p->sections.emplace_back();
         p->sections.back().rows.push_back(std::move(r));
         ++a.rows_;
+    }
+    static void row(wasm_exec_env_t env, int32_t id, const char* title, uint32_t titleLen, const char* value,
+                    uint32_t valueLen, int32_t accessory) {
+        addRow(env, {.id = id}, title, titleLen, value, valueLen, accessory);
+    }
+    static void row2(wasm_exec_env_t env, int32_t id, int32_t icon, const char* title, uint32_t titleLen,
+                     const char* subtitle, uint32_t subtitleLen, const char* value, uint32_t valueLen,
+                     int32_t accessory) {
+        if (page(env) == nullptr) return;
+        if (icon < 0 || icon > kIcons) return fail(env, "unknown row icon");
+        RowSpec r{.id = id, .icon = icon};
+        if (!text(env, subtitle, subtitleLen, r.subtitle)) return;
+        addRow(env, std::move(r), title, titleLen, value, valueLen, accessory);
+    }
+
+    // A question: one at a time, asked once the call has returned.
+    static int32_t ask(wasm_exec_env_t env, Question q) {
+        App& a = app(env);
+        if (a.page_ != nullptr || a.in_ == App::In::Visible) {
+            fail(env, "question inside rlcd_build or rlcd_visible");
+            return 0;
+        }
+        if (a.asking_) return 0;
+        a.asking_ = true;
+        a.question_ = std::move(q);
+        return 1;
+    }
+    static int32_t confirm(wasm_exec_env_t env, int32_t tag, const char* title, uint32_t titleLen,
+                           const char* message, uint32_t messageLen, const char* ok, uint32_t okLen,
+                           int32_t destructive) {
+        Question q{.kind = Question::Kind::Confirm, .tag = tag, .destructive = destructive != 0};
+        if (!text(env, title, titleLen, q.title) || !text(env, message, messageLen, q.message) ||
+            !text(env, ok, okLen, q.text)) {
+            return 0;
+        }
+        return ask(env, std::move(q));
+    }
+    static int32_t menu(wasm_exec_env_t env, int32_t tag, const char* title, uint32_t titleLen, const char* options,
+                        uint32_t optionsLen) {
+        Question q{.kind = Question::Kind::Menu, .tag = tag};
+        if (!text(env, title, titleLen, q.title)) return 0;
+        // Each option is a text of its own.
+        std::string_view all(options, optionsLen);
+        for (size_t start = 0;;) {
+            size_t end = std::min(all.find('\n', start), all.size());
+            std::string option;
+            if (!text(env, all.data() + start, static_cast<uint32_t>(end - start), option)) return 0;
+            if (option.empty() || q.options.size() >= kMaxMenuOptions) {
+                fail(env, "a menu has 1 to " + std::to_string(kMaxMenuOptions) + " options, none empty");
+                return 0;
+            }
+            q.options.push_back(std::move(option));
+            if (end == all.size()) break;
+            start = end + 1;
+        }
+        return ask(env, std::move(q));
+    }
+    static int32_t input(wasm_exec_env_t env, int32_t tag, const char* title, uint32_t titleLen, const char* initial,
+                         uint32_t initialLen, int32_t maxBytes) {
+        Question q{.kind = Question::Kind::Input, .tag = tag};
+        if (maxBytes < 1 || static_cast<size_t>(maxBytes) > kMaxTextBytes) {
+            fail(env, "input max must be 1 to " + std::to_string(kMaxTextBytes));
+            return 0;
+        }
+        q.maxBytes = static_cast<size_t>(maxBytes);
+        if (!text(env, title, titleLen, q.title) || !text(env, initial, initialLen, q.text)) return 0;
+        return ask(env, std::move(q));
+    }
+    static int32_t answerText(wasm_exec_env_t env, char* buf, uint32_t cap) {
+        App& a = app(env);
+        if (a.in_ != App::In::Answer) {
+            fail(env, "answer_text outside rlcd_answer");
+            return 0;
+        }
+        size_t n = std::min<size_t>(cap, a.answerText_.size());
+        std::memcpy(buf, a.answerText_.data(), n);
+        return static_cast<int32_t>(n);
+    }
+
+    static int32_t save(wasm_exec_env_t env, const uint8_t* data, uint32_t len) {
+        App& a = app(env);
+        if (len > kMaxSaveBytes || !a.services_.save) return 0;
+        return a.services_.save(std::vector<uint8_t>(data, data + len)) ? 1 : 0;
+    }
+    static int32_t load(wasm_exec_env_t env, uint8_t* buf, uint32_t cap) {
+        App& a = app(env);
+        std::vector<uint8_t> data;
+        if (!a.services_.load || !a.services_.load(data)) return -1;
+        std::memcpy(buf, data.data(), std::min<size_t>(cap, data.size()));
+        return static_cast<int32_t>(data.size());
+    }
+    static void timer(wasm_exec_env_t env, int32_t ms) {
+        App& a = app(env);
+        if (!a.services_.timer) return;
+        a.services_.timer(ms <= 0 ? 0 : std::max(kMinTimerMs, static_cast<uint32_t>(ms)));
+    }
+    static int32_t banner(wasm_exec_env_t env, const char* title, uint32_t titleLen, const char* message,
+                          uint32_t messageLen) {
+        App& a = app(env);
+        std::string t, m;
+        if (!text(env, title, titleLen, t) || !text(env, message, messageLen, m)) return 0;
+        uint32_t now = hal::millis();
+        if (!a.services_.banner || (a.bannered_ && now - a.lastBannerMs_ < kBannerIntervalMs)) return 0;
+        a.bannered_ = true;
+        a.lastBannerMs_ = now;
+        a.services_.banner(std::move(t), std::move(m));
+        return 1;
     }
     static void push(wasm_exec_env_t env, int32_t screen) { request(env, {Request::Kind::Push, screen}); }
     static void pop(wasm_exec_env_t env) { request(env, {Request::Kind::Pop, 0}); }
@@ -136,6 +249,19 @@ NativeSymbol kSys[] = {
     {"language", reinterpret_cast<void*>(Natives::language), "()i", nullptr},
     {"log", reinterpret_cast<void*>(Natives::log), "(*~)", nullptr},
 };
+NativeSymbol kUi2[] = {
+    {"row2", reinterpret_cast<void*>(Natives::row2), "(ii*~*~*~i)", nullptr},
+    {"confirm", reinterpret_cast<void*>(Natives::confirm), "(i*~*~*~i)i", nullptr},
+    {"menu", reinterpret_cast<void*>(Natives::menu), "(i*~*~)i", nullptr},
+    {"input", reinterpret_cast<void*>(Natives::input), "(i*~*~i)i", nullptr},
+    {"answer_text", reinterpret_cast<void*>(Natives::answerText), "(*~)i", nullptr},
+};
+NativeSymbol kSys2[] = {
+    {"save", reinterpret_cast<void*>(Natives::save), "(*~)i", nullptr},
+    {"load", reinterpret_cast<void*>(Natives::load), "(*~)i", nullptr},
+    {"timer", reinterpret_cast<void*>(Natives::timer), "(i)", nullptr},
+    {"banner", reinterpret_cast<void*>(Natives::banner), "(*~*~)i", nullptr},
+};
 
 // Once it succeeds. A pool that could not be had (PSRAM was short) is tried
 // again at the next launch. Locked: App::load can run on any thread.
@@ -156,7 +282,9 @@ bool initRuntime() {
     if (!wasm_runtime_full_init(&args)) return false;
     wasm_runtime_set_log_level(WASM_LOG_LEVEL_ERROR);
     if (!wasm_runtime_register_natives("rlcd_ui_v1", kUi, sizeof kUi / sizeof kUi[0]) ||
-        !wasm_runtime_register_natives("rlcd_sys_v1", kSys, sizeof kSys / sizeof kSys[0])) {
+        !wasm_runtime_register_natives("rlcd_sys_v1", kSys, sizeof kSys / sizeof kSys[0]) ||
+        !wasm_runtime_register_natives("rlcd_ui_v2", kUi2, sizeof kUi2 / sizeof kUi2[0]) ||
+        !wasm_runtime_register_natives("rlcd_sys_v2", kSys2, sizeof kSys2 / sizeof kSys2[0])) {
         wasm_runtime_destroy();
         return false;
     }
@@ -248,6 +376,8 @@ std::unique_ptr<App> App::compile(std::vector<uint8_t> bytes, std::string& error
             error = std::string("unknown import ") + import.module_name + "." + import.name;
             return nullptr;
         }
+        std::string_view from = import.module_name;
+        if (from.ends_with("_v2")) app->importLevel_ = 2;
     }
     // WAMR would also run these exports while it instantiates: the first
     // always, the second when it is built with bulk memory (wasm/wamr_config.h).
@@ -278,6 +408,31 @@ bool App::instantiate(std::string& error) {
         error = "missing rlcd_build(i32) or rlcd_event(i32, i32, i32)";
         return false;
     }
+    // The level-2 exports an app needs for what it imports, each checked as the
+    // two above: found wrong at the call, it would stop the app then.
+    bool asks = false, times = false;
+    for (int32_t i = 0, n = wasm_runtime_get_import_count(module_); i < n; ++i) {
+        wasm_import_t import{};
+        wasm_runtime_get_import_type(module_, i, &import);
+        std::string_view name = import.name;
+        if (std::string_view(import.module_name) == "rlcd_ui_v2") {
+            asks = asks || name == "confirm" || name == "menu" || name == "input";
+        }
+        if (std::string_view(import.module_name) == "rlcd_sys_v2") times = times || name == "timer";
+    }
+    if (asks && !hasExport(instance_, "rlcd_answer", 2)) {
+        error = "asks questions without rlcd_answer(i32, i32)";
+        return false;
+    }
+    if (times && !hasExport(instance_, "rlcd_timer", 0)) {
+        error = "sets a timer without rlcd_timer()";
+        return false;
+    }
+    hasVisible_ = wasm_runtime_lookup_function(instance_, "rlcd_visible") != nullptr;
+    if (hasVisible_ && !hasExport(instance_, "rlcd_visible", 2)) {
+        error = "rlcd_visible must take (i32, i32)";
+        return false;
+    }
     env_ = wasm_runtime_create_exec_env(instance_, kStackBytes);
     if (env_ == nullptr) {
         error = "no memory for the app's stack";
@@ -299,18 +454,22 @@ App::~App() {
     if (module_ != nullptr) wasm_runtime_unload(module_);
 }
 
-bool App::call(const char* name, uint32_t argc, uint32_t* argv) {
+bool App::call(In in, const char* name, uint32_t argc, uint32_t* argv) {
     if (stopped()) return false;
     wasm_function_inst_t f = wasm_runtime_lookup_function(instance_, name);
     logs_ = 0;
+    in_ = in;
     // The budget is per call, so an app that loops forever stops within one.
     wasm_runtime_set_instruction_count_limit(env_, kCallBudget);
-    if (!wasm_runtime_call_wasm(env_, f, argc, argv)) {
+    bool ok = wasm_runtime_call_wasm(env_, f, argc, argv);
+    in_ = In::None;
+    if (!ok) {
         const char* why = wasm_runtime_get_exception(instance_);
         // WAMR prefixes its messages with "Exception: ".
         error_ = why != nullptr && *why != '\0' ? why : "stopped";
         if (error_.rfind("Exception: ", 0) == 0) error_.erase(0, 11);
         requests_.clear();
+        question_.reset();
         return false;
     }
     return true;
@@ -321,7 +480,7 @@ bool App::build(int32_t screen, Page& out) {
     page_ = &out;
     rows_ = 0;
     uint32_t argv[1] = {static_cast<uint32_t>(screen)};
-    bool ok = call("rlcd_build", 1, argv);
+    bool ok = call(In::Build, "rlcd_build", 1, argv);
     page_ = nullptr;
     if (!ok) out = Page{};
     return ok;
@@ -329,7 +488,30 @@ bool App::build(int32_t screen, Page& out) {
 
 bool App::event(int32_t screen, int32_t id, int32_t value) {
     uint32_t argv[3] = {static_cast<uint32_t>(screen), static_cast<uint32_t>(id), static_cast<uint32_t>(value)};
-    return call("rlcd_event", 3, argv);
+    return call(In::Event, "rlcd_event", 3, argv);
+}
+
+bool App::answer(int32_t tag, int32_t choice, std::string text) {
+    asking_ = false;
+    answerText_ = std::move(text);
+    uint32_t argv[2] = {static_cast<uint32_t>(tag), static_cast<uint32_t>(choice)};
+    bool ok = call(In::Answer, "rlcd_answer", 2, argv);
+    answerText_.clear();
+    return ok;
+}
+
+bool App::timer() {
+    return call(In::Timer, "rlcd_timer", 0, nullptr);
+}
+
+bool App::visible(int32_t screen, bool shown) {
+    if (!hasVisible_) return !stopped();
+    uint32_t argv[2] = {static_cast<uint32_t>(screen), shown ? 1u : 0u};
+    return call(In::Visible, "rlcd_visible", 2, argv);
+}
+
+std::optional<Question> App::takeQuestion() {
+    return std::exchange(question_, std::nullopt);
 }
 
 std::vector<Request> App::takeRequests() {

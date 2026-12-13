@@ -16,6 +16,7 @@
 #include "hal/hal.h"
 #include "hal/net.h"
 #include "hal/storage.h"
+#include "svc/appdata.h"
 #include "sys/runtime.h"
 
 namespace svc::store {
@@ -371,7 +372,8 @@ Failure runRemove(const std::string& id) {
     Index next = currentIndex();
     if (next.apps.erase(id) == 0) return Failure::NotListed;  // not one the store installed
     if (!commit(std::move(next))) return Failure::Storage;
-    removeTree(std::string(kAppDataDir) + "/" + id);
+    appdata::erase(id);
+    removeTree(std::string(appdata::kAppDataDir) + "/" + id);  // anything else there
     installedChanged();
     return Failure::None;
 }
