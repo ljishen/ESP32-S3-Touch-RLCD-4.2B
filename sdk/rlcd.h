@@ -11,11 +11,42 @@
  *       The user tapped row `id` (value 0) or set its switch (value 0 or 1).
  *       Change state here, then call rlcd_reload, rlcd_push or rlcd_pop.
  *
- * Text is UTF-8, at most 256 bytes a string. A row with id 0 shows text only.
- * There is no libc: the helpers below are all there is, with memset, memcpy
- * and memmove, which the compiler calls for zeroed arrays and struct copies.
+ * Text is UTF-8, at most RLCD_MIN_TEXT_BYTES a string. A row with id 0 shows
+ * text only. There is no libc: the helpers below are all there is, with
+ * memset, memcpy and memmove, which the compiler calls for zeroed arrays and
+ * struct copies.
  */
-#ifndef RLCD_H
+#ifndef RLCD_GUARANTEES_H
+#define RLCD_GUARANTEES_H
+
+/* Five limits an app at API level 1 (the "api" in its manifest.json) may
+ * count on. Each is a floor: every firmware that runs level-1 apps gives at
+ * least this much. Within a level the numbers only go up: a later firmware
+ * may raise one, never lower it, and a later level keeps these for level-1
+ * apps. An app that counts on more than a floor may be stopped on another
+ * firmware. Other limits (module size, stack, screen depth) have no floor
+ * yet. The device's own limits are in main/wasm/runtime.h, which checks at
+ * compile time that each of these five meets its floor.
+ *
+ *   RLCD_MIN_INSTRUCTIONS  instructions in one call of rlcd_build or
+ *                          rlcd_event, as the device's interpreter (WAMR's
+ *                          fast interpreter) counts them; a call into the
+ *                          system counts as one
+ *   RLCD_MIN_MEMORY_PAGES  64 KiB pages of linear memory the module may declare
+ *   RLCD_MIN_ROWS          rows on one screen, across its sections
+ *   RLCD_MIN_SECTIONS      sections on one screen
+ *   RLCD_MIN_TEXT_BYTES    bytes of UTF-8 in one title, value, header or footer
+ */
+#define RLCD_MIN_INSTRUCTIONS 250000
+#define RLCD_MIN_MEMORY_PAGES 4
+#define RLCD_MIN_ROWS 64
+#define RLCD_MIN_SECTIONS 16
+#define RLCD_MIN_TEXT_BYTES 256
+
+#endif
+
+/* The firmware includes this file for the floors above only. */
+#if !defined(RLCD_H) && !defined(RLCD_GUARANTEES_ONLY)
 #define RLCD_H
 
 #define RLCD_IMPORT(module, name) __attribute__((import_module(module), import_name(name)))

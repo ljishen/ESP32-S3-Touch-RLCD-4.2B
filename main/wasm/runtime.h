@@ -32,13 +32,20 @@
 #include <string>
 #include <vector>
 
+// The floors installed apps may count on (RLCD_MIN_*), and not the app side.
+#define RLCD_GUARANTEES_ONLY
+#include "../../sdk/rlcd.h"
+#undef RLCD_GUARANTEES_ONLY
+
 struct WASMModuleCommon;
 struct WASMModuleInstanceCommon;
 struct WASMExecEnv;
 
 namespace wasm {
 
-// Limits that keep one app from taking the device or the UI thread.
+// Limits that keep one app from taking the device or the UI thread. Those an
+// app may count on have a floor in sdk/rlcd.h (RLCD_MIN_*): a limit here may be
+// raised, never set below its floor, which the static_asserts below hold.
 inline constexpr size_t kMaxModuleBytes = 64 * 1024;
 inline constexpr uint32_t kMaxMemoryPages = 4;       // 256 KiB of linear memory, in PSRAM
 inline constexpr uint32_t kStackBytes = 16 * 1024;   // the interpreter's operand and call stack
@@ -51,6 +58,11 @@ inline constexpr size_t kMaxTextBytes = 256;         // a title, value, header o
 inline constexpr size_t kMaxSections = 16;           // per screen
 inline constexpr size_t kMaxRows = 64;               // per screen, across its sections
 inline constexpr size_t kMaxRequests = 8;            // navigation requests per call
+static_assert(kCallBudget >= RLCD_MIN_INSTRUCTIONS);
+static_assert(kMaxMemoryPages >= RLCD_MIN_MEMORY_PAGES);
+static_assert(kMaxTextBytes >= RLCD_MIN_TEXT_BYTES);
+static_assert(kMaxSections >= RLCD_MIN_SECTIONS);
+static_assert(kMaxRows >= RLCD_MIN_ROWS);
 
 // What a row shows at its trailing end.
 enum class Accessory : int32_t { None = 0, Chevron = 1, SwitchOff = 2, SwitchOn = 3, Checkmark = 4 };
