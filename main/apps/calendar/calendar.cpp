@@ -104,8 +104,11 @@ public:
                     finishSlide();
                 }
                 offset_.stop();
+                // In finger travel: past the first or last month the page shows
+                // only kEndResistance of it, so the next move must not damp it again.
                 dragBase_ = offset_.value();
-                dragging_ = std::fabs(dragBase_) > 0.5f;
+                if (dragBase_ != 0 && !model_.canStep(dragBase_ < 0 ? 1 : -1)) dragBase_ /= kEndResistance;
+                dragging_ = std::fabs(offset_.value()) > 0.5f;
                 invalidate();
                 break;
             case Phase::Move:
@@ -156,7 +159,7 @@ private:
     int otherSide_ = 0;                // -1: left of the shown month, 1: right
     ui::Animated offset_;              // x of the shown month's page
     bool dragging_ = false;
-    float dragBase_ = 0;               // offset_ when the finger came down
+    float dragBase_ = 0;               // finger travel offset_ showed when the finger came down
 
     void finishSlide() {
         offset_.set(0);

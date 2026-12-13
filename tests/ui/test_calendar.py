@@ -188,6 +188,38 @@ def test_catch_slide(sim):
     expect(sim, cal_month=12, cal_selected="2026-12-08")
 
 
+def test_catch_at_the_end(sim):
+    # Past the last month the page follows the finger at kEndResistance of its pace.
+    # Caught while it springs back, it stays where it is under the finger: the
+    # pull it shows is not damped a second time.
+    sim.tap(*MONTH_TITLE)
+    for _ in range(12):  # flicks toward the last year; the wheel stops there
+        sim.swipe(YEAR_WHEEL[0], YEAR_WHEEL[1] + 60, YEAR_WHEEL[0], YEAR_WHEEL[1] - 90, 60)
+    sim.drag(MONTH_WHEEL[0], MONTH_WHEEL[1], MONTH_WHEEL[0], MONTH_WHEEL[1] - 360)  # to December
+    sim.tap(*GO_BUTTON)
+    sim.advance(600)
+    expect(sim, overlay="none", cal_year=2099, cal_month=12)
+    sim.settle(False)
+    sim.touch("down", 300, 160)
+    for x in range(280, 100, -20):
+        sim.touch("move", x, 160)
+        sim.advance(16)
+    sim.touch("up", 100, 160)
+    sim.advance(20)  # springing back, still some 20 px off
+    sim.touch("down", 150, 160)
+    sim.advance(16)
+    caught = sim.frame()
+    sim.touch("move", 149, 160)  # kEndResistance of a pixel on the page
+    sim.advance(16)
+    assert sim.frame() == caught, "the page jumped when the finger first moved"
+    sim.touch("up", 149, 160)
+    sim.settle(True)
+    sim.advance(600)
+    expect(sim, cal_year=2099, cal_month=12, cal_sliding=False)
+    sim.tap(*TODAY_BUTTON)
+    expect(sim, cal_year=2026, cal_month=12, cal_selected="2026-12-08")
+
+
 def test_jump(sim):
     sim.tap(*MONTH_TITLE)
     expect(sim, overlay="modal", cal_month=12)
@@ -257,7 +289,8 @@ def test_english(sim):
 def main():
     shutil.rmtree(SHOTS, ignore_errors=True)
     tests = [test_opens_on_today, test_idle_draws_nothing, test_select_days, test_neighbouring_month_day,
-             test_today_button, test_swipe_months, test_catch_slide, test_jump, test_dark, test_english, test_midnight]
+             test_today_button, test_swipe_months, test_catch_slide, test_catch_at_the_end, test_jump, test_dark,
+             test_english, test_midnight]
     with Sim() as sim:
         for test in tests:
             test(sim)
