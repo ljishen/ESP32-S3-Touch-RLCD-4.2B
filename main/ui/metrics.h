@@ -83,11 +83,11 @@ inline constexpr int kLivePillIcon = 12;
 
 inline constexpr int kAppIconSize = 54;
 inline constexpr int kAppLabelGap = 4;
-inline constexpr int kHomeColumns = 4;
 inline constexpr int kHomeColumnPitch = 92;
 inline constexpr int kHomeRowPitch = 84;
 inline constexpr int kHomeFirstX = 35;
 inline constexpr int kHomeFirstY = 34;
+inline constexpr int kHomeDotsY = 194;  // the page dots' band, between the grid's labels and the dock
 inline constexpr int kDockY = 214;
 inline constexpr int kDockWidth = 376;
 inline constexpr int kDockHeight = 68;

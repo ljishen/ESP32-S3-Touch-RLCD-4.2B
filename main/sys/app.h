@@ -69,15 +69,15 @@ struct AppInfo {
     const char* name() const;  // in the current language
 };
 
-// The app table, in Home order: grid apps row by row, dock apps left to right.
+// The app table: built-in apps, then installed ones. Home lays out the grid apps
+// by id (sys/shell/home_layout.h); the dock apps are its dock, left to right.
 // Defined in apps/registry.cpp.
 const std::vector<AppInfo>& apps();
 const AppInfo* findApp(const char* id);  // null for an unknown id
-// Apps installed on the device (main/wasm), placed on the grid after the built-in
-// ones. None whose id lacks a dot is kept (owner.app; built-in ids have none),
-// and only those that fit on Home's one page; the first apps() call names the
-// apps with no place in a banner. Takes effect only before that call; what the
-// rows point to must outlive the program.
+// Apps installed on the device (main/wasm), in the table after the built-in ones;
+// Home places them by id on its pages. None whose id lacks a dot is kept
+// (owner.app; built-in ids have none). Takes effect only before the first apps()
+// call; what the rows point to must outlive the program.
 void setInstalledApps(std::vector<AppInfo> installed);
 
 // The standard icon: ink squircle with `glyph` centred in paper.

@@ -14,6 +14,7 @@ namespace ui {
 class PageDots : public View {
 public:
     explicit PageDots(int count = 0);
+    void setCount(int count);
     void setCurrent(int current);
     int count() const { return count_; }
     int current() const { return current_; }

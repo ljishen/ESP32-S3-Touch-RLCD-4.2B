@@ -7,9 +7,10 @@ Installs packages into the simulator's /data/apps (a --storage directory of its
 own): the counter from sdk/examples, packages around two modules from
 tests/fixtures/wasm (one loops forever, one pushes a screen on every tap), three
 more copies of the counter (one with the id "clock", which has no dot as a
-built-in app's; test.zz1, which fills Home; test.zz2, which has no place) and one
-with a broken manifest. Rows are found with `row TITLE` and read back with
-`rows`. Captures go to build/host/shots/installed/.
+built-in app's; test.zz1, which fills Home's first page; test.zz2, which opens a
+second) and one with a broken manifest. Rows are found with `row TITLE` and read
+back with `rows`. The last scenario starts the simulator again on a layout that
+moves test.zz2, left in home.json.new as an interrupted save leaves it. Captures go to build/host/shots/installed/.
 """
 import glob
 import json
@@ -30,6 +31,7 @@ COUNTER_ID = "example.counter"
 
 # The first installed app takes the grid's fifth place: row 2, column 1.
 COUNTER_ICON = (35 + 27, 34 + 84 + 27)
+FIRST_ICON = (35 + 27, 34 + 27)
 BACK_BUTTON = (24, 38)
 SWITCH_X = 352
 
@@ -71,10 +73,9 @@ def install(storage):
         with open(os.path.join(package, "manifest.json"), "w") as f:
             json.dump({"id": app_id, "version": "1.0.0", "api": 1, "name": {"zh": zh, "en": en}}, f,
                       ensure_ascii=False)
-    # "clock" is a built-in app's id; without a dot the package is refused. Home has
-    # four free places: the counter, test.deep, test.spin and test.zz1 take them, so
-    # test.zz2 is left out.
-    # test.zz2 names itself in English only: the capture 00_left_out_full shows that name in the Chinese banner.
+    # "clock" is a built-in app's id; without a dot the package is refused. Home's
+    # first page has four free places: the counter, test.deep, test.spin and test.zz1
+    # take them, so test.zz2 goes to a second page.
     for app_id, name in [("clock", {"zh": "冒名", "en": "Impostor"}), ("test.zz1", {"zh": "一号", "en": "One"}),
                          ("test.zz2", {"en": "Two"})]:
         package = os.path.join(apps, app_id)
@@ -87,19 +88,33 @@ def install(storage):
         f.write("{not json")
 
 
-def test_apps_left_out_are_named(sim):
-    # One banner, posted when Home is first shown: test.zz2 has no place.
+def home_json(storage):
+    with open(os.path.join(storage, "data", "home.json")) as f:
+        return json.load(f)
+
+
+def test_second_page(sim, storage):
+    # No banner: an app past the first page's places gets a page of its own.
     sim.request("home")
-    expect(sim, scene="home", overlay="banner")
-    shot(sim, "00_left_out_full")
-    sim.advance(4500)
-    expect(sim, overlay="none")
-    try:
-        sim.request("open test.zz2")
-    except CommandError:
-        pass
-    else:
-        raise AssertionError("an app with no place on Home must not be installed")
+    sim.advance(600)
+    expect(sim, scene="home", overlay="none", homePage=0, homePages=2)
+    layout = home_json(storage)
+    assert layout["version"] == 1 and layout["pages"][1] == ["test.zz2"], layout
+    assert COUNTER_ID in layout["pages"][0] and "clock" not in layout["pages"][0], layout
+    sim.swipe(320, 120, 80, 120, 200)
+    sim.advance(600)
+    expect(sim, homePage=1)
+    shot(sim, "00_second_page")
+    sim.tap(*FIRST_ICON)
+    sim.advance(600)
+    expect(sim, scene="app", app="test.zz2", wasmError="")
+    # Back at Home, the page it was opened from still shows.
+    sim.request("home")
+    sim.advance(600)
+    expect(sim, scene="home", homePage=1)
+    sim.swipe(80, 120, 320, 120, 200)
+    sim.advance(600)
+    expect(sim, homePage=0)
     sim.request("open clock")
     expect(sim, app="clock", wasmError="")
     sim.request("home")
@@ -217,12 +232,34 @@ def test_broken_package_is_left_out(sim):
     raise AssertionError("a package with a broken manifest must not be installed")
 
 
+def test_layout_is_kept(storage):
+    # Moved to the front of the first page, test.zz2 is found there on the next start.
+    # The layout is left as a save leaves it when power is lost between removing
+    # home.json and renaming the new one; it needs no change, so nothing saves it again.
+    layout = home_json(storage)
+    first = ["test.zz2"] + layout["pages"][0]
+    moved = [first[:8], [first[8]]]
+    os.remove(os.path.join(storage, "data", "home.json"))
+    with open(os.path.join(storage, "data", "home.json.new"), "w") as f:
+        json.dump({"version": 1, "pages": moved}, f)
+    with Sim(os.environ.get("SIM_BINARY"), args=["--storage", storage]) as sim:
+        sim.request("set autolock 0")
+        sim.request("home")
+        sim.advance(600)
+        expect(sim, homePage=0, homePages=2)
+        sim.tap(*FIRST_ICON)
+        sim.advance(600)
+        expect(sim, scene="app", app="test.zz2")
+    assert home_json(storage)["pages"] == moved, home_json(storage)
+    assert not os.path.exists(os.path.join(storage, "data", "home.json.new"))
+
+
 def main():
     for old in glob.glob(os.path.join(SHOTS, "*.png")):
         os.remove(old)
     os.makedirs(SHOTS, exist_ok=True)
     storage = tempfile.mkdtemp(prefix="installed-ui-")
-    tests = [test_apps_left_out_are_named, test_home, test_count, test_idle_draws_nothing, test_push_and_pop, test_survives_leaving,
+    tests = [test_second_page, test_home, test_count, test_idle_draws_nothing, test_push_and_pop, test_survives_leaving,
              test_english_and_dark, test_app_that_hangs_is_quit, test_app_that_pushes_too_deep_is_quit,
              test_broken_package_is_left_out]
     try:
@@ -230,11 +267,16 @@ def main():
         with Sim(os.environ.get("SIM_BINARY"), args=["--storage", storage]) as sim:
             sim.request("set autolock 0")
             for test in tests:
-                test(sim)
+                if test is test_second_page:
+                    test(sim, storage)
+                else:
+                    test(sim)
                 print(f"ok   {test.__name__}")
+        test_layout_is_kept(storage)
+        print("ok   test_layout_is_kept")
     finally:
         shutil.rmtree(storage, ignore_errors=True)
-    print(f"{len(tests)} scenarios passed; captures in {os.path.relpath(SHOTS, ROOT)}")
+    print(f"{len(tests) + 1} scenarios passed; captures in {os.path.relpath(SHOTS, ROOT)}")
 
 
 if __name__ == "__main__":

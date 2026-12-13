@@ -15,9 +15,11 @@
 #include "svc/photos.h"
 #include "sys/app.h"
 #include "sys/runtime.h"
+#include "sys/shell/home_layout.h"
 #include "sys/shell/shell.h"
 #include "ui/animation.h"
 #include "ui/controls/button.h"
+#include "ui/controls/progress.h"
 #include "ui/controls/slider.h"
 #include "ui/nav_stack.h"
 #include "ui/scroll_view.h"
@@ -95,19 +97,47 @@ public:
 };
 
 // --- Home -------------------------------------------------------------------------
-class HomeView : public ui::View {
+// A set of app icons that open their app when tapped: one page of the grid, or the dock.
+class HomeIcons : public ui::View {
 public:
-    HomeView();
-    // Icon rectangle of an app, in screen coordinates.
-    static core::Rect iconRect(const AppInfo& app);
-    void tick(uint32_t nowMs) override;
+    struct Placed {
+        const AppInfo* app;
+        core::Rect rect;  // in this view's coordinates
+    };
+    void set(std::vector<Placed> icons);
+    void showsLabels(bool labels) { labels_ = labels; }
     void draw(gfx::Canvas& c) override;
     bool wantsTouch() const override { return true; }
     void touch(const ui::TouchEvent& e) override;
 
 private:
-    const AppInfo* pressed_ = nullptr;
+    std::vector<Placed> icons_;
+    bool labels_ = true;
+    int pressed_ = -1;
     ui::PressHighlight press_;
+};
+
+// Pages of 4 x 2 grid icons, laid out by app id (HomeLayout, kept in /data/home.json),
+// the page dots under them and the fixed dock.
+class HomeView : public ui::View {
+public:
+    HomeView();
+    // After the app table changed: brings the layout in line and saves it.
+    void reload();
+    // Where the zoom of an app's card starts and ends, in screen coordinates: its
+    // icon when it is in the dock or on the page showing, else the middle of the screen.
+    core::Rect iconRect(const AppInfo& app) const;
+    int page() const;
+    int pageCount() const;
+    void tick(uint32_t nowMs) override;
+    void draw(gfx::Canvas& c) override;
+
+private:
+    ui::ScrollView pager_{ui::ScrollView::Axis::Horizontal};
+    std::vector<std::unique_ptr<HomeIcons>> pages_;
+    ui::PageDots dots_;
+    HomeIcons dock_;
+    HomeLayout layout_;
     uint32_t minute_ = 0;
 };
 

@@ -11,6 +11,12 @@ PageDots::PageDots(int count) : count_(count) {
     frame.h = metrics::kPageDot;
 }
 
+void PageDots::setCount(int count) {
+    if (count == count_) return;
+    count_ = count;
+    invalidate();
+}
+
 void PageDots::setCurrent(int current) {
     if (current == current_) return;
     current_ = current;

@@ -289,7 +289,7 @@ void Shell::startZoom(core::Rect from, core::Rect to, float speed) {
         return std::hypot(static_cast<float>(b.midX() - a.midX()), static_cast<float>(b.midY() - a.midY()));
     };
     auto distance = static_cast<float>(std::abs(to.w - from.w));
-    float fullTravel = app_ != nullptr ? travel(kScreen, shell::HomeView::iconRect(*app_)) : 0;
+    float fullTravel = app_ != nullptr ? travel(kScreen, home_.iconRect(*app_)) : 0;
     float share = std::max(distance / (m::kScreenWidth - m::kAppIconSize),
                            fullTravel > 1 ? travel(from, to) / fullTravel : 1.0f);
     auto ms = static_cast<uint32_t>(ui::motion::kAppOpenMs * std::min(1.0f, share));
@@ -301,7 +301,7 @@ bool Shell::open(const AppInfo& app, const char* route) {
     if (setup_ != nullptr) return false;
     cc_.close();
     bool fromHome = atHome();
-    core::Rect from = zooming_ ? cardRect() : shell::HomeView::iconRect(app);
+    core::Rect from = zooming_ ? cardRect() : home_.iconRect(app);
     if (app_ != &app) launch(app);
     front_ = Front::App;
     if (locked_) {
@@ -325,7 +325,7 @@ void Shell::goHome(float speed) {
     if (locked_) {
         unlock();
     } else if (fromApp) {
-        startZoom(from, shell::HomeView::iconRect(*app_), speed);
+        startZoom(from, home_.iconRect(*app_), speed);
     }
     syncAppActive();
     syncScene();
@@ -758,6 +758,8 @@ void Shell::describe(console::Fields& f) {
     f.number("standbyFace", standby_.face());
     f.flag("standbyDots", standby_.dotsVisible());
     f.flag("standbyShown", !standby_.hidden);
+    f.number("homePage", home_.page());
+    f.number("homePages", home_.pageCount());
     f.number("standbyTop", standby_.frame.y);  // 0 covering, below 0 lifted away, above 0 rising from below
     f.text("standbyStatus", standby_.model().statusIcon);
     f.flag("statusBar", !statusBar_.hidden);

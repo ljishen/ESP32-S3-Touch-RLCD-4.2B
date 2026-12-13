@@ -37,7 +37,7 @@ It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are F
 | Banner | capsule 320 × 44 at y = 6, icon 24, two lines |
 | Live activity pill | ink capsule in the status bar, height 18, centred, 8 inset, paper `caption` text and 12 icon |
 | App icon | 54 × 54 squircle, ink fill with a 30 paper glyph; label `caption`, 4 below |
-| Home grid | 4 columns × 2 rows, column pitch 92, row pitch 84, first icon at (35, 34); dock at y = 214: 4 icons on a 376 × 68 radius-22 outlined platter |
+| Home grid | pages of 4 columns × 2 rows, column pitch 92, row pitch 84, first icon at (35, 34); page dots at y = 196 to 201 when there is more than one page; dock at y = 214: 4 icons on a 376 × 68 radius-22 outlined platter |
 | Corner radii | concentric: inner radius = outer radius − inset |
 
 ## Motion
@@ -64,7 +64,7 @@ Interaction never waits for animation: a new touch during a transition retargets
 2. *Clock*: a full-screen face. Swipe vertically to change: Digital (`numeral120`), Analog (dial with hands and a seconds hand while awake), World (time, date, lunar date).
 3. *Photo*: one picture full screen with the time and date in a corner plate.
 
-**Home.** Status bar, a 4 × 2 grid, a dock. Calendar's icon shows today's date; Clock's icon shows the current time. Touching an icon dims it; releasing launches with the zoom. Swipe up from the bottom raises StandBy from below, under the finger: let go past a quarter of the screen or with a flick up to stay on it, otherwise it sinks back.
+**Home.** Status bar, pages of a 4 × 2 grid swiped horizontally with page dots under them, a fixed dock. A newly installed app goes after the last icon. Opening and closing zoom from the icon on the page showing, or from the middle of the screen when the app is on another page. Calendar's icon shows today's date; Clock's icon shows the current time. Touching an icon dims it; releasing launches with the zoom. Swipe up from the bottom raises StandBy from below, under the finger: let go past a quarter of the screen or with a flick up to stay on it, otherwise it sinks back.
 
 **Clock.** Tab bar: Alarm, Stopwatch, Timer. Alarms are a large-title list of times with switches, with Edit and `+` in the bar; `+` or a row opens a full-height sheet: Cancel and Save, hour and minute wheels on the left, label and snooze rows (and Delete) on the right, the seven repeat days along the bottom. Stopwatch and Timer have no navigation bar, and their two 44 circular buttons sit either side of the tab bar: Lap/Reset left and Start/Stop right under a `numeral72` readout and the lap list (best and worst marked); Cancel left and Start/Pause right under hour, minute and second wheels with capsules for recent durations, then a ring that empties around the remaining time and the time it ends.
 

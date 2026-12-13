@@ -22,9 +22,7 @@
 #include "gfx/icons.h"
 #include "gfx/typography.h"
 #include "svc/clock.h"
-#include "svc/notify.h"
 #include "sys/app.h"
-#include "ui/metrics.h"
 
 namespace app {
 
@@ -72,37 +70,17 @@ std::vector<sys::AppInfo> makeTable() {
         {"settings", "设置", "Settings", &icon::gear_alt_fill_30, settings::makeRoot, nullptr, true, settings::openRoute,
          settings::route, settings::routes()},
     };
-    // Home has one page: the grid rows above the dock.
-    namespace m = ui::metrics;
-    int slots = (m::kDockY - m::kHomeFirstY) / m::kHomeRowPitch * m::kHomeColumns;
-    for (const sys::AppInfo& app : table) slots -= app.dock ? 0 : 1;
-    // Apps with no place are named in one banner, critical so Do Not Disturb does
-    // not drop it: it is posted once.
     // An installed app's id has a dot and a built-in one has none, so they never
     // clash: a firmware that adds an app cannot take an installed app's place.
     // wasm::readPackage already refuses an id without one; the table checks the
-    // dot again so the rule holds here too.
-    std::string full;
+    // dot again so the rule holds here too. Home has pages for all of them.
     for (sys::AppInfo& app : gInstalled) {
         if (std::strchr(app.id, '.') == nullptr) {
             std::fprintf(stderr, "wasm: %s left out: id has no dot\n", app.id);
             continue;
         }
-        if (slots <= 0) {
-            std::fprintf(stderr, "wasm: %s left out: Home is full\n", app.id);
-            full += (full.empty() ? "" : L("、", ", "));
-            full += app.name();
-            continue;
-        }
-        --slots;
         app.dock = false;
         table.push_back(std::move(app));
-    }
-    if (!full.empty()) {
-        svc::notify::post({.icon = "bell_fill",
-                           .title = full,
-                           .message = L("主屏已满，未添加", "Not added: Home is full"),
-                           .critical = true});
     }
     return table;
 }
