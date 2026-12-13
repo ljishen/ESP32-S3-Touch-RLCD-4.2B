@@ -41,8 +41,9 @@ struct App {
 // StandBy. The shell passes its app table, so a new app or route needs no edit
 // here. `open` shows an app by id with a route or "", "" for the app grid and
 // "standby" for StandBy. It is called on the UI thread and returns nothing
-// because the tool has already answered.
-void addScreenTool(std::vector<App> apps,
+// because the tool has already answered. `unlisted` installed apps are left
+// out of `apps` (the list is bounded); the description says they open from Home.
+void addScreenTool(std::vector<App> apps, size_t unlisted,
                    std::function<void(const std::string& app, const std::string& route)> open);
 
 // Handles one JSON-RPC request. Returns the response, or Null when none is due

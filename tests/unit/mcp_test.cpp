@@ -79,7 +79,7 @@ void offerScreens(std::function<void(const std::string&, const std::string&)> op
                         {"weather", "天气, Weather", {}},
                         {"home", "家居, Home", {}},
                         {"settings", "设置, Settings", {"wifi", "weather"}}},
-                       std::move(open));
+                       0, std::move(open));
 }
 
 int errorCode(const Json& response) { return static_cast<int>(response["error"]["code"].asInt()); }
@@ -263,7 +263,7 @@ TEST(mcp_screen_open_goes_through_the_shell_hook_on_the_ui_turn) {
 TEST(mcp_screen_open_follows_a_new_app_list) {
     // The shell offers the screens again when the app table changes.
     boot();
-    mcp::addScreenTool({{"clock", "时钟, Clock", {}}, {"example.counter", "计数器, Counter", {}}}, [](auto&, auto&) {});
+    mcp::addScreenTool({{"clock", "时钟, Clock", {}}, {"example.counter", "计数器, Counter", {}}}, 0, [](auto&, auto&) {});
     CHECK_EQ(text(call("self.screen.open", Json::object().set("app", "example.counter"))), std::string("Opened"));
     offerScreens({});
     CHECK_EQ(errorCode(call("self.screen.open", Json::object().set("app", "example.counter"))), -32602);
@@ -394,4 +394,20 @@ TEST(mcp_weather_set_location_says_why_it_failed) {
     CHECK(text(call("self.weather.set_location", Json::object().set("place", "科兴").set("choice", 10)))[0] != '!');
     sys::runPending();
     CHECK(!svc::settings::getBool(key::kWeatherAuto));
+}
+
+TEST(mcp_screen_open_says_how_many_apps_it_leaves_out) {
+    boot();
+    auto description = [] {
+        const Json listed = mcp::handle(request(1, "tools/list"));
+        for (const Json& tool : listed["result"]["tools"].items()) {
+            if (tool["name"].asString() == "self.screen.open") return tool["description"].asString();
+        }
+        return std::string();
+    };
+    mcp::addScreenTool({{"clock", "时钟, Clock", {}}}, 0, [](auto&, auto&) {});
+    CHECK(description().find("not listed") == std::string::npos);
+    mcp::addScreenTool({{"clock", "时钟, Clock", {}}}, 3, [](auto&, auto&) {});
+    CHECK(description().find("Installed apps not listed here: 3;") != std::string::npos);
+    offerScreens({});
 }

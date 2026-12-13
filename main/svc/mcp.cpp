@@ -298,7 +298,7 @@ void add(Tool tool) {
     gTools.push_back(std::move(tool));
 }
 
-void addScreenTool(std::vector<App> apps,
+void addScreenTool(std::vector<App> apps, size_t unlisted,
                    std::function<void(const std::string& app, const std::string& route)> open) {
     // The names say what the user sees: the Home app's id would be read as the app grid.
     std::vector<Screen> screens = {{"home_screen", "", {}}, {"standby", "standby", {}}};
@@ -330,7 +330,10 @@ void addScreenTool(std::vector<App> apps,
     add({"self.screen.open",
          "Show a screen on the device. home_screen is the grid of app icons (主屏幕, 桌面), standby the clock "
          "shown when the device is locked (待机, 锁屏). Apps: " + names + "; smart_home shows the indoor "
-         "temperature and humidity." + (pagesByApp.empty() ? "" : " page opens part of an app: " + pagesByApp + "."),
+         "temperature and humidity." + (pagesByApp.empty() ? "" : " page opens part of an app: " + pagesByApp + ".") +
+             (unlisted == 0 ? ""
+                            : " Installed apps not listed here: " + std::to_string(unlisted) +
+                                  "; the user opens them from home_screen."),
          pages.size() == 0 ? schema({{"app", Json::object().set("type", "string").set("enum", screenNames)}}, {"app"})
                            : schema({{"app", Json::object().set("type", "string").set("enum", screenNames)},
                                      {"page", Json::object().set("type", "string").set("enum", pages)}},

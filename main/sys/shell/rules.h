@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
+
+#include "sys/shell/home_layout.h"
 
 namespace sys::shell {
 
@@ -30,5 +33,14 @@ bool resolveDark(int appearance, bool hasForecast, bool daylight, int localHour)
 // An app as the assistant's screen tool names it: "日历, Calendar", or one name when
 // the two are the same (an installed app with no Simplified Chinese name).
 std::string assistantAppName(std::string_view zh, std::string_view en);
+
+// Installed apps the assistant's screen tool lists by name: each adds to its
+// description and to the enum of ids, and the size the service accepts for
+// tools/list is unknown. Built-in apps are always listed.
+inline constexpr size_t kMaxAssistantInstalled = 16;
+// Of the installed apps `ids`, those the tool lists: the first
+// kMaxAssistantInstalled in Home's order (page by page), so the ones the user
+// keeps up front; an app not on Home (not yet placed) after them.
+std::vector<std::string> installedForAssistant(const HomeLayout& home, std::vector<std::string> ids);
 
 }  // namespace sys::shell

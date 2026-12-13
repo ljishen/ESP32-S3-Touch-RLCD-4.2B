@@ -1,3 +1,7 @@
+#include <string>
+#include <vector>
+
+#include "sys/app.h"
 #include "sys/shell/rules.h"
 #include "test.h"
 
@@ -57,4 +61,25 @@ TEST(shell_assistant_app_name) {
     CHECK_EQ(sys::shell::assistantAppName("日历", "Calendar"), std::string("日历, Calendar"));
     // An installed app named only in English (its Chinese name falls back to it) is named once.
     CHECK_EQ(sys::shell::assistantAppName("Two", "Two"), std::string("Two"));
+}
+
+TEST(shell_installed_apps_for_the_assistant) {
+    using sys::shell::HomeLayout;
+    std::vector<sys::AppInfo> table;
+    std::vector<std::string> ids;
+    for (int i = 0; i < 20; ++i) ids.push_back("t.a" + std::to_string(100 + i));
+    for (const std::string& id : ids) table.push_back(sys::AppInfo{id.c_str(), "", "", nullptr, nullptr, nullptr, false});
+    HomeLayout home;
+    // The last app first on Home, the rest in table order.
+    home.parse(R"({"version":1,"pages":[["t.a119"]]})");
+    home.reconcile(table);
+    // One the layout does not have yet goes after the others.
+    std::vector<std::string> asked = ids;
+    asked.push_back("t.new");
+    std::vector<std::string> listed = sys::shell::installedForAssistant(home, asked);
+    CHECK_EQ(listed.size(), sys::shell::kMaxAssistantInstalled);
+    CHECK_EQ(listed[0], std::string("t.a119"));
+    CHECK_EQ(listed[1], std::string("t.a100"));
+    CHECK_EQ(listed.back(), std::string("t.a114"));
+    CHECK(sys::shell::installedForAssistant(home, {"t.new", "t.a105"}) == (std::vector<std::string>{"t.a105", "t.new"}));
 }

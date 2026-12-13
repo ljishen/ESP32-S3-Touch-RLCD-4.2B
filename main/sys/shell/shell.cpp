@@ -61,6 +61,7 @@ public:
     void appsChanged();
     const char* foreground() const { return !locked_ && front_ == Front::App && app_ != nullptr ? app_->id : ""; }
     ui::ModalHost& modals() { return modals_; }
+    const shell::HomeLayout& homeLayout() const { return home_.layout(); }
     void setChromeHidden(bool hidden);
     void noteActivity() { lastInput_ = hal::millis(); }
 
@@ -822,14 +823,24 @@ namespace shell {
 
 namespace {
 
-// The assistant's self.screen.open tool, over the apps in the table.
+// The assistant's self.screen.open tool, over the apps in the table: every
+// built-in one, and the installed ones first on Home up to a bound.
 void offerScreens() {
+    std::vector<std::string> installed;
+    for (const AppInfo& app : apps()) {
+        if (std::strchr(app.id, '.') != nullptr) installed.emplace_back(app.id);
+    }
+    const std::vector<std::string> listed = shell::installedForAssistant(gShell->homeLayout(), installed);
     std::vector<svc::mcp::App> offered;
     for (const AppInfo& app : apps()) {
+        if (std::strchr(app.id, '.') != nullptr && std::find(listed.begin(), listed.end(), app.id) == listed.end()) {
+            continue;
+        }
         offered.push_back({app.id, shell::assistantAppName(app.nameZh, app.nameEn),
                            std::vector<std::string>(app.routes.begin(), app.routes.end())});
     }
-    svc::mcp::addScreenTool(std::move(offered), [](const std::string& app, const std::string& route) {
+    svc::mcp::addScreenTool(std::move(offered), installed.size() - listed.size(),
+                            [](const std::string& app, const std::string& route) {
         if (app.empty()) gShell->goHome();
         else if (app == "standby") gShell->lock();
         else openApp(app.c_str(), route.c_str());
