@@ -91,26 +91,48 @@ std::string readLayout() {
     return text;
 }
 
-// On a worker: /data is flash, and a write must not hold the frame. Two saves on
-// the two workers write in turn, each the latest layout.
+// On a worker: /data is flash, and a write must not hold the frame. One save
+// job at a time writes the newest layout; a save asked for meanwhile is picked
+// up by that job before it ends. The UI thread holds gSaveMutex only to hand
+// over the text, never while a file is written.
 std::mutex gSaveMutex;
 std::string gSaveText;
+bool gSaveDirty = false;    // gSaveText has not been written yet
+bool gSaveRunning = false;  // a save job is queued or writing
+
+void writeLayout(const std::string& text) {
+    std::string fresh = hal::fs::path(kLayoutNewFile), path = hal::fs::path(kLayoutFile);
+    std::FILE* file = std::fopen(fresh.c_str(), "wb");
+    if (file == nullptr) return;
+    bool written = std::fwrite(text.data(), 1, text.size(), file) == text.size();
+    if (std::fclose(file) != 0 || !written) return;
+    // FAT's rename does not replace a file.
+    std::remove(path.c_str());
+    std::rename(fresh.c_str(), path.c_str());
+}
 
 void saveLayout(std::string text) {
     {
         std::lock_guard lock(gSaveMutex);
         gSaveText = std::move(text);
+        gSaveDirty = true;
+        if (gSaveRunning) return;
+        gSaveRunning = true;
     }
     sys::async([] {
-        std::lock_guard lock(gSaveMutex);
-        std::string fresh = hal::fs::path(kLayoutNewFile), path = hal::fs::path(kLayoutFile);
-        std::FILE* file = std::fopen(fresh.c_str(), "wb");
-        if (file == nullptr) return;
-        bool written = std::fwrite(gSaveText.data(), 1, gSaveText.size(), file) == gSaveText.size();
-        if (std::fclose(file) != 0 || !written) return;
-        // FAT's rename does not replace a file.
-        std::remove(path.c_str());
-        std::rename(fresh.c_str(), path.c_str());
+        for (;;) {
+            std::string text;
+            {
+                std::lock_guard lock(gSaveMutex);
+                if (!gSaveDirty) {
+                    gSaveRunning = false;
+                    return;
+                }
+                text = gSaveText;
+                gSaveDirty = false;
+            }
+            writeLayout(text);
+        }
     });
 }
 
