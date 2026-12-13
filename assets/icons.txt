@@ -38,6 +38,7 @@ music_note_2 30
 house_fill 30
 plus_slash_minus 30
 gear_alt_fill 30
+bag_fill 30
 
 # Tab bars
 alarm_fill 20

@@ -18,7 +18,7 @@ The pictures come from the simulator and match the panel pixel for pixel.
 - **StandBy**: three pages swiped sideways. Widgets (time, weather, indoor climate), a clock page (digital, analog and date faces, swiped vertically) and a photo page.
 - **Home Screen**: an icon grid and a dock, with live Calendar and Clock icons. Apps open from their icons; swipe up from the bottom to go Home, swipe right from the left edge to go back.
 - **Control Center**: pull down from the top-right corner. Wi-Fi, Do Not Disturb, dark appearance, low power, volume, now playing, timer and alarm.
-- **Apps**: Clock (alarms, stopwatch, timer), Calendar (lunar dates, solar terms, festivals), Weather (Open-Meteo: hourly, 7-day, air quality), Photos (built in and from the card), Music (MP3 from the card and internet radio: CNR, CRI, AsiaFM and more), Home (indoor temperature and humidity with history), Calculator, Settings.
+- **Apps**: Clock (alarms, stopwatch, timer), Calendar (lunar dates, solar terms, festivals), Weather (Open-Meteo: hourly, 7-day, air quality), Photos (built in and from the card), Music (MP3 from the card and internet radio: CNR, CRI, AsiaFM and more), Home (indoor temperature and humidity with history), Calculator, Store (installs, updates and removes apps from a signed catalog), Settings.
 - **Assistant**: the XiaoZhi voice assistant, started by holding the side button or the home indicator, or by saying "你好小智", shown over whatever is on screen.
 - **System**: banners, a live activity in the status bar, ringing screens, dark appearance, Chinese and English, first-boot setup, over-the-air updates with two slots and automatic rollback.
 

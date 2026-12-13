@@ -19,6 +19,7 @@
 #include "apps/music/music_app.h"
 #include "apps/photos/photos.h"
 #include "apps/settings/settings_app.h"
+#include "apps/store/store_app.h"
 #include "apps/weather/weather.h"
 #include "core/l10n.h"
 #include "gfx/icons.h"
@@ -69,6 +70,7 @@ std::vector<sys::AppInfo> makeTable() {
         {"weather", "天气", "Weather", &icon::cloud_sun_fill_30, weather::makeRoot, nullptr, true},
         {"music", "音乐", "Music", &icon::music_note_2_30, music::makeRoot, nullptr, true, music::openRoute, music::route,
          music::kRoutes},
+        {"store", "商店", "Store", &icon::bag_fill_30, store::makeRoot, nullptr, false, store::openRoute, store::route},
         {"settings", "设置", "Settings", &icon::gear_alt_fill_30, settings::makeRoot, nullptr, true, settings::openRoute,
          settings::route, settings::routes()},
     };

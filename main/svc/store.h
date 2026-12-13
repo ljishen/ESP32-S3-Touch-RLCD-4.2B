@@ -71,12 +71,16 @@ struct Snapshot {
     std::string busyId;               // the app being installed or removed
     float progress = 0;               // of the download, 0..1
     Failure failure = Failure::None;  // of the last operation
+    std::string lastId;               // the app it was for; empty for a refresh
     bool haveCatalog = false;         // since boot
     Catalog catalog;
     std::vector<Installed> installed;
 };
 Snapshot snapshot();
 uint32_t version();
+
+// The Store app's route to an app's page is this, then the id.
+inline constexpr char kAppPageRoute[] = "app/";
 
 // Each starts on a worker and returns at once; false while another runs. A
 // transfer keeps one of the two workers until it ends: up to kGiveUpMs

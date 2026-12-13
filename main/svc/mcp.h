@@ -28,7 +28,7 @@ struct Tool {
 // Adds a tool, replacing one with the same name.
 void add(Tool tool);
 // Registers the device's own tools (status, volume, alarms, timer, music,
-// appearance, weather).
+// appearance, weather, the app store).
 void addDeviceTools();
 
 // An app the assistant can open, and its routes ("timer", "wifi", ...).

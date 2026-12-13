@@ -383,6 +383,7 @@ bool start(Phase phase, std::string id, std::function<Failure()> work) {
         gBusy = true;
         gCancel = false;
         gData.phase = phase;
+        gData.lastId = id;
         gData.busyId = std::move(id);
         gData.progress = 0;
         gData.failure = Failure::None;

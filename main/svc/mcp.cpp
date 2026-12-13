@@ -5,6 +5,7 @@
 #include <mutex>
 #include <vector>
 
+#include "core/app_manifest.h"
 #include "hal/device.h"
 #include "svc/alarms.h"
 #include "svc/audio.h"
@@ -13,6 +14,7 @@
 #include "svc/clock.h"
 #include "svc/network.h"
 #include "svc/settings.h"
+#include "svc/store.h"
 #include "svc/update.h"
 #include "svc/weather.h"
 #include "sys/runtime.h"
@@ -290,6 +292,94 @@ Result weatherSetLocation(const Json& args) {
     return {Json::object().set("place", place.name).set("region", place.admin1).set("other_results", others).dump()};
 }
 
+// The Store app's three actions. An operation runs on a worker after the
+// reply; the Store app shows how it goes.
+const store::Installed* storeInstalled(const store::Snapshot& s, const std::string& id) {
+    const auto it = std::find_if(s.installed.begin(), s.installed.end(), [&](const store::Installed& a) { return a.id == id; });
+    return it == s.installed.end() ? nullptr : &*it;
+}
+
+// A reply bounded however large the catalog (kMaxCatalogApps).
+constexpr size_t kStoreListPage = 20;
+
+Result storeList(const Json& args) {
+    store::Snapshot s = store::snapshot();
+    std::string lastTry;
+    bool started = false;
+    if (!s.haveCatalog && s.phase == store::Phase::Idle) {
+        if (s.failure != store::Failure::None && s.lastId.empty()) lastTry = store::failureName(s.failure);
+        started = store::refresh();
+        s = store::snapshot();  // the host refreshes inline
+    }
+    if (!s.haveCatalog && !started && s.phase != store::Phase::Checking) return {"The store is busy: call again in a few seconds", true};
+    if (!s.haveCatalog) {
+        return {"The store's list is being fetched: call again in a few seconds" +
+                    (lastTry.empty() ? "" : " (the last try failed: " + lastTry + ")"),
+                true};
+    }
+    Json apps = Json::array();
+    const size_t from = std::min(static_cast<size_t>(args["from"].asInt(0)), s.catalog.apps.size());
+    const size_t to = std::min(from + kStoreListPage, s.catalog.apps.size());
+    for (size_t i = from; i < to; ++i) {
+        const store::Listing& listing = s.catalog.apps[i];
+        const store::Installed* have = storeInstalled(s, listing.id);
+        Json app = Json::object();
+        app.set("id", listing.id).set("name_zh", listing.nameZh).set("name_en", listing.nameEn)
+            .set("version", listing.version).set("installed_version", have != nullptr ? Json(have->version) : Json());
+        if (listing.api > core::kAppApiLevel) app.set("needs_newer_system", true);
+        apps.push(app);
+    }
+    Json others = Json::array();
+    for (const store::Installed& app : s.installed) {
+        if (s.catalog.find(app.id) == nullptr) others.push(Json::object().set("id", app.id).set("version", app.version));
+    }
+    Json out = Json::object();
+    out.set("apps", apps).set("installed_not_in_store", others);
+    if (to < s.catalog.apps.size()) out.set("more_from", static_cast<int>(to));
+    if (s.phase != store::Phase::Idle && !s.busyId.empty()) out.set("busy_with", s.busyId);
+    return {out.dump()};
+}
+
+Result storeInstall(const Json& args) {
+    const std::string& id = args["id"].asString();
+    const store::Snapshot s = store::snapshot();
+    if (!s.haveCatalog) return {"Call self.store.list first", true};
+    const store::Listing* listing = s.catalog.find(id);
+    if (listing == nullptr) return {"The store has no app " + id, true};
+    if (listing->api > core::kAppApiLevel) return {"It needs a newer system version", true};
+    const store::Installed* have = storeInstalled(s, id);
+    if (have != nullptr && have->version == listing->version) return {"Version " + have->version + " is installed already"};
+    if (!store::install(id)) return {"The store is busy: try again once it has finished", true};
+    if (have != nullptr) {
+        return {"Updating " + listing->nameEn + " to " + listing->version +
+                " in the background; the Store app shows its progress"};
+    }
+    return {"Installing " + listing->nameEn + " " + listing->version +
+            " in the background; it appears on the home screen when done, and the Store app shows its progress"};
+}
+
+Result storeRemove(const Json& args) {
+    const std::string& id = args["id"].asString();
+    if (storeInstalled(store::snapshot(), id) == nullptr) return {"No app " + id + " installed from the store", true};
+    if (!store::remove(id)) return {"The store is busy: try again once it has finished", true};
+    return {"Removing " + id};
+}
+
+Result storeShow(const Json& args) {
+    const std::string& id = args["id"].asString();
+    const store::Snapshot s = store::snapshot();
+    if (!s.haveCatalog) return {"Call self.store.list first", true};
+    if (s.catalog.find(id) == nullptr && storeInstalled(s, id) == nullptr) return {"The store has no app " + id, true};
+    std::function<void(const std::string&, const std::string&)> open;
+    {
+        std::lock_guard lock(gMutex);
+        open = gOpenApp;
+    }
+    if (!open) return {"The screen is not available", true};
+    sys::post([open, route = store::kAppPageRoute + id] { open("store", route); });
+    return {"Opened"};
+}
+
 }  // namespace
 
 void add(Tool tool) {
@@ -402,6 +492,20 @@ void addDeviceTools() {
                  {"choice", integer(1, 10)},
                  {"automatic", Json::object().set("type", "boolean")}}),
          weatherSetLocation});
+    add({"self.store.list",
+         "List the apps in the app store (商店): each with its id, names, version and the installed version "
+         "(null when not installed), then the apps installed from it that it no longer lists. It lists "
+         "up to " + std::to_string(kStoreListPage) + " apps; when there are more, more_from is the from that lists the next ones.",
+         schema({{"from", integer(0, static_cast<int>(store::kMaxCatalogApps))}}), storeList});
+    add({"self.store.show", "Show an app's page in the store app, by its id from self.store.list.",
+         schema({{"id", Json::object().set("type", "string")}}, {"id"}), storeShow});
+    add({"self.store.install",
+         "Install an app from the store, or update it to the store's version, by its id from self.store.list.",
+         schema({{"id", Json::object().set("type", "string")}}, {"id"}), storeInstall});
+    add({"self.store.remove",
+         "Remove an app installed from the store, with the data it saved. Remove only the app the user named, "
+         "and ask first when it is unclear which.",
+         schema({{"id", Json::object().set("type", "string")}}, {"id"}), storeRemove});
 }
 
 Json handle(const Json& request, bool* endsConversation) {

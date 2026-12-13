@@ -26,7 +26,7 @@ from devctl import CommandError, write_png  # noqa: E402
 
 SHOTS = os.path.join(ROOT, "build", "board", "shots")
 
-APPS = ["calendar", "photos", "home", "calculator", "clock", "weather", "music", "settings"]
+APPS = ["calendar", "photos", "home", "calculator", "clock", "weather", "music", "store", "settings"]
 # Home: the first icon, top left (DESIGN.md).
 ICON_CALENDAR = (62, 61)
 # Control Center at rest (the same places as in tests/ui/test_shell.py).
@@ -134,6 +134,11 @@ def step_apps(board):
     seen = {shot(board, "02_home")}
     for index, app in enumerate(APPS):
         board.request(f"open {app}")
+        if app == "store":
+            # Opening it checks the catalog, whose spinner turns until GitHub answers: stop that.
+            time.sleep(1.0)
+            board.request("store cancel")
+            wait_state(board, timeout=30.0, storePhase="idle")
         state = wait_state(board, scene="app", app=app, depth=1)
         crc = shot(board, f"1{index}_{app}")
         assert crc not in seen, f"{app} looks like an earlier screen"

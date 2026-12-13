@@ -105,7 +105,8 @@ TEST(mcp_lists_every_tool_with_a_schema) {
     const char* expected[] = {"self.get_device_status", "self.audio_speaker.set_volume", "self.alarm.add",
                               "self.alarm.list",        "self.alarm.remove",             "self.timer.start",
                               "self.timer.cancel",      "self.music.control",            "self.display.set_appearance",
-                              "self.weather.get",       "self.weather.set_location",     "self.screen.open"};
+                              "self.weather.get",       "self.weather.set_location",     "self.store.list",
+                              "self.store.show",        "self.store.install",            "self.store.remove",             "self.screen.open"};
     const Json& tools = r["result"]["tools"];
     CHECK_EQ(tools.size(), std::size(expected));
     for (size_t i = 0; i < tools.size() && i < std::size(expected); ++i) {

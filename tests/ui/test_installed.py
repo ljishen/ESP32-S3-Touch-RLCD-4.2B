@@ -5,12 +5,12 @@
 
 Installs packages into the simulator's /data/apps (a --storage directory of its
 own): the counter from sdk/examples, packages around two modules from
-tests/fixtures/wasm (one loops forever, one pushes a screen on every tap), three
+tests/fixtures/wasm (one loops forever, one pushes a screen on every tap), two
 more copies of the counter (one with the id "clock", which has no dot as a
-built-in app's; test.zz1, which fills Home's first page; test.zz2, which opens a
-second) and one with a broken manifest. test_rescan adds and removes packages
+built-in app's, and test.zz2, which opens Home's second page) and one with a
+broken manifest. test_rescan adds and removes packages
 while the simulator runs and has it read them again, one of them updated while it
-runs; test_replaced_package_is_freed updates the open test.zz1 and checks its old
+runs; test_replaced_package_is_freed updates the open counter and checks its old
 package goes once it closes. Rows are found with `row TITLE` and read
 back with `rows`. The last scenario starts the simulator again on a layout that
 moves test.zz2, left in home.json.new as an interrupted save leaves it. Captures go to build/host/shots/installed/.
@@ -32,8 +32,8 @@ FIXTURES = os.path.join(ROOT, "tests", "fixtures", "wasm")
 COUNTER = os.path.join(ROOT, "sdk", "examples", "counter")
 COUNTER_ID = "example.counter"
 
-# The first installed app takes the grid's fifth place: row 2, column 1.
-COUNTER_ICON = (35 + 27, 34 + 84 + 27)
+# The first installed app takes the grid's sixth place: row 2, column 2.
+COUNTER_ICON = (35 + 92 + 27, 34 + 84 + 27)
 FIRST_ICON = (35 + 27, 34 + 27)
 BACK_BUTTON = (24, 38)
 SWITCH_X = 352
@@ -77,10 +77,9 @@ def install(storage):
             json.dump({"id": app_id, "version": "1.0.0", "api": 1, "name": {"zh": zh, "en": en}}, f,
                       ensure_ascii=False)
     # "clock" is a built-in app's id; without a dot the package is refused. Home's
-    # first page has four free places: the counter, test.deep, test.spin and test.zz1
-    # take them, so test.zz2 goes to a second page.
-    for app_id, name in [("clock", {"zh": "冒名", "en": "Impostor"}), ("test.zz1", {"zh": "一号", "en": "One"}),
-                         ("test.zz2", {"en": "Two"})]:
+    # first page has three free places after the built-in apps: the counter,
+    # test.deep and test.spin take them, so test.zz2 goes to a second page.
+    for app_id, name in [("clock", {"zh": "冒名", "en": "Impostor"}), ("test.zz2", {"en": "Two"})]:
         package = os.path.join(apps, app_id)
         shutil.copytree(COUNTER, package)
         with open(os.path.join(package, "manifest.json"), "w") as f:
@@ -313,18 +312,22 @@ def test_replaced_package_is_freed(sim, storage):
     # Updated while open: the table and the running app hold one package each
     # until the app closes; then only the new one is left.
     held = sim.state()["appsPackages"]
-    sim.request("open test.zz1")
-    sim.advance(600)
-    with open(os.path.join(storage, "data", "apps", "test.zz1", "manifest.json"), "w") as f:
-        json.dump({"id": "test.zz1", "version": "1.0.1", "api": 1, "name": {"en": "One"}}, f)
-    count = int(rows(sim)["计数"])
-    sim.request("rescan")
-    expect(sim, app="test.zz1", appsPackages=held + 1)
-    tap_row(sim, "加一")  # still running, on the package it was opened from
-    assert rows(sim)["计数"] == str(count + 1), rows(sim)
     sim.request("open " + COUNTER_ID)
     sim.advance(600)
-    expect(sim, app=COUNTER_ID, appsPackages=held)
+    manifest = os.path.join(storage, "data", "apps", COUNTER_ID, "manifest.json")
+    with open(manifest) as f:
+        updated = json.load(f)
+    updated["version"] = "1.0.1"
+    with open(manifest, "w") as f:
+        json.dump(updated, f, ensure_ascii=False)
+    count = int(rows(sim)["计数"])
+    sim.request("rescan")
+    expect(sim, app=COUNTER_ID, appsPackages=held + 1)
+    tap_row(sim, "加一")  # still running, on the package it was opened from
+    assert rows(sim)["计数"] == str(count + 1), rows(sim)
+    sim.request("open test.zz2")
+    sim.advance(600)
+    expect(sim, app="test.zz2", appsPackages=held)
     sim.request("home")
     sim.advance(600)
 
