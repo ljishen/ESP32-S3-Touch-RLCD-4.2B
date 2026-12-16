@@ -7,6 +7,7 @@
 #include "core/l10n.h"
 #include "gfx/typography.h"
 #include "ui/animation.h"
+#include "ui/controls/button.h"
 #include "ui/controls/draw_util.h"
 #include "ui/controls/progress.h"
 #include "ui/controls/switch.h"
@@ -49,6 +50,23 @@ Accessory Accessory::spinner() {
     return a;
 }
 
+Accessory Accessory::button(std::string title, bool filled, std::function<void()> onTap) {
+    Accessory a;
+    a.kind = Kind::Button;
+    a.on = filled;
+    a.title = std::move(title);
+    a.onTap = std::move(onTap);
+    return a;
+}
+
+Accessory Accessory::progress(float value, std::function<void()> onTap) {
+    Accessory a;
+    a.kind = Kind::Progress;
+    a.value = value;
+    a.onTap = std::move(onTap);
+    return a;
+}
+
 Accessory Accessory::custom(std::unique_ptr<View> view) {
     Accessory a;
     a.kind = Kind::Custom;
@@ -78,13 +96,22 @@ public:
 
     const Row& row() const { return row_; }
     static int heightFor(const Row& row) {
+        if (row.appIcon) return m::kRowHeightApp;
         return row.subtitle.empty() ? m::kRowHeight : m::kRowHeightSubtitle;
+    }
+    // Where the separator above the row starts: under the text of an app's row,
+    // as the icons read as one column.
+    static int separatorLeft(const Row& row) {
+        return row.appIcon ? m::kRowInset + m::kRowAppIconBox + m::kRowAppIconGap : m::kRowInset;
     }
 
     // Takes over a (new) row description. `card` is the card's rectangle in this
     // view's coordinates: the shape that highlights and the sliding content follow.
     void assign(Row row, core::Rect card) {
         Accessory::Kind before = row_.accessory.kind;
+        // Rows go to views by position: a row moved here from elsewhere gets a
+        // new button, so a press on the old one does not run the new row's action.
+        bool sameRow = row.title == row_.title;
         row_ = std::move(row);
         card_ = card;
         swipe_.set(0);
@@ -93,11 +120,23 @@ public:
             // Keeping the switch keeps its knob animation when the toggle itself
             // caused the reload.
             if (toggle_->on() != acc.on) toggle_->setOn(acc.on, true);
+        } else if ((acc.kind == Accessory::Kind::Button || acc.kind == Accessory::Kind::Progress) &&
+                   before == acc.kind && sameRow) {
+            // Kept, so a press survives a reload (the Store reloads as a download moves).
+            setPressable();
         } else {
             if (accessory_ != nullptr) remove(accessory_);
             accessory_ = toggle_ = nullptr;
+            button_ = nullptr;
+            ring_ = nullptr;
             if (acc.kind == Accessory::Kind::Switch) {
                 accessory_ = toggle_ = addOwned(std::make_unique<Switch>(acc.on));
+            } else if (acc.kind == Accessory::Kind::Button) {
+                accessory_ = button_ = addOwned(std::make_unique<Button>(std::string{}));
+                setPressable();
+            } else if (acc.kind == Accessory::Kind::Progress) {
+                accessory_ = ring_ = addOwned(std::make_unique<StopRing>());
+                setPressable();
             } else if (acc.kind == Accessory::Kind::Spinner) {
                 accessory_ = addOwned(std::make_unique<Spinner>());
             } else if (acc.kind == Accessory::Kind::Custom && acc.view != nullptr) {
@@ -205,11 +244,33 @@ private:
     core::Rect card_;
     View* accessory_ = nullptr;
     Switch* toggle_ = nullptr;
+    Button* button_ = nullptr;
+    StopRing* ring_ = nullptr;
     PressHighlight press_;
     Animated swipe_;  // how far the content has slid left, px
     float swipeBase_ = 0;
     bool swiping_ = false;
     bool wasOpen_ = false;
+
+    // The Button or StopRing from row_.accessory.
+    void setPressable() {
+        const Accessory& acc = row_.accessory;
+        Control* control = button_;
+        if (button_ != nullptr) {
+            button_->title = acc.title;
+            button_->style = acc.on ? Button::Style::Filled : Button::Style::Outlined;
+            button_->frame.w = std::max(button_->preferredWidth(), m::kRowButtonMinWidth);
+            button_->frame.h = m::kRowButtonHeight;
+        } else {
+            ring_->setValue(acc.value);
+            control = ring_;
+        }
+        control->enabled = static_cast<bool>(acc.onTap);
+        control->onTap = [this] {
+            if (auto tap = row_.accessory.onTap) tap();
+        };
+        control->invalidate();
+    }
 
     void settle(int target) {
         swipe_.onFinish = nullptr;
@@ -250,7 +311,16 @@ private:
                        gfx::Align::Center);
             return;
         }
-        if (row_.icon != nullptr) {
+        if (row_.appIcon) {
+            core::Rect box{left, (frame.h - m::kRowAppIconBox) / 2, m::kRowAppIconBox, m::kRowAppIconBox};
+            if (row_.icon != nullptr) {
+                c.fillRoundRect(box, m::kRowAppIconRadius, gfx::kInk);
+                draw::bitmapCentered(c, *row_.icon, box, gfx::kPaper);
+            } else {
+                c.strokeRoundRect(box, m::kRowAppIconRadius, gfx::kInk);
+            }
+            left = box.right() + m::kRowAppIconGap;
+        } else if (row_.icon != nullptr) {
             core::Rect box{left, (frame.h - m::kRowIconBox) / 2, m::kRowIconBox, m::kRowIconBox};
             c.fillRoundRect(box, m::kRowIconRadius, gfx::kInk);
             draw::bitmapCentered(c, *row_.icon, box, gfx::kPaper);
@@ -279,8 +349,10 @@ private:
         if (row_.subtitle.empty()) {
             draw::text(c, {left, 0, right - left, frame.h}, row_.title, gfx::type::body);
         } else {
-            draw::text(c, {left, 7, right - left, 20}, row_.title, gfx::type::body);
-            draw::text(c, {left, 28, right - left, 17}, row_.subtitle, gfx::type::footnote);
+            // The two lines are laid out for kRowHeightSubtitle and centred in a taller row.
+            int top = (frame.h - m::kRowHeightSubtitle) / 2;
+            draw::text(c, {left, top + 7, right - left, 20}, row_.title, gfx::type::body);
+            draw::text(c, {left, top + 28, right - left, 17}, row_.subtitle, gfx::type::footnote);
         }
     }
 };
@@ -399,9 +471,10 @@ void ListView::draw(gfx::Canvas& c) {
 void ListView::drawOverlay(gfx::Canvas& c) {
     for (const Card& card : cards_) {
         for (size_t i = 1; i < card.rows; ++i) {
-            const core::Rect& row = rows_[card.firstRow + i]->frame;
-            c.hline(row.x + m::kRowInset, row.y, row.w - 2 * m::kRowInset,
-                    gfx::Paint::tone(m::kHairlineTone));
+            const ListRowView& view = *rows_[card.firstRow + i];
+            const core::Rect& row = view.frame;
+            int left = ListRowView::separatorLeft(view.row());
+            c.hline(row.x + left, row.y, row.w - left - m::kRowInset, gfx::Paint::tone(m::kHairlineTone));
         }
         c.strokeRoundRect(card.rect, m::kSectionRadius, gfx::kInk);
     }

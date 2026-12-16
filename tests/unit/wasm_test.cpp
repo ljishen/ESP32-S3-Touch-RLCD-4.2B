@@ -483,21 +483,15 @@ TEST(wasm_ids_have_a_dot) {
     for (const sys::AppInfo& app : sys::apps()) CHECK(std::strchr(app.id, '.') == nullptr);
 }
 
-TEST(wasm_pbm_is_parsed_strictly) {
-    auto pbm = [](std::string header, size_t bytes) {
-        std::vector<uint8_t> file(header.begin(), header.end());
-        file.resize(file.size() + bytes, 0xFF);
-        return file;
-    };
-    std::vector<uint8_t> bits;
-    CHECK(wasm::parsePbm(pbm("P4\n30 30\n", 120), 30, 30, bits));
-    CHECK_EQ(bits.size(), size_t{120});
-    CHECK(wasm::parsePbm(pbm("P4 # made by hand\n30\n30 ", 120), 30, 30, bits));
-    CHECK(!wasm::parsePbm(pbm("P4\n30 30\n", 119), 30, 30, bits));
-    CHECK(!wasm::parsePbm(pbm("P4\n30 30\n", 121), 30, 30, bits));
-    CHECK(!wasm::parsePbm(pbm("P4\n29 30\n", 120), 30, 30, bits));
-    CHECK(!wasm::parsePbm(pbm("P1\n30 30\n", 120), 30, 30, bits));
-    CHECK(!wasm::parsePbm(pbm("P4\n30", 0), 30, 30, bits));
-    CHECK(!wasm::parsePbm(pbm("P4\n99999999999 30\n", 120), 30, 30, bits));
-    CHECK(!wasm::parsePbm({}, 30, 30, bits));
+TEST(app_icon_pbm_is_parsed_strictly) {
+    auto pbm = [](std::string header, size_t bytes) { return header + std::string(bytes, '\xFF'); };
+    CHECK_EQ(core::appIconBits(pbm("P4\n30 30\n", 120)).size(), size_t{120});
+    CHECK_EQ(core::appIconBits(pbm("P4 # made by hand\n30\n30 ", 120)).size(), size_t{120});
+    CHECK(core::appIconBits(pbm("P4\n30 30\n", 119)).empty());
+    CHECK(core::appIconBits(pbm("P4\n30 30\n", 121)).empty());
+    CHECK(core::appIconBits(pbm("P4\n29 30\n", 120)).empty());
+    CHECK(core::appIconBits(pbm("P1\n30 30\n", 120)).empty());
+    CHECK(core::appIconBits(pbm("P4\n30", 0)).empty());
+    CHECK(core::appIconBits(pbm("P4\n99999999999 30\n", 120)).empty());
+    CHECK(core::appIconBits({}).empty());
 }

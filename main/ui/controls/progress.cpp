@@ -79,6 +79,28 @@ void ProgressRing::draw(gfx::Canvas& c) {
     if (!text_.empty()) draw::text(c, bounds(), text_, *font, gfx::Align::Center);
 }
 
+StopRing::StopRing() {
+    frame.w = frame.h = metrics::kRowButtonHeight;
+}
+
+void StopRing::setValue(float value) {
+    value = std::clamp(value, 0.0f, 1.0f);
+    if (value == value_) return;
+    value_ = value;
+    invalidate();
+}
+
+void StopRing::draw(gfx::Canvas& c) {
+    constexpr float kThickness = 3;
+    constexpr int kStop = 8;
+    float cx = frame.w / 2.0f, cy = frame.h / 2.0f;
+    float radius = std::min(frame.w, frame.h) / 2.0f - kThickness / 2.0f - 1;
+    c.strokeCircle(cx, cy, radius + 0.5f, gfx::Paint::tone(metrics::kHairlineTone), 1);
+    if (value_ > 0) c.arc(cx, cy, radius, kThickness, 0, value_ * 360.0f, gfx::kInk, false);
+    c.fillRect({(frame.w - kStop) / 2, (frame.h - kStop) / 2, kStop, kStop});
+    if (pressed()) c.fillCircle(cx, cy, std::min(frame.w, frame.h) / 2.0f, gfx::Paint::invert());
+}
+
 Spinner::Spinner() {
     frame.w = frame.h = metrics::kRefreshSpinnerSize;
     ticker_.onTick = [this] {

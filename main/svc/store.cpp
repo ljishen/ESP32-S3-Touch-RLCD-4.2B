@@ -220,16 +220,19 @@ constexpr uint32_t kStallMs = 15'000;
 constexpr uint32_t kMaxPauseMs = 15'000;
 constexpr uint32_t kGiveUpMs = 180'000;
 
-// Waits before the next attempt. False if the operation was cancelled meanwhile.
-bool pause(uint32_t ms) {
-    for (uint32_t waited = 0; waited < ms && !gCancel; waited += 100) hal::sleep(100);
-    return !gCancel;
+// Waits before the next attempt. False if it was cancelled meanwhile.
+bool pause(uint32_t ms, const std::atomic<bool>& cancel) {
+    for (uint32_t waited = 0; waited < ms && !cancel; waited += 100) hal::sleep(100);
+    return !cancel;
 }
 
 // Downloads `url` into `body`: exactly `size` bytes when it is known, else a
 // whole response of at most `maxBytes`. `received` is told the bytes so far.
+// `giveUpMs` without a new byte ends it; 0 makes one attempt, resumed only
+// while each brings bytes. `cancel` stops it.
 Failure fetch(const std::string& url, size_t size, size_t maxBytes, std::string& body,
-              const std::function<void(size_t)>& received = {}) {
+              const std::function<void(size_t)>& received = {}, uint32_t giveUpMs = kGiveUpMs,
+              const std::atomic<bool>& cancel = gCancel) {
     body.clear();
     if (size != 0) body.reserve(size);
     size_t skip = 0;  // bytes of this response that are in `body` already
@@ -237,7 +240,7 @@ Failure fetch(const std::string& url, size_t size, size_t maxBytes, std::string&
     hal::http::Request request;
     request.url = url;
     request.timeoutMs = kStallMs;
-    request.cancelled = [] { return gCancel.load(); };
+    request.cancelled = [&cancel] { return cancel.load(); };
     request.onStatus = [&](int status) {
         // 206 continues where it stopped; a server that ignores the Range sends
         // it all again with 200, and what is in `body` is skipped.
@@ -265,7 +268,7 @@ Failure fetch(const std::string& url, size_t size, size_t maxBytes, std::string&
         if (!body.empty()) request.headers.emplace_back("Range", "bytes=" + std::to_string(body.size()) + "-");
         size_t before = body.size();
         hal::http::Response response = hal::http::perform(request);
-        if (gCancel) return Failure::Cancelled;
+        if (cancel) return Failure::Cancelled;
         if (tooLong) return Failure::Corrupt;  // more than the catalog lists
         if (response.status >= 400 && response.status < 500) return Failure::Network;  // not there: trying again will not help
         // All the bytes are in even if the connection broke after them.
@@ -275,9 +278,9 @@ Failure fetch(const std::string& url, size_t size, size_t maxBytes, std::string&
             pauseMs = 0;
             continue;
         }
-        if (hal::millis() - progressMs >= kGiveUpMs) return Failure::Network;
+        if (hal::millis() - progressMs >= giveUpMs) return Failure::Network;
         pauseMs = std::min(pauseMs ? pauseMs * 2 : 1'000, kMaxPauseMs);
-        if (!pause(pauseMs)) return Failure::Cancelled;
+        if (!pause(pauseMs, cancel)) return Failure::Cancelled;
     }
 }
 
@@ -378,6 +381,22 @@ Failure runRemove(const std::string& id) {
     return Failure::None;
 }
 
+// Never set: an icon is not cancelled with the operation, and gCancel stays
+// set after a cancelled one until the next starts.
+const std::atomic<bool> kNoCancel{false};
+
+// The icon of a listing, in one attempt: a Store row shows an outline until
+// it comes, and asks again when the Store is opened again.
+std::string runIcon(const Listing& listing) {
+    const FileRef& file = listing.files[kIconFile];
+    std::string url = std::string(kReleaseUrl) + listing.id + "-" + listing.version + "-" + kPackageFiles[kIconFile].name;
+    std::string body;
+    if (fetch(url, file.size, file.size, body, {}, 0, kNoCancel) != Failure::None) return {};
+    core::Sha256 sha;
+    sha.update(body.data(), body.size());
+    return sha.finish() == file.sha256 ? body : std::string{};
+}
+
 bool start(Phase phase, std::string id, std::function<Failure()> work) {
     {
         std::lock_guard lock(gMutex);
@@ -470,6 +489,13 @@ bool refresh() { return start(Phase::Checking, "", runRefresh); }
 
 bool install(const std::string& id) {
     return start(Phase::Downloading, id, [id] { return runInstall(id); });
+}
+
+void fetchIcon(const Listing& listing, std::function<void(std::string)> done) {
+    hal::worker([listing, done = std::move(done)]() mutable {
+        std::string file = runIcon(listing);
+        sys::post([file = std::move(file), done = std::move(done)] { done(file); });
+    });
 }
 
 void cancel() {

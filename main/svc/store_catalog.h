@@ -41,6 +41,8 @@ inline constexpr std::array<PackageFile, 3> kPackageFiles = {{
     {"icon.pbm", core::kMaxAppIconBytes},
     {"app.wasm", core::kMaxAppModuleBytes},
 }};
+inline constexpr size_t kIconFile = 1;  // the Store's rows fetch it alone
+static_assert(std::string_view(kPackageFiles[kIconFile].name) == "icon.pbm");
 
 struct FileRef {
     uint32_t size = 0;

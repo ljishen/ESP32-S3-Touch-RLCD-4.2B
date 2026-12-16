@@ -19,6 +19,7 @@
 // system, and so is a long press on the home indicator (the bottom 16 px).
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <span>
@@ -84,6 +85,9 @@ const AppInfo* findApp(const char* id);  // null for an unknown id
 void setInstalledApps(std::vector<AppInfo> installed);
 // The shell's: finds its apps again by id in the new table.
 void onAppsChanged(std::function<void()> changed);
+// Counts the table's rebuilds: a screen holding a row's glyph or strings
+// compares it in tick(), which runs before the next draw, and lets go.
+uint32_t appsVersion();
 
 // The standard icon: ink squircle with `glyph` centred in paper.
 void drawAppIcon(gfx::Canvas& c, core::Rect rect, const gfx::Bitmap& glyph);

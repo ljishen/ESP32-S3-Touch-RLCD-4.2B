@@ -23,6 +23,10 @@ inline constexpr size_t kMaxAppNameBytes = 48;  // a label under a 92 px wide gr
 inline constexpr size_t kMaxAppManifestBytes = 4096;
 inline constexpr size_t kMaxAppIconBytes = 1024;
 inline constexpr size_t kMaxAppModuleBytes = 64 * 1024;
+// icon.pbm is the glyph drawn in paper on the ink squircle, the size of the
+// built-in ones: a binary PBM (P4) of kAppIconSize square.
+inline constexpr int kAppIconSize = 30;
+inline constexpr size_t kAppIconBitsBytes = (kAppIconSize + 7) / 8 * kAppIconSize;
 
 // Parts of a-z, 0-9 and '-' joined by dots, at least one dot (owner.app), the
 // last part not digits only (so that <id>.<number> never reads as an id), at
@@ -39,6 +43,11 @@ inline constexpr int kMaxAppRouteScreen = 1000000;
 using AppRoutes = std::vector<std::pair<std::string, int>>;
 // Null reads as none. False for anything but an object of valid entries.
 bool readAppRoutes(const Json& routes, AppRoutes& out);
+
+// The pixel rows of an icon.pbm (kAppIconBitsBytes, row-major, MSB first, rows
+// padded to bytes), a view into `pbm`; empty when it is not a kAppIconSize
+// square binary PBM.
+std::string_view appIconBits(std::string_view pbm);
 
 // A name map by BCP 47 tag, with "en" required: the Chinese label (from "zh",
 // else a Simplified Chinese tag, else "en") and the English one.

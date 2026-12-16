@@ -218,3 +218,55 @@ TEST(ui_controls_list_screen_builds_on_appear) {
     screen.scroll().scrollTo(0);
     CHECK_EQ(screen.scrollOffset(), 0);
 }
+
+// A row's capsule or stop ring keeps a press through a reload of the same
+// rows; when the rows move, the press ends without running the row that moved
+// under it.
+TEST(ui_controls_list_button_press_survives_reload_but_not_a_shifted_row) {
+    Stage s;
+    ui::ScrollView scroll;
+    ui::ListView list;
+    std::vector<std::string> names = {"A", "B", "C"};
+    std::string log;
+    float progress = -1;  // B shows a ring from 0 up
+    scroll.frame = {0, 0, 400, 300};
+    s.root.add(&scroll);
+    list.attach(scroll);
+    list.builder = [&](ui::ListBuilder& b) {
+        for (const std::string& name : names) {
+            auto tap = [&log, name] { log += name; };
+            b.row({.title = name,
+                   .accessory = name == "B" && progress >= 0 ? ui::Accessory::progress(progress, tap)
+                                                             : ui::Accessory::button("Go", false, tap)});
+        }
+    };
+    s.layout();
+    auto capsule = [&](size_t i) {
+        core::Rect r = list.rowFrame(i);
+        return core::Point{r.right() - m::kRowInset - 12, r.midY()};
+    };
+
+    s.finger.down(capsule(1).x, capsule(1).y);
+    list.reload();
+    s.finger.up();
+    CHECK_EQ(log, std::string("B"));
+
+    log.clear();
+    progress = 0;
+    list.reload();
+    s.finger.down(capsule(1).x, capsule(1).y);
+    progress = 0.5f;  // a download moving on
+    list.reload();
+    s.finger.up();
+    CHECK_EQ(log, std::string("B"));
+    progress = -1;
+    list.reload();
+
+    log.clear();
+    s.finger.down(capsule(1).x, capsule(1).y);
+    names.erase(names.begin());  // B moves up; C comes under the finger
+    list.reload();
+    s.layout();
+    s.finger.up();
+    CHECK_EQ(log, std::string(""));
+}

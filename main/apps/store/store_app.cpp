@@ -7,6 +7,9 @@
 #include <string_view>
 #include <utility>
 
+#include <vector>
+
+#include "apps/store/store_icons.h"
 #include "core/app_manifest.h"
 #include "core/l10n.h"
 #include "svc/store.h"
@@ -179,6 +182,8 @@ private:
 };
 
 // The catalog: every app it lists, then those installed that it no longer does.
+// A row shows the app's icon and acts from its capsule (Get, Update, Open, or
+// the download's ring); the rest of the row opens the app's page.
 class RootPage : public StoreScreen {
 public:
     RootPage() : StoreScreen(L("商店", "Store"), true) {}
@@ -187,13 +192,36 @@ public:
         // Opening the store asks for the catalog until it has one; "Check Again" asks again.
         st::Snapshot s = st::snapshot();
         if (!s.haveCatalog && s.phase == st::Phase::Idle) st::refresh();
+        icons().retry();
         StoreScreen::onAppear();
+    }
+
+    void tick(uint32_t nowMs) override {
+        StoreScreen::tick(nowMs);
+        // A local glyph is the app table's, freed when the table is rebuilt.
+        if (sys::appsVersion() != appsSeen_ || icons().version() != iconsSeen_) reload();
+        // Only the rows on screen fetch their icons, and not while an operation
+        // runs: hal::http does one transfer at a time, and an icon waiting for
+        // the operation's would hold the other worker as long.
+        if (!idle_) return;
+        int top = scroll().toScreen({0, 0}).y, bottom = top + scroll().frame.h;
+        for (const auto& [row, listing] : listed_) {
+            if (row >= list().rowCount()) continue;
+            core::Rect frame = list().rowFrame(row);
+            int y = list().toScreen({0, frame.y}).y;
+            if (y < bottom && y + frame.h > top) icons().want(catalog_.apps[listing]);
+        }
     }
 
     void build(ui::ListBuilder& b) override {
         st::Snapshot s = st::snapshot();
+        appsSeen_ = sys::appsVersion();
+        iconsSeen_ = icons().version();
+        listed_.clear();
         bool checking = s.phase == st::Phase::Checking;
+        idle_ = s.phase == st::Phase::Idle;
         if (!s.haveCatalog) {
+            catalog_ = {};
             // Installed apps can still be opened and removed without one.
             b.section({}, failureFor(s, {}));
             if (checking) {
@@ -203,40 +231,87 @@ public:
             }
             for (size_t i = 0; i < s.installed.size(); ++i) {
                 if (i == 0) b.section(L("已安装", "Installed"));
-                b.row(link(s.installed[i].id, titleOf(s, s.installed[i].id), s.installed[i].version));
+                b.row(unlisted(s, s.installed[i]));
             }
             return;
         }
+        // This build's rows point at no other icons; the rows before it are
+        // replaced before the next draw.
+        if (s.catalog.serial != catalog_.serial || catalog_.apps.empty()) icons().keepOnly(s.catalog);
         b.section(L("应用", "Apps"));
-        for (const st::Listing& listing : s.catalog.apps) {
-            const st::Installed* have = installedOf(s, listing.id);
-            std::string state = s.phase != st::Phase::Idle && s.busyId == listing.id ? L("进行中", "In progress")
-                                : have == nullptr                                    ? ""
-                                : have->version == listing.version                   ? L("已安装", "Installed")
-                                                                                     : L("可更新", "Update");
-            b.row(link(listing.id, nameOf(listing), std::move(state)));
+        size_t row = 0;
+        for (size_t i = 0; i < s.catalog.apps.size(); ++i) {
+            const st::Listing& listing = s.catalog.apps[i];
+            listed_.emplace_back(row++, i);
+            std::string detail = listing.api > core::kAppApiLevel ? L("需要更新系统软件", "Needs a newer system version")
+                                                                  : listing.version + " · " + sizeText(listing.bytes());
+            b.row(appRow(listing.id, nameOf(listing), std::move(detail), icons().find(listing), capsule(s, listing.id, &listing)));
         }
         bool header = false;
         for (const st::Installed& app : s.installed) {
             if (s.catalog.find(app.id) != nullptr) continue;
             if (!header) b.section(L("不在商店中", "No Longer in the Store"));
             header = true;
-            b.row(link(app.id, titleOf(s, app.id), app.version));
+            b.row(unlisted(s, app));
         }
         b.section({}, failureFor(s, {}));
         if (checking) {
             checkingRows(b);
         } else {
-            b.row(action(L("再次检查", "Check Again"), [] { st::refresh(); }));
+            b.row(action(L("再次检查", "Check Again"), [] {
+                icons().retry();
+                st::refresh();
+            }));
         }
+        catalog_ = std::move(s.catalog);
     }
 
 private:
-    ui::Row link(const std::string& id, std::string title, std::string value) {
-        return {.title = std::move(title),
-                .value = std::move(value),
-                .accessory = ui::Accessory::chevron(),
+    st::Catalog catalog_;                             // as the rows show it
+    std::vector<std::pair<size_t, size_t>> listed_;  // row, its listing in catalog_
+    uint32_t appsSeen_ = 0;
+    uint32_t iconsSeen_ = 0;
+    bool idle_ = false;  // the store, as of the last build
+
+    ui::Row appRow(const std::string& id, std::string title, std::string detail, const gfx::Bitmap* icon,
+                   ui::Accessory accessory) {
+        return {.icon = icon,
+                .appIcon = true,
+                .title = std::move(title),
+                .subtitle = std::move(detail),
+                .accessory = std::move(accessory),
                 .onTap = [this, id] { nav()->push(std::make_unique<AppPage>(id)); }};
+    }
+
+    // An installed app the catalog does not list (or no catalog yet), with
+    // the glyph of its package.
+    ui::Row unlisted(const st::Snapshot& s, const st::Installed& app) {
+        const sys::AppInfo* info = sys::findApp(app.id.c_str());
+        return appRow(app.id, titleOf(s, app.id), app.version, info != nullptr ? info->glyph : nullptr,
+                      capsule(s, app.id, nullptr));
+    }
+
+    // What the row's capsule does for the app: a download's ring or a spinner
+    // while it is busy, else Get or Update when the catalog has a version it
+    // can install, else Open once installed. Get and Update are disabled while
+    // another operation runs, Open until the app table has the app.
+    static ui::Accessory capsule(const st::Snapshot& s, const std::string& id, const st::Listing* listing) {
+        bool idle = s.phase == st::Phase::Idle;
+        if (!idle && s.busyId == id) {
+            if (s.phase == st::Phase::Downloading) return ui::Accessory::progress(s.progress, [] { st::cancel(); });
+            return ui::Accessory::spinner();
+        }
+        const st::Installed* have = installedOf(s, id);
+        bool installable = listing != nullptr && listing->api <= core::kAppApiLevel;
+        if (installable && (have == nullptr || have->version != listing->version)) {
+            std::function<void()> get;
+            if (idle) get = [id] { st::install(id); };
+            return ui::Accessory::button(have == nullptr ? L("获取", "Get") : L("更新", "Update"), false, std::move(get));
+        }
+        if (have == nullptr) return {};
+        std::function<void()> open;
+        if (sys::findApp(id.c_str()) != nullptr) open = [id] { sys::openApp(id.c_str()); };
+        return ui::Accessory::button(L("打开", "Open"), true, std::move(open));
     }
 };
 

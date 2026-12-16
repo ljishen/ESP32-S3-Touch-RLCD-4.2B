@@ -2,14 +2,21 @@
 // fixture catalog in tests/fixtures/store (served as the release would be).
 #include <stdlib.h>
 
+#include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "apps/store/store_app.h"
+#include "apps/store/store_icons.h"
+#include "core/app_manifest.h"
 #include "core/l10n.h"
+#include "core/sha256.h"
 #include "platform/host/host.h"
 #include "svc/mcp.h"
 #include "svc/network.h"
@@ -20,6 +27,7 @@
 #include "sys/shell/parts.h"
 #include "test.h"
 #include "ui/controls/alert.h"
+#include "ui/controls/control_metrics.h"
 #include "ui/controls/list_screen.h"
 #include "ui/nav_stack.h"
 #include "ui/sheet.h"
@@ -39,9 +47,13 @@ std::string fixture(const std::string& name) {
     return text.str();
 }
 
+constexpr const char* kCounterIcon = "example.counter-1.0.0-icon.pbm";
+
 struct Rig {
     std::string root;
     bool online = true;
+    std::map<std::string, std::string> replaced;  // asset name -> body served instead
+    std::vector<std::string> requests;
     uitest::Stage stage;
     ui::NavStack nav;
     ui::ModalHost modals;
@@ -56,7 +68,9 @@ struct Rig {
         host::setHttpHandler([this](const hal::http::Request& request) {
             hal::http::Response response;
             std::string name = request.url.substr(std::string(st::kReleaseUrl).size());
+            requests.push_back(name);
             std::string body = !online                         ? ""
+                               : replaced.contains(name)      ? replaced[name]
                                : name.starts_with("catalog.") ? fixture(name)
                                                               : fixture("files/" + name);
             response.status = body.empty() ? 404 : 200;
@@ -73,6 +87,7 @@ struct Rig {
         stage.root.add(&nav);
         stage.root.add(&modals);
         modals.makeCurrent();
+        app::store::icons().keepOnly({});  // the cache outlives a test
     }
     ~Rig() {
         sys::setInstalledApps({});  // for the tests after this one
@@ -102,6 +117,34 @@ struct Rig {
         int index = find(title);
         return index < 0 ? "<no row>" : page()->list().row(static_cast<size_t>(index)).value;
     }
+    int fetched(const std::string& name) const { return static_cast<int>(std::count(requests.begin(), requests.end(), name)); }
+    const ui::Row* row(const std::string& title) {
+        int index = find(title);
+        return index < 0 ? nullptr : &page()->list().row(static_cast<size_t>(index));
+    }
+    // The row's capsule: its title (with " (off)" when disabled), "<ring>"
+    // for a download, "<spinner>", or "" for none.
+    std::string capsule(const std::string& title) {
+        const ui::Row* r = row(title);
+        if (r == nullptr) return "<no row>";
+        switch (r->accessory.kind) {
+            case ui::Accessory::Kind::Button: return r->accessory.title + (r->accessory.onTap ? "" : " (off)");
+            case ui::Accessory::Kind::Progress: return "<ring>";
+            case ui::Accessory::Kind::Spinner: return "<spinner>";
+            default: return "";
+        }
+    }
+    bool tapCapsule(const std::string& title) {
+        int index = find(title);
+        if (index < 0) return false;
+        core::Rect frame = page()->list().rowFrame(static_cast<size_t>(index));
+        page()->scroll().reveal(frame.y, frame.h, false);
+        stage.layout();
+        // Inside the narrowest capsule, at the row's trailing end.
+        stage.tap(page()->list().toScreen({frame.right() - ui::metrics::kRowInset - 12, frame.midY()}));
+        run(600);
+        return true;
+    }
     bool tap(const std::string& title) {
         int index = find(title);
         if (index < 0) return false;
@@ -120,7 +163,7 @@ TEST(store_app_installs_and_removes_an_app) {
     Rig rig;
     rig.open();
     CHECK(rig.has("Counter"));
-    CHECK_EQ(rig.value("Counter"), std::string(""));
+    CHECK_EQ(rig.capsule("Counter"), std::string("Get"));
 
     CHECK(rig.tap("Counter"));
     CHECK(rig.has("Install"));
@@ -133,7 +176,7 @@ TEST(store_app_installs_and_removes_an_app) {
 
     rig.nav.pop();
     rig.run(600);
-    CHECK_EQ(rig.value("Counter"), std::string("Installed"));
+    CHECK_EQ(rig.capsule("Counter"), std::string("Open"));
 
     CHECK(rig.tap("Counter"));
     CHECK(rig.tap("Remove App"));
@@ -179,6 +222,128 @@ TEST(store_app_removal_takes_the_app_off_home) {
     std::stringstream text;
     text << saved.rdbuf();
     CHECK(text.str().find("example.counter") == std::string::npos);
+}
+
+// A row shows the app's icon from the catalog, and its capsule installs it
+// without leaving the list. The icon is fetched once, however often the list
+// is rebuilt while the app installs.
+TEST(store_app_rows_show_the_icon_and_install_from_the_capsule) {
+    Rig rig;
+    rig.open();
+    const ui::Row* counter = rig.row("Counter");
+    CHECK(counter != nullptr);
+    if (counter == nullptr) return;
+    CHECK(counter->appIcon);
+    CHECK_EQ(counter->subtitle, std::string("1.0.0 · 3 KB"));
+    CHECK(counter->icon != nullptr);
+    if (counter->icon == nullptr) return;
+    std::string pbm = fixture("files/" + std::string(kCounterIcon));
+    std::string_view bits = core::appIconBits(pbm);
+    bool catalogs = std::memcmp(counter->icon->data, bits.data(), bits.size()) == 0;  // the bits of the catalog's icon.pbm
+    CHECK(catalogs);
+    const gfx::Bitmap* icon = counter->icon;
+    CHECK_EQ(rig.fetched(kCounterIcon), 1);
+
+    CHECK(rig.tapCapsule("Counter"));
+    rig.run(1000);
+    CHECK_EQ(rig.nav.depth(), 1u);
+    CHECK_EQ(st::installed().size(), size_t{1});
+    CHECK_EQ(rig.capsule("Counter"), std::string("Open"));
+    CHECK(rig.row("Counter") != nullptr && rig.row("Counter")->icon == icon);
+    CHECK_EQ(rig.fetched(kCounterIcon), 2);  // the install's own, and no other for the row
+}
+
+// While it downloads, the capsule is a ring that cancels the download.
+TEST(store_app_capsule_shows_the_download_and_cancels_it) {
+    Rig rig;
+    rig.open();
+    CHECK(rig.row("Counter") != nullptr && rig.row("Counter")->icon != nullptr);  // before the workers are held
+    host::holdWorkers(true);
+    CHECK(rig.tapCapsule("Counter"));
+    CHECK_EQ(rig.capsule("Counter"), std::string("<ring>"));
+    CHECK(rig.tapCapsule("Counter"));
+    host::runHeldWorker();
+    rig.run(600);
+    CHECK(st::snapshot().failure == st::Failure::Cancelled);
+    CHECK(st::installed().empty());
+    CHECK_EQ(rig.capsule("Counter"), std::string("Get"));
+}
+
+// An icon that is not the catalog's is not drawn, and not fetched again
+// until the list appears again.
+TEST(store_app_icon_must_match_the_catalog) {
+    Rig rig;
+    std::string pbm = fixture("files/" + std::string(kCounterIcon));
+    pbm.back() ^= 1;
+    rig.replaced[kCounterIcon] = pbm;
+    rig.open();
+    rig.run(2000);
+    CHECK(rig.row("Counter") != nullptr && rig.row("Counter")->icon == nullptr);
+    CHECK_EQ(rig.fetched(kCounterIcon), 1);
+
+    rig.replaced.clear();
+    CHECK(rig.tap("Counter"));
+    rig.nav.pop();
+    rig.run(1000);
+    CHECK_EQ(rig.fetched(kCounterIcon), 2);
+    CHECK(rig.row("Counter") != nullptr && rig.row("Counter")->icon != nullptr);
+}
+
+// Without a catalog, an installed app shows the glyph of its package.
+TEST(store_app_shows_the_package_glyph_without_a_catalog) {
+    Rig rig;
+    rig.open();
+    CHECK(rig.tapCapsule("Counter"));
+    rig.run(1000);
+    CHECK_EQ(st::installed().size(), size_t{1});
+    st::prepare();  // as after a restart: no catalog yet
+    rig.online = false;
+    rig.nav.push(app::store::makeRoot(), false);
+    rig.run(2000);
+    CHECK(rig.has("Try Again"));
+    const sys::AppInfo* app = sys::findApp("example.counter");
+    CHECK(app != nullptr);
+    CHECK(rig.row("Counter") != nullptr && app != nullptr && rig.row("Counter")->icon == app->glyph);
+    CHECK_EQ(rig.capsule("Counter"), std::string("Open"));
+}
+
+// One fetch at a time; an icon keeps its place as others come, and goes when
+// the catalog no longer has it.
+TEST(store_icons_fetch_one_at_a_time_and_stay_in_place) {
+    Rig rig;
+    rig.run(2000);  // joined
+    st::Catalog catalog;
+    std::string error;
+    CHECK(st::parseCatalog(fixture("catalog.json"), catalog, error));
+    if (catalog.apps.empty()) return;
+    st::Listing counter = catalog.apps[0];
+    st::Listing other = counter;
+    other.id = "example.other";
+    std::string pbm = "P4\n30 30\n" + std::string(core::kAppIconBitsBytes, '\x0F');
+    rig.replaced["example.other-1.0.0-icon.pbm"] = pbm;
+    core::Sha256 sha;
+    sha.update(pbm.data(), pbm.size());
+    other.files[st::kIconFile].sha256 = sha.finish();
+
+    app::store::StoreIcons& icons = app::store::icons();
+    icons.want(counter);
+    icons.want(other);
+    CHECK_EQ(rig.requests.size(), size_t{1});
+    rig.run(100);
+    const gfx::Bitmap* first = icons.find(counter);
+    CHECK(first != nullptr);
+    CHECK(icons.find(other) == nullptr);
+    icons.want(other);
+    rig.run(100);
+    CHECK(icons.find(other) != nullptr);
+    CHECK(icons.find(counter) == first);
+
+    st::Catalog later;
+    later.apps = {other};
+    icons.keepOnly(later);
+    CHECK(icons.find(counter) == nullptr);
+    CHECK(icons.find(other) != nullptr);
+    CHECK_EQ(rig.requests.size(), size_t{2});
 }
 
 TEST(store_app_offers_to_try_again_when_offline) {

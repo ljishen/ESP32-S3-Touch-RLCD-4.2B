@@ -104,6 +104,7 @@ std::vector<AppInfo>& table() {
 
 bool gBuilt = false;
 std::function<void()> gChanged;
+uint32_t gVersion = 0;
 
 }  // namespace
 
@@ -117,8 +118,11 @@ void setInstalledApps(std::vector<AppInfo> installed) {
     if (!gBuilt) return;
     // The old rows stay alive until the listener has let go of them.
     std::vector<AppInfo> old = std::exchange(table(), app::makeTable());
+    ++gVersion;
     if (gChanged) gChanged();
 }
+
+uint32_t appsVersion() { return gVersion; }
 
 void onAppsChanged(std::function<void()> changed) {
     gChanged = std::move(changed);

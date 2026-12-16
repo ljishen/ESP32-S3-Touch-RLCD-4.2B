@@ -87,6 +87,13 @@ inline constexpr char kAppPageRoute[] = "app/";
 bool refresh();                       // fetches and checks the catalog
 bool install(const std::string& id);  // installs or updates to the catalog's version
 bool remove(const std::string& id);   // and what it saved (svc/appdata.h)
+// Downloads the listing's icon.pbm on a worker and checks it against the
+// catalog's size and SHA-256; `done` runs on the UI thread with the file, or
+// empty when that failed. One attempt, which holds the worker while it waits
+// for another transfer (hal::http does one at a time, an update's download
+// included) and then for at most a connection's timeout. It is no operation:
+// one running neither waits for it nor cancels it.
+void fetchIcon(const Listing& listing, std::function<void(std::string)> done);
 // Stops a download at its next chunk or pause; the operation ends Cancelled
 // with nothing installed. Writing to /data, once begun, is not stopped.
 void cancel();

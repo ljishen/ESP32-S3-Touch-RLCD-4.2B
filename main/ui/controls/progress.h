@@ -1,9 +1,10 @@
-// Indicators: PageDots, ProgressBar, ProgressRing and the activity Spinner.
+// Indicators: PageDots, ProgressBar, ProgressRing, StopRing and the activity Spinner.
 #pragma once
 
 #include <string>
 
 #include "gfx/typography.h"
+#include "ui/controls/control.h"
 #include "ui/controls/control_metrics.h"
 #include "ui/controls/ticker.h"
 #include "ui/view.h"
@@ -51,6 +52,19 @@ public:
 private:
     float value_ = 0;
     std::string text_;
+};
+
+// A download that can be stopped: a thin ring that fills with the progress
+// round a stop square, kRowButtonHeight across; onTap stops it.
+class StopRing : public Control {
+public:
+    StopRing();
+    float value() const { return value_; }
+    void setValue(float value);  // 0..1
+    void draw(gfx::Canvas& c) override;
+
+private:
+    float value_ = 0;
 };
 
 // Eight spokes; three are long and step round at 10 Hz. Runs while it is shown.

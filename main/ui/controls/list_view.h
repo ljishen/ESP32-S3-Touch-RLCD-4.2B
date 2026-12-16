@@ -18,11 +18,14 @@ namespace ui {
 
 // What sits at the trailing end of a row.
 struct Accessory {
-    enum class Kind : uint8_t { None, Chevron, Switch, Checkmark, Spinner, Custom };
+    enum class Kind : uint8_t { None, Chevron, Switch, Checkmark, Spinner, Button, Progress, Custom };
     Kind kind = Kind::None;
-    bool on = false;                     // Switch state; Checkmark shown
+    bool on = false;                     // Switch state; Checkmark shown; Button filled
     bool* bound = nullptr;               // Switch: also written on change
     std::function<void(bool)> onChange;  // Switch
+    std::string title;                   // Button
+    std::function<void()> onTap;         // Button (none shows it disabled), Progress
+    float value = 0;                     // Progress, 0..1
     std::unique_ptr<View> view;          // Custom: sized by the caller, centred vertically
 
     static Accessory chevron();
@@ -31,6 +34,11 @@ struct Accessory {
     static Accessory toggle(bool* value, std::function<void(bool)> onChange = {});
     static Accessory checkmark(bool checked);
     static Accessory spinner();
+    // A small capsule that acts by itself (the Store's Get), while a tap on the
+    // rest of the row runs the row's onTap.
+    static Accessory button(std::string title, bool filled, std::function<void()> onTap);
+    // A StopRing showing `value`; onTap stops what it shows (the Store's download).
+    static Accessory progress(float value, std::function<void()> onTap);
     static Accessory custom(std::unique_ptr<View> view);
 };
 
@@ -39,6 +47,9 @@ struct Accessory {
 struct Row {
     // Drawn as a paper glyph on a 26 px ink rounded square, like a settings icon.
     const gfx::Bitmap* icon = nullptr;
+    // The icon is an app's 30 px glyph: drawn on a 40 px square in a 56 px row.
+    // Without an icon (one still being fetched) the square is outlined.
+    bool appIcon = false;
     std::string title{};
     std::string subtitle{};  // second line; makes the row taller
     std::string value{};     // trailing text before the accessory

@@ -9,6 +9,23 @@ namespace core {
 
 namespace {
 
+// PBM header fields are separated by whitespace, with '#' comments to the end of the line.
+bool pbmNumber(std::string_view file, size_t& i, int& out) {
+    auto space = [&] { return std::isspace(static_cast<unsigned char>(file[i])) != 0; };
+    for (;;) {
+        while (i < file.size() && space()) ++i;
+        if (i < file.size() && file[i] == '#') {
+            while (i < file.size() && file[i] != '\n') ++i;
+            continue;
+        }
+        break;
+    }
+    out = 0;
+    size_t start = i;
+    while (i < file.size() && file[i] >= '0' && file[i] <= '9' && i - start < 5) out = out * 10 + (file[i++] - '0');
+    return i > start;
+}
+
 bool validName(const Json& name) {
     return name.isString() && !name.asString().empty() && name.asString().size() <= kMaxAppNameBytes;
 }
@@ -130,6 +147,18 @@ bool readAppRoutes(const Json& routes, AppRoutes& out) {
         out.emplace_back(name, static_cast<int>(screen.asInt()));
     }
     return true;
+}
+
+std::string_view appIconBits(std::string_view pbm) {
+    if (pbm.size() < 2 || pbm[0] != 'P' || pbm[1] != '4') return {};
+    size_t i = 2;
+    int w = 0, h = 0;
+    if (!pbmNumber(pbm, i, w) || !pbmNumber(pbm, i, h) || w != kAppIconSize || h != kAppIconSize) return {};
+    // Exactly one whitespace character ends the header.
+    if (i >= pbm.size() || !std::isspace(static_cast<unsigned char>(pbm[i]))) return {};
+    ++i;
+    if (pbm.size() - i != kAppIconBitsBytes) return {};
+    return pbm.substr(i);
 }
 
 }  // namespace core

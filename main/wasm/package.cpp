@@ -1,7 +1,6 @@
 #include "wasm/package.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <memory>
 #include <set>
@@ -20,24 +19,6 @@
 namespace wasm {
 
 namespace {
-
-constexpr int kGlyphSize = 30;
-
-// PBM header fields are separated by whitespace, with '#' comments to the end of the line.
-bool pbmNumber(const std::vector<uint8_t>& file, size_t& i, int& out) {
-    for (;;) {
-        while (i < file.size() && std::isspace(file[i])) ++i;
-        if (i < file.size() && file[i] == '#') {
-            while (i < file.size() && file[i] != '\n') ++i;
-            continue;
-        }
-        break;
-    }
-    out = 0;
-    size_t start = i;
-    while (i < file.size() && file[i] >= '0' && file[i] <= '9' && i - start < 5) out = out * 10 + (file[i++] - '0');
-    return i > start;
-}
 
 }  // namespace
 
@@ -58,20 +39,6 @@ bool readFile(const std::string& virtualPath, size_t maxBytes, std::vector<uint8
     ok = ok && !std::ferror(file);
     std::fclose(file);
     return ok;
-}
-
-bool parsePbm(const std::vector<uint8_t>& file, int width, int height, std::vector<uint8_t>& bits) {
-    if (file.size() < 2 || file[0] != 'P' || file[1] != '4') return false;
-    size_t i = 2;
-    int w = 0, h = 0;
-    if (!pbmNumber(file, i, w) || !pbmNumber(file, i, h) || w != width || h != height) return false;
-    // Exactly one whitespace character ends the header.
-    if (i >= file.size() || !std::isspace(file[i])) return false;
-    ++i;
-    size_t bytes = static_cast<size_t>((width + 7) / 8) * height;
-    if (file.size() - i != bytes) return false;
-    bits.assign(file.begin() + static_cast<std::ptrdiff_t>(i), file.end());
-    return true;
 }
 
 bool readPackage(const std::string& dir, Package& out, std::string& error) {
@@ -126,11 +93,16 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
         error = "name must map language tags to 1 to " + std::to_string(core::kMaxAppNameBytes) + " bytes, with \"en\"";
         return false;
     }
-    if (!readFile(dir + "/icon.pbm", core::kMaxAppIconBytes, bytes) || !parsePbm(bytes, kGlyphSize, kGlyphSize, out.glyphBits)) {
-        error = "icon.pbm must be a " + std::to_string(kGlyphSize) + " x " + std::to_string(kGlyphSize) + " binary PBM";
+    std::string_view bits;
+    if (readFile(dir + "/icon.pbm", core::kMaxAppIconBytes, bytes)) {
+        bits = core::appIconBits({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+    }
+    if (bits.empty()) {
+        error = "icon.pbm must be a " + std::to_string(core::kAppIconSize) + " x " + std::to_string(core::kAppIconSize) + " binary PBM";
         return false;
     }
-    out.glyph = {out.glyphBits.data(), kGlyphSize, kGlyphSize};
+    out.glyphBits.assign(bits.begin(), bits.end());
+    out.glyph = {out.glyphBits.data(), core::kAppIconSize, core::kAppIconSize};
     out.dir = dir;
     return true;
 }

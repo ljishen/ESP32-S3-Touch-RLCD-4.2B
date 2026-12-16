@@ -26,6 +26,14 @@ inline constexpr int kRowIconBox = 26;
 inline constexpr int kRowIconRadius = 6;
 inline constexpr int kRowIconGap = 10;
 inline constexpr int kRowAccessoryGap = 8;
+// A row whose icon is an app's 30 px glyph (Row::appIcon), as the Store lists apps.
+inline constexpr int kRowHeightApp = 56;
+inline constexpr int kRowAppIconBox = 40;
+inline constexpr int kRowAppIconRadius = 10;
+inline constexpr int kRowAppIconGap = 12;
+// Accessory::button: a capsule smaller than a Button's 36, to sit inside a row.
+inline constexpr int kRowButtonHeight = 28;
+inline constexpr int kRowButtonMinWidth = 64;
 inline constexpr int kSectionHeaderGap = 6;     // header or footer text to its card
 inline constexpr int kListTopPadding = 8;
 inline constexpr int kListBottomPadding = 14;
