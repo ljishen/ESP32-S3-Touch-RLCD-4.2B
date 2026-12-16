@@ -9,8 +9,9 @@ struct Snapshot {
     bool valid = false;         // at least one reading succeeded
     int percent = 0;
     int millivolts = 0;
-    bool charging = false;      // inferred from the voltage: the board has no charger status pin
-    bool full = false;          // charging and at the top plateau
+    // The charger is pushing current into the cell (its CHG LED is on), inferred from
+    // the voltage. Once it stops, a full cell on USB reads like one on battery.
+    bool charging = false;
     bool low = false;           // <= 10 %, until it is back at >= 13 %
     bool lowPowerMode = false;  // the user's setting, or forced by `low`
 };

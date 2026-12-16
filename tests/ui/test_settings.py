@@ -495,7 +495,7 @@ def test_weather(sim):
 def test_battery(sim):
     open_settings(sim, "电池")
     shown = rows(sim)
-    assert shown["电量"] == "78%" and shown["状态"] == "使用电池" and shown["电压"] == "3.95 V", shown
+    assert shown["电量"] == "78%" and shown["状态"] == "未在充电" and shown["电压"] == "3.95 V", shown
     expect(sim, st_low_power=False)
     shot(sim, "battery")
     expect_idle(sim)

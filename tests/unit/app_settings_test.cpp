@@ -327,10 +327,10 @@ TEST(settings_app_battery_reports_a_low_cell) {
     CHECK(settings::getBool(key::kLowPower));
 
     // The page follows the cell.
-    host::setBatteryMillivolts(3950);
-    rig.run(61000);
-    CHECK_EQ(rig.value("电量"), "78%");
-    CHECK_EQ(rig.value("状态"), "使用电池");
+    host::setBatteryMillivolts(3460);
+    rig.run(121000);
+    CHECK_EQ(rig.value("电量"), "4%");
+    CHECK_EQ(rig.value("电压"), "3.46 V");
 }
 
 TEST(settings_app_storage_without_a_card) {

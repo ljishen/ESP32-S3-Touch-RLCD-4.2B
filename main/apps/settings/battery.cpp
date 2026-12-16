@@ -45,9 +45,8 @@ public:
                    .value = std::to_string(data.percent) + "%",
                    .accessory = ui::Accessory::custom(std::make_unique<Gauge>(data.percent))});
             b.row({.title = L("状态", "Status"),
-                   .value = data.full ? L("已充满", "Fully Charged")
-                                      : data.charging ? L("正在充电", "Charging")
-                                                      : data.low ? L("电量不足", "Low Battery") : L("使用电池", "On Battery")});
+                   .value = data.charging ? L("正在充电", "Charging")
+                                          : data.low ? L("电量不足", "Low Battery") : L("未在充电", "Not Charging")});
             char volts[16];
             std::snprintf(volts, sizeof volts, "%.2f V", data.millivolts / 1000.0);
             b.row({.title = L("电压", "Voltage"), .value = volts});

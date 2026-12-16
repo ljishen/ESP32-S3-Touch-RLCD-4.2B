@@ -549,8 +549,12 @@ def test_status_bar(sim):
     expect(sim, overlay="none", statusBar=True)
     shot(sim, "status_wifi_off")
     sim.request("battery 3300")
-    sim.advance(60000)
-    # Going low says so once, through Do Not Disturb.
+    # Going low says so once, through Do Not Disturb, within a minute (the level
+    # follows a running average of the readings).
+    for _ in range(60):
+        sim.advance(1000)
+        if sim.state()["overlay"] == "banner":
+            break
     expect(sim, overlay="banner")
     shot(sim, "banner_battery_low")
     sim.advance(7000)
