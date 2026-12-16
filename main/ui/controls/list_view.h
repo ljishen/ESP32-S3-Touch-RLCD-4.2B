@@ -93,6 +93,12 @@ public:
     // handler may call this from inside its own row's callback.
     void reload();
 
+    // A view above the first section, as wide as the list and as tall as
+    // `heightFor(width)` says, asked at every reload (after the builder ran).
+    // It sets its own margins. Not owned; null removes it.
+    void setHeader(View* header, std::function<int(int width)> heightFor = {});
+    View* header() const { return header_; }
+
     // Extra space below the last section (a floating tab bar).
     void setBottomPadding(int padding);
     int bottomPadding() const { return bottomPadding_; }
@@ -120,6 +126,8 @@ private:
     };
 
     ScrollView* scroll_ = nullptr;
+    View* header_ = nullptr;
+    std::function<int(int)> headerHeight_;
     std::vector<std::unique_ptr<ListRowView>> rows_;  // may hold spares beyond rowCount_
     std::vector<Card> cards_;
     size_t rowCount_ = 0;

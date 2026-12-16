@@ -270,3 +270,67 @@ TEST(ui_controls_list_button_press_survives_reload_but_not_a_shifted_row) {
     s.finger.up();
     CHECK_EQ(log, std::string(""));
 }
+
+// A row that a reload leaves out while it is pressed runs nothing on release:
+// neither its own action nor its capsule's.
+TEST(ui_controls_list_a_row_reloaded_away_while_pressed_does_nothing) {
+    Stage s;
+    ui::ScrollView scroll;
+    ui::ListView list;
+    std::vector<std::string> names = {"A", "B", "C"};
+    std::string log;
+    scroll.frame = {0, 0, 400, 300};
+    s.root.add(&scroll);
+    list.attach(scroll);
+    list.builder = [&](ui::ListBuilder& b) {
+        for (const std::string& name : names) {
+            b.row({.title = name,
+                   .accessory = ui::Accessory::button("Go", false, [&log, name] { log += "go" + name; }),
+                   .onTap = [&log, name] { log += name; }});
+        }
+    };
+    s.layout();
+    for (bool capsule : {false, true}) {
+        core::Rect r = list.rowFrame(2);
+        core::Point at = capsule ? core::Point{r.right() - m::kRowInset - 12, r.midY()} : core::Point{60, r.midY()};
+        s.finger.down(at.x, at.y);
+        names.pop_back();
+        list.reload();
+        s.finger.up();
+        CHECK_EQ(log, std::string(""));
+        names.push_back("C");
+        list.reload();
+        s.layout();
+    }
+    // The spare comes back as a row that acts.
+    core::Rect r = list.rowFrame(2);
+    s.tap(60, r.midY());
+    CHECK_EQ(log, std::string("C"));
+}
+
+// A header sits above the first section, as tall as it says, and the
+// sections follow it.
+TEST(ui_controls_list_header_comes_before_the_sections) {
+    Stage s;
+    ui::ScrollView scroll;
+    ui::ListView list;
+    ui::View header;
+    int height = 50;
+    scroll.frame = {0, 0, 400, 300};
+    s.root.add(&scroll);
+    list.attach(scroll);
+    list.builder = [](ui::ListBuilder& b) { b.row({.title = "Row"}); };
+    list.setHeader(&header, [&](int width) {
+        CHECK_EQ(width, 400);
+        return height;
+    });
+    s.layout();
+    CHECK_EQ(header.frame.y, 0);
+    CHECK_EQ(header.frame.h, 50);
+    CHECK_EQ(list.rowFrame(0).y, 50);
+    height = 80;
+    list.reload();
+    CHECK_EQ(list.rowFrame(0).y, 80);
+    list.setHeader(nullptr);
+    CHECK_EQ(list.rowFrame(0).y, m::kListTopPadding);
+}

@@ -385,16 +385,19 @@ Failure runRemove(const std::string& id) {
 // set after a cancelled one until the next starts.
 const std::atomic<bool> kNoCancel{false};
 
-// The icon of a listing, in one attempt: a Store row shows an outline until
-// it comes, and asks again when the Store is opened again.
-std::string runIcon(const Listing& listing) {
-    const FileRef& file = listing.files[kIconFile];
-    std::string url = std::string(kReleaseUrl) + listing.id + "-" + listing.version + "-" + kPackageFiles[kIconFile].name;
+// A file the catalog lists for `listing`, in one attempt: a Store row shows an
+// outline until its icon comes, and asks again when the Store is opened again;
+// an app's page asks for its details each time it opens. Empty when it failed
+// or is not the catalog's. `reserve` bytes are taken up front, so that a block
+// that must go to PSRAM is never first a smaller one in internal RAM.
+std::string runFile(const Listing& listing, const char* name, const FileRef& file, size_t reserve = 0) {
+    std::string url = std::string(kReleaseUrl) + listing.id + "-" + listing.version + "-" + name;
     std::string body;
+    body.reserve(reserve);
     if (fetch(url, file.size, file.size, body, {}, 0, kNoCancel) != Failure::None) return {};
     core::Sha256 sha;
     sha.update(body.data(), body.size());
-    return sha.finish() == file.sha256 ? body : std::string{};
+    return sha.finish() == file.sha256 ? std::move(body) : std::string{};
 }
 
 bool start(Phase phase, std::string id, std::function<Failure()> work) {
@@ -493,8 +496,24 @@ bool install(const std::string& id) {
 
 void fetchIcon(const Listing& listing, std::function<void(std::string)> done) {
     hal::worker([listing, done = std::move(done)]() mutable {
-        std::string file = runIcon(listing);
+        std::string file = runFile(listing, kPackageFiles[kIconFile].name, listing.files[kIconFile]);
         sys::post([file = std::move(file), done = std::move(done)] { done(file); });
+    });
+}
+
+void fetchDetails(const Listing& listing, std::function<void(std::shared_ptr<const Details>)> done) {
+    hal::worker([listing, done = std::move(done)]() mutable {
+        std::shared_ptr<Details> details;
+        if (listing.details.size != 0) {
+            std::string file = runFile(listing, kDetailsFile, listing.details, kMaxDetailsBytes);
+            std::string error;
+            details = std::make_shared<Details>();
+            if (file.empty() || !parseDetails(file, *details, error)) {
+                if (!error.empty()) std::fprintf(stderr, "store: %s details refused: %s\n", listing.id.c_str(), error.c_str());
+                details.reset();
+            }
+        }
+        sys::post([details = std::move(details), done = std::move(done)] { done(details); });
     });
 }
 

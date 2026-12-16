@@ -38,6 +38,13 @@ bool hexDigest(const std::string& hex, std::array<uint8_t, 32>& out) {
     return true;
 }
 
+bool readFile(const core::Json& file, size_t maxBytes, FileRef& out) {
+    int64_t size = file["size"].asInt(-1);
+    if (size < 1 || size > static_cast<int64_t>(maxBytes) || !hexDigest(file["sha256"].asString(), out.sha256)) return false;
+    out.size = static_cast<uint32_t>(size);
+    return true;
+}
+
 bool readListing(const core::Json& app, Listing& out, std::string& error) {
     out.id = app["id"].asString();
     if (!core::validAppId(out.id)) {
@@ -66,14 +73,27 @@ bool readListing(const core::Json& app, Listing& out, std::string& error) {
     }
     for (size_t i = 0; i < kPackageFiles.size(); ++i) {
         const PackageFile& kind = kPackageFiles[i];
-        const core::Json& file = files[kind.name];
-        int64_t size = file["size"].asInt(-1);
-        if (size < 1 || size > static_cast<int64_t>(kind.maxBytes) || !hexDigest(file["sha256"].asString(), out.files[i].sha256)) {
+        if (!readFile(files[kind.name], kind.maxBytes, out.files[i])) {
             error = out.id + ": " + kind.name + " needs a size of 1 to " + std::to_string(kind.maxBytes) +
                     " bytes and a sha256";
             return false;
         }
-        out.files[i].size = static_cast<uint32_t>(size);
+    }
+    const core::Json& subtitle = app["subtitle"];
+    if (!subtitle.isNull() && !core::readLocalized(subtitle, kMaxSubtitleBytes, out.subtitleZh, out.subtitleEn)) {
+        error = out.id + ": subtitle is not valid";
+        return false;
+    }
+    const core::Json& extras = app["extras"];
+    if (!extras.isNull() && !extras.isObject()) {
+        error = out.id + ": extras must be an object";
+        return false;
+    }
+    const core::Json& details = extras[kDetailsFile];
+    if (!details.isNull() && !readFile(details, kMaxDetailsBytes, out.details)) {
+        error = out.id + ": " + kDetailsFile + " needs a size of 1 to " + std::to_string(kMaxDetailsBytes) +
+                " bytes and a sha256";
+        return false;
     }
     return true;
 }
@@ -145,6 +165,34 @@ bool parseCatalog(std::string_view text, Catalog& out, std::string& error) {
         out.apps.push_back(std::move(listing));
     }
     std::sort(out.apps.begin(), out.apps.end(), [](const Listing& a, const Listing& b) { return a.id < b.id; });
+    return true;
+}
+
+bool parseDetails(std::string_view text, Details& out, std::string& error) {
+    out = {};
+    bool ok = false;
+    const core::Json details = core::Json::parse(text, &ok);
+    if (!ok || !details.isObject()) {
+        error = "details are not a JSON object";
+        return false;
+    }
+    out.text_.reserve(kMaxDetailsBytes);
+    const std::pair<const char*, size_t> fields[] = {{"description", kMaxDescriptionBytes},
+                                                     {"whats_new", kMaxWhatsNewBytes}};
+    for (size_t f = 0; f < std::size(fields); ++f) {
+        const core::Json& field = details[fields[f].first];
+        if (field.isNull()) continue;
+        std::string zh, en;
+        if (!core::readLocalized(field, fields[f].second, zh, en)) {
+            error = std::string(fields[f].first) + " is not valid";
+            return false;
+        }
+        for (size_t lang = 0; lang < 2; ++lang) {
+            const std::string& part = lang == 0 ? zh : en;
+            out.parts_[2 * f + lang] = {static_cast<uint16_t>(out.text_.size()), static_cast<uint16_t>(part.size())};
+            out.text_ += part;
+        }
+    }
     return true;
 }
 

@@ -3,9 +3,22 @@
 //
 //   catalog.json  {"format": 1, "serial": N, "revoked": [{"id", "version"}],
 //                  "apps": [{"id", "version", "api", "name": {...},
+//                            "subtitle": {...},
 //                            "files": {"manifest.json": {"size", "sha256"},
-//                                      "app.wasm": {...}, "icon.pbm": {...}}}]}
+//                                      "app.wasm": {...}, "icon.pbm": {...}},
+//                            "extras": {"details.json": {"size", "sha256"}}}]}
 //   catalog.sig   ECDSA P-256 over the exact bytes of catalog.json, r then s
+//
+// subtitle and extras are optional, and the format stays 1: firmware from
+// before them reads the keys it knows and passes over the rest. A file that is
+// not part of the package goes under extras, never under files, which that
+// firmware refuses unless it has exactly the three of kPackageFiles, and with
+// it the whole catalog. A key of extras this firmware does not know is passed
+// over the same way.
+//
+//   <id>-<version>-details.json  {"description": {...}, "whats_new": {...}},
+//                  both optional, each a text by language tag as name is;
+//                  fetched only for the app's page
 //
 // The firmware holds two public keys (kKeys in store_catalog.cpp): the one that
 // signs, and a backup kept offline that takes over if the first is lost. Either
@@ -30,6 +43,12 @@ inline constexpr size_t kMaxCatalogBytes = 64 * 1024;
 inline constexpr size_t kMaxCatalogApps = 128;
 inline constexpr size_t kMaxRevoked = 256;
 inline constexpr int kMaxApi = 1000;  // the highest API level a listing may need
+// One line under the name in the Store's rows: about 20 CJK characters.
+inline constexpr size_t kMaxSubtitleBytes = 60;
+inline constexpr size_t kMaxDetailsBytes = 4 * 1024;
+inline constexpr size_t kMaxDescriptionBytes = 1200;  // each language
+inline constexpr size_t kMaxWhatsNewBytes = 400;      // each language
+inline constexpr char kDetailsFile[] = "details.json";
 // The files of a package, in the order they are fetched, each with the most
 // bytes the host reads of it.
 struct PackageFile {
@@ -55,8 +74,11 @@ struct Listing {
     int api = 0;
     std::string nameZh;
     std::string nameEn;
+    std::string subtitleZh;  // both empty when the catalog gives none
+    std::string subtitleEn;
     std::array<FileRef, kPackageFiles.size()> files;  // as kPackageFiles
-    uint32_t bytes() const;                             // all its files
+    FileRef details;                                    // size 0 when there is none
+    uint32_t bytes() const;                             // all its package files
 };
 
 struct Catalog {
@@ -68,10 +90,39 @@ struct Catalog {
     bool isRevoked(std::string_view id, std::string_view version) const;
 };
 
+// What an app's details.json says. The texts are kept end to end in one
+// block of kMaxDetailsBytes, which goes to PSRAM: an allocation under
+// CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (2048) would take internal RAM, which is
+// what runs out first. Moved, never copied, so the block stays one.
+class Details {
+public:
+    Details() = default;
+    Details(Details&&) = default;
+    Details& operator=(Details&&) = default;
+    Details(const Details&) = delete;
+    Details& operator=(const Details&) = delete;
+
+    // Empty when the file gives none.
+    std::string_view description(bool chinese) const { return part(chinese ? 0 : 1); }
+    std::string_view whatsNew(bool chinese) const { return part(chinese ? 2 : 3); }
+
+private:
+    friend bool parseDetails(std::string_view text, Details& out, std::string& error);
+    std::string text_;
+    std::array<std::pair<uint16_t, uint16_t>, 4> parts_{};  // offset, length in text_
+
+    std::string_view part(size_t i) const { return std::string_view(text_).substr(parts_[i].first, parts_[i].second); }
+};
+static_assert(kMaxDetailsBytes >= 2048 && 2 * (kMaxDescriptionBytes + kMaxWhatsNewBytes) <= kMaxDetailsBytes,
+              "Details keeps its texts in one block of kMaxDetailsBytes, in PSRAM");
+
 // True when `signature` (64 bytes) is one of the firmware's keys' over `text`.
 bool verifySignature(std::string_view text, std::string_view signature);
 // Parses a catalog whose signature was checked. False with the reason in `error`
 // for anything out of shape or bounds: one bad listing refuses the whole catalog.
 bool parseCatalog(std::string_view text, Catalog& out, std::string& error);
+// Parses a details.json whose size and SHA-256 were checked against the
+// catalog's. False with the reason in `error` when it is out of shape.
+bool parseDetails(std::string_view text, Details& out, std::string& error);
 
 }  // namespace svc::store

@@ -49,8 +49,11 @@ bool readAppRoutes(const Json& routes, AppRoutes& out);
 // square binary PBM.
 std::string_view appIconBits(std::string_view pbm);
 
-// A name map by BCP 47 tag, with "en" required: the Chinese label (from "zh",
-// else a Simplified Chinese tag, else "en") and the English one.
+// A text map by BCP 47 tag, each text 1 to `maxBytes` bytes, with "en"
+// required: the Chinese text (from "zh", else a Simplified Chinese tag, else
+// "en") and the English one.
+bool readLocalized(const Json& texts, size_t maxBytes, std::string& zh, std::string& en);
+// The name map, readLocalized with kMaxAppNameBytes.
 bool readAppName(const Json& name, std::string& zh, std::string& en);
 
 }  // namespace core

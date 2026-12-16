@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "apps/store/app_header.h"
 #include "apps/store/store_app.h"
 #include "apps/store/store_icons.h"
 #include "core/app_manifest.h"
@@ -48,10 +49,12 @@ std::string fixture(const std::string& name) {
 }
 
 constexpr const char* kCounterIcon = "example.counter-1.0.0-icon.pbm";
+constexpr const char* kCounterDetails = "example.counter-1.0.0-details.json";
 
 struct Rig {
     std::string root;
     bool online = true;
+    std::string release;  // the fixture directory of catalog.json and catalog.sig, "" for the top one
     std::map<std::string, std::string> replaced;  // asset name -> body served instead
     std::vector<std::string> requests;
     uitest::Stage stage;
@@ -71,7 +74,7 @@ struct Rig {
             requests.push_back(name);
             std::string body = !online                         ? ""
                                : replaced.contains(name)      ? replaced[name]
-                               : name.starts_with("catalog.") ? fixture(name)
+                               : name.starts_with("catalog.") ? fixture(release.empty() ? name : release + "/" + name)
                                                               : fixture("files/" + name);
             response.status = body.empty() ? 404 : 200;
             if (request.onData) request.onData(reinterpret_cast<const uint8_t*>(body.data()), body.size());
@@ -145,6 +148,33 @@ struct Rig {
         run(600);
         return true;
     }
+    // The header of the app's page on top, or null.
+    app::store::AppHeader* header() {
+        ui::View* view = page() != nullptr && rig_depth() == 2 ? page()->list().header() : nullptr;
+        return static_cast<app::store::AppHeader*>(view);
+    }
+    size_t rig_depth() const { return nav.depth(); }
+    // The page's main action, as capsule() names a row's.
+    std::string action() {
+        app::store::AppHeader* top = header();
+        if (top == nullptr) return "<no page>";
+        const ui::Accessory& a = top->content().action;
+        switch (a.kind) {
+            case ui::Accessory::Kind::Button: return a.title + (a.onTap ? "" : " (off)");
+            case ui::Accessory::Kind::Progress: return "<ring>";
+            case ui::Accessory::Kind::Spinner: return "<spinner>";
+            default: return "";
+        }
+    }
+    bool tapAction() {
+        app::store::AppHeader* top = header();
+        if (top == nullptr || top->actionView() == nullptr) return false;
+        page()->scroll().reveal(0, 1, false);
+        stage.layout();
+        stage.tap(uitest::centre(top->actionView()->screenFrame()));
+        run(600);
+        return true;
+    }
     bool tap(const std::string& title) {
         int index = find(title);
         if (index < 0) return false;
@@ -166,13 +196,12 @@ TEST(store_app_installs_and_removes_an_app) {
     CHECK_EQ(rig.capsule("Counter"), std::string("Get"));
 
     CHECK(rig.tap("Counter"));
-    CHECK(rig.has("Install"));
-    CHECK(!rig.has("Open"));
-    CHECK(rig.tap("Install"));
+    CHECK_EQ(rig.action(), std::string("Get"));
+    CHECK(!rig.has("Remove App"));
+    CHECK(rig.tapAction());
     CHECK_EQ(st::installed().size(), size_t{1});
-    CHECK(rig.has("Open"));
+    CHECK_EQ(rig.action(), std::string("Open"));
     CHECK(rig.has("Remove App"));
-    CHECK(!rig.has("Install"));
 
     rig.nav.pop();
     rig.run(600);
@@ -188,7 +217,8 @@ TEST(store_app_installs_and_removes_an_app) {
     rig.stage.tap(uitest::centre(alert->buttonRect(1)));
     rig.run(1000);
     CHECK(st::installed().empty());
-    CHECK(rig.has("Install"));
+    CHECK_EQ(rig.action(), std::string("Get"));
+    CHECK(!rig.has("Remove App"));
 }
 
 // Removed in the Store app, the app leaves the app table and Home's page (the
@@ -202,7 +232,7 @@ TEST(store_app_removal_takes_the_app_off_home) {
     } unhook;
     rig.open();
     CHECK(rig.tap("Counter"));
-    CHECK(rig.tap("Install"));
+    CHECK(rig.tapAction());
     rig.run(1000);
     CHECK(sys::findApp("example.counter") != nullptr);
     int page = 0, slot = 0;
@@ -346,6 +376,93 @@ TEST(store_icons_fetch_one_at_a_time_and_stay_in_place) {
     CHECK_EQ(rig.requests.size(), size_t{2});
 }
 
+// With a catalog that gives them, a row's second line is the subtitle, and the
+// app's page shows its facts and, fetched as the page opens, what is new and
+// the description. They are fetched again each time it opens.
+TEST(store_app_page_shows_the_subtitle_facts_and_details) {
+    Rig rig;
+    rig.release = "details";
+    rig.open();
+    const ui::Row* counter = rig.row("Counter");
+    CHECK(counter != nullptr && counter->subtitle == "Tap to count");
+    CHECK_EQ(rig.fetched(kCounterDetails), 0);
+
+    CHECK(rig.tap("Counter"));
+    app::store::AppHeader* header = rig.header();
+    CHECK(header != nullptr);
+    if (header == nullptr) return;
+    const app::store::AppHeader::Content& top = header->content();
+    CHECK_EQ(top.name, std::string("Counter"));
+    CHECK_EQ(top.subtitle, std::string("Tap to count"));
+    CHECK(top.icon != nullptr);
+    CHECK_EQ(top.facts[0].second, std::string("1.0.0"));
+    CHECK_EQ(top.facts[1].second, std::string("3 KB"));
+    CHECK_EQ(top.facts[2].second, std::string("example"));
+    CHECK_EQ(top.whatsNewVersion, std::string("Version 1.0.0"));
+    CHECK_EQ(std::string(top.whatsNew), std::string("The first version."));
+    CHECK(top.description.starts_with("The smallest example app"));
+    CHECK(top.status.empty());
+    CHECK_EQ(rig.fetched(kCounterDetails), 1);
+    // The texts are the header's top part; the list's sections come after them.
+    CHECK(rig.page()->list().rowCount() == 0 || rig.page()->list().rowFrame(0).y >= header->frame.bottom());
+
+    rig.nav.pop(false);
+    rig.run(600);
+    CHECK(rig.tap("Counter"));
+    CHECK_EQ(rig.fetched(kCounterDetails), 2);
+}
+
+// Details that are not the catalog's are not shown: the page says so.
+TEST(store_app_page_says_when_the_details_cannot_be_loaded) {
+    Rig rig;
+    rig.release = "details";
+    std::string file = fixture("files/" + std::string(kCounterDetails));
+    file[file.size() / 2] ^= 1;
+    rig.replaced[kCounterDetails] = file;
+    rig.open();
+    CHECK(rig.tap("Counter"));
+    app::store::AppHeader* header = rig.header();
+    CHECK(header != nullptr);
+    if (header == nullptr) return;
+    CHECK_EQ(header->content().status, std::string("The description cannot be loaded."));
+    CHECK(header->content().description.empty());
+    CHECK_EQ(rig.action(), std::string("Get"));
+}
+
+// A catalog from before subtitles and details: the row shows the version and
+// size, and the page asks for nothing more.
+TEST(store_app_page_of_a_catalog_without_details) {
+    Rig rig;
+    rig.open();
+    CHECK(rig.row("Counter") != nullptr && rig.row("Counter")->subtitle == "1.0.0 · 3 KB");
+    CHECK(rig.tap("Counter"));
+    app::store::AppHeader* header = rig.header();
+    CHECK(header != nullptr);
+    if (header == nullptr) return;
+    CHECK(header->content().subtitle.empty());
+    CHECK(header->content().status.empty());
+    CHECK(header->content().description.empty());
+    CHECK_EQ(header->content().facts[0].second, std::string("1.0.0"));
+    CHECK_EQ(rig.fetched(kCounterDetails), 0);
+}
+
+// The download's ring on the page cancels it, as the row's does.
+TEST(store_app_page_action_shows_the_download_and_cancels_it) {
+    Rig rig;
+    rig.open();
+    CHECK(rig.tap("Counter"));
+    host::holdWorkers(true);
+    CHECK(rig.tapAction());
+    CHECK_EQ(rig.action(), std::string("<ring>"));
+    CHECK(rig.tapAction());
+    host::runHeldWorker();
+    rig.run(600);
+    CHECK(st::snapshot().failure == st::Failure::Cancelled);
+    CHECK(st::installed().empty());
+    CHECK_EQ(rig.action(), std::string("Get"));
+    CHECK_EQ(rig.header() != nullptr ? rig.header()->content().note : "", std::string("Cancelled."));
+}
+
 TEST(store_app_offers_to_try_again_when_offline) {
     Rig rig;
     rig.online = false;
@@ -382,7 +499,7 @@ TEST(store_app_keeps_an_app_page_through_its_route) {
     app::store::openRoute(rig.nav, route.c_str());
     rig.run(600);
     CHECK_EQ(rig.nav.depth(), 2u);
-    CHECK(rig.has("Install"));
+    CHECK_EQ(rig.action(), std::string("Get"));
     app::store::openRoute(rig.nav, "app/");  // no id: left where it is
     CHECK_EQ(rig.nav.depth(), 2u);
 }
@@ -426,4 +543,81 @@ TEST(assistant_lists_installs_and_removes_store_apps) {
     rig.run(600);
     CHECK(st::installed().empty());
     CHECK(call("self.store.remove", "example.counter").starts_with("!No app"));
+}
+
+
+// The assistant's list carries the subtitle when the catalog gives one.
+TEST(assistant_store_list_has_the_subtitle) {
+    Rig rig;
+    rig.release = "details";
+    svc::mcp::addDeviceTools();
+    core::Json request = core::Json::object();
+    request.set("jsonrpc", "2.0").set("id", 1).set("method", "tools/call")
+        .set("params", core::Json::object().set("name", "self.store.list"));
+    std::string text = svc::mcp::handle(request)["result"]["content"][0]["text"].asString();
+    if (text.starts_with("The store's list is being fetched")) {
+        rig.run(600);
+        text = svc::mcp::handle(request)["result"]["content"][0]["text"].asString();
+    }
+    core::Json list = core::Json::parse(text);
+    CHECK_EQ(list["apps"][0]["subtitle_en"].asString(), std::string("Tap to count"));
+    CHECK_EQ(list["apps"][0]["subtitle_zh"].asString(), std::string("点一下加一"));
+}
+
+// A page closed while its details are on the way leaves that one fetch; the
+// page opened again asks once it has ended, not alongside it.
+TEST(store_app_page_fetches_one_details_file_at_a_time) {
+    Rig rig;
+    rig.release = "details";
+    rig.open();
+    host::holdWorkers(true);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(rig.tap("Counter"));
+        rig.nav.pop(false);
+        rig.run(100);
+    }
+    CHECK(rig.tap("Counter"));
+    CHECK_EQ(rig.fetched(kCounterDetails), 0);  // held: none has run yet
+    host::runHeldWorker();
+    rig.run(200);
+    CHECK_EQ(rig.fetched(kCounterDetails), 1);
+    host::runHeldWorker();  // the open page's own, asked for once the first ended
+    rig.run(600);
+    CHECK_EQ(rig.fetched(kCounterDetails), 2);
+    host::runHeldWorker();  // nothing else was queued for the pages closed before
+    rig.run(200);
+    CHECK_EQ(rig.fetched(kCounterDetails), 2);
+    host::holdWorkers(false);
+    CHECK(rig.header() != nullptr && rig.header()->content().status.empty());
+}
+
+// A press on the page's action that becomes another action before release
+// (Open turning into Update as a check brings a newer version) runs neither;
+// one that stays the same action survives the reload.
+TEST(store_app_page_action_press_does_not_run_a_changed_action) {
+    app::store::AppHeader header;
+    uitest::Stage stage;
+    stage.root.add(&header);
+    std::string log;
+    auto content = [&](const char* title) {
+        app::store::AppHeader::Content c;
+        c.action = ui::Accessory::button(title, true, [&log, title] { log += title; });
+        return c;
+    };
+    header.set(content("Open"));
+    header.frame = {0, 0, 400, header.heightFor(400)};
+    stage.layout();
+    core::Point at = uitest::centre(header.actionView()->screenFrame());
+    stage.finger.down(at.x, at.y);
+    header.set(content("Open"));
+    stage.layout();
+    stage.finger.up();
+    CHECK_EQ(log, std::string("Open"));
+
+    log.clear();
+    stage.finger.down(at.x, at.y);
+    header.set(content("Update"));
+    stage.layout();
+    stage.finger.up();
+    CHECK_EQ(log, std::string(""));
 }

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -129,6 +130,126 @@ TEST(store_catalog_bounds_its_lists) {
         revoked += std::string(i == 0 ? "" : ",") + "{\"id\":\"example.old\",\"version\":\"1.0." + std::to_string(i) + "\"}";
     }
     CHECK(!store::parseCatalog(catalogWith("{\"id\":\"example.old\",\"version\":\"1.0.0\"}", revoked), catalog, error));
+}
+
+// tests/fixtures/store/details: the same package published with the
+// sdk/examples/counter/store.json beside it (serial 3000): a subtitle in the
+// listing and details.json under its extras.
+TEST(store_catalog_reads_the_subtitle_and_the_details_file) {
+    store::Catalog catalog;
+    std::string error;
+    const std::string text = fixture("details/catalog.json");
+    CHECK(store::verifySignature(text, fixture("details/catalog.sig")));
+    CHECK(store::parseCatalog(text, catalog, error));
+    const store::Listing* counter = catalog.find("example.counter");
+    CHECK(counter != nullptr);
+    if (counter == nullptr) return;
+    CHECK_EQ(counter->subtitleZh, std::string("点一下加一"));
+    CHECK_EQ(counter->subtitleEn, std::string("Tap to count"));
+    const std::string details = fixture("files/example.counter-1.0.0-details.json");
+    CHECK_EQ(counter->details.size, static_cast<uint32_t>(details.size()));
+    CHECK_EQ(counter->bytes(), uint32_t{102 + 129 + 1990});  // the package alone
+
+    // The catalog without either is the one before them: nothing to show.
+    CHECK(store::parseCatalog(fixture("catalog.json"), catalog, error));
+    CHECK(catalog.apps[0].subtitleEn.empty() && catalog.apps[0].subtitleZh.empty());
+    CHECK_EQ(catalog.apps[0].details.size, uint32_t{0});
+}
+
+// What firmware from before subtitle and extras refuses (readListing in
+// 110c465): a listing whose files are not exactly the three. What it passes
+// over: any other key. The publisher keeps details.json out of files for this.
+TEST(store_catalog_extras_stay_out_of_files_and_unknown_keys_pass) {
+    store::Catalog catalog;
+    std::string error;
+    const std::string text = fixture("details/catalog.json");
+    CHECK(text.find("\"files\":{\"manifest.json\"") != std::string::npos);
+    size_t files = text.find("\"files\":");
+    size_t extras = text.find("\"extras\":");
+    CHECK(files != std::string::npos && extras > files);
+    CHECK(text.substr(files, extras - files).find("details.json") == std::string::npos);
+
+    // Keys this firmware does not know, in the listing and in extras.
+    auto with = [&](const std::string& from, const std::string& to) {
+        std::string changed = text;
+        size_t at = changed.find(from);
+        CHECK(at != std::string::npos);
+        return changed.replace(at, from.size(), to);
+    };
+    CHECK(store::parseCatalog(with("\"extras\":{", "\"featured\":true,\"extras\":{\"shot-1.pbm\":{\"size\":15000,\"sha256\":\"00\"},"),
+                              catalog, error));
+    CHECK_EQ(catalog.apps[0].details.size, uint32_t{374});
+}
+
+TEST(store_catalog_refuses_a_bad_subtitle_or_details_file) {
+    store::Catalog catalog;
+    std::string error;
+    const std::string text = fixture("details/catalog.json");
+    auto with = [&](const std::string& from, const std::string& to) {
+        std::string changed = text;
+        size_t at = changed.find(from);
+        CHECK(at != std::string::npos);
+        return changed.replace(at, from.size(), to);
+    };
+    const std::string tooLong(store::kMaxSubtitleBytes + 1, 'x');
+    const std::pair<std::string, std::string> bad[] = {
+        {"\"en\":\"Tap to count\"", "\"en\":\"" + tooLong + "\""},
+        {"\"en\":\"Tap to count\"", "\"en\":\"\""},
+        {"\"subtitle\":{\"zh\":\"点一下加一\",\"en\":\"Tap to count\"}", "\"subtitle\":{\"zh\":\"点一下加一\"}"},
+        {"\"subtitle\":{", "\"subtitle\":7,\"x\":{"},
+        {"\"extras\":{\"details.json\"", "\"extras\":[],\"x\":{\"details.json\""},
+        {"\"size\":374", "\"size\":0"},
+        {"\"size\":374", "\"size\":" + std::to_string(store::kMaxDetailsBytes + 1)},
+        {"ffa2453e481af58d03a7ded6486fc10d665191988782408b5cd35dc624bf5954", "ffa2"},
+    };
+    for (const auto& [from, to] : bad) {
+        error.clear();
+        CHECK(!store::parseCatalog(with(from, to), catalog, error));
+        CHECK(!error.empty());
+    }
+    std::string ok = with("\"size\":374", "\"size\":" + std::to_string(store::kMaxDetailsBytes));
+    CHECK(store::parseCatalog(ok, catalog, error));
+}
+
+TEST(store_details_are_parsed_by_language) {
+    store::Details details;
+    std::string error;
+    CHECK(store::parseDetails(fixture("files/example.counter-1.0.0-details.json"), details, error));
+    CHECK_EQ(details.whatsNew(true), std::string_view("第一个版本。"));
+    CHECK_EQ(details.whatsNew(false), std::string_view("The first version."));
+    CHECK(details.description(true).starts_with("最小的示例应用"));
+    CHECK(details.description(false).starts_with("The smallest example app"));
+
+    // Either part may be left out; zh falls back to en, as a name does.
+    CHECK(store::parseDetails(R"({"description":{"en":"Only English"}})", details, error));
+    CHECK_EQ(details.description(true), std::string_view("Only English"));
+    CHECK(details.whatsNew(false).empty());
+    CHECK(store::parseDetails("{}", details, error));
+    CHECK(details.description(false).empty());
+
+    // A move keeps the texts in their block.
+    CHECK(store::parseDetails(R"({"whats_new":{"en":"New","zh":"新"}})", details, error));
+    const char* block = details.whatsNew(true).data();
+    store::Details moved = std::move(details);
+    CHECK(moved.whatsNew(true).data() == block);
+    CHECK_EQ(moved.whatsNew(true), std::string_view("新"));
+
+    const std::string most(store::kMaxDescriptionBytes, 'x');
+    CHECK(store::parseDetails(R"({"description":{"en":")" + most + "\"}}", details, error));
+    const std::string bad[] = {
+        "not json",
+        "[]",
+        R"({"description":"text"})",
+        R"({"description":{"zh":"只有中文"}})",
+        R"({"whats_new":{"en":""}})",
+        R"({"description":{"en":")" + most + "x\"}}",
+        R"({"whats_new":{"en":")" + std::string(store::kMaxWhatsNewBytes + 1, 'x') + "\"}}",
+    };
+    for (const std::string& text : bad) {
+        error.clear();
+        CHECK(!store::parseDetails(text, details, error));
+        CHECK(!error.empty());
+    }
 }
 
 // --- The store: install, update, revoke, remove -----------------------------
@@ -486,4 +607,41 @@ TEST(store_operations_can_be_cancelled) {
     CHECK(store::remove("example.other"));
     run(0);
     CHECK(store::snapshot().failure == store::Failure::NotListed);
+}
+
+// An app's details come from the file the catalog lists for it, checked
+// against its SHA-256, and are never asked for when it lists none.
+TEST(store_fetches_details_as_the_catalog_lists_them) {
+    Device device;
+    device.release = "details";
+    CHECK(device.refresh() == store::Failure::None);
+    const store::Snapshot s = store::snapshot();
+    const store::Listing* counter = s.catalog.find("example.counter");
+    CHECK(counter != nullptr);
+    if (counter == nullptr) return;
+    std::shared_ptr<const store::Details> got;
+    int calls = 0;
+    auto fetch = [&](const store::Listing& listing) {
+        store::fetchDetails(listing, [&](std::shared_ptr<const store::Details> details) {
+            ++calls;
+            got = std::move(details);
+        });
+        run(0);
+    };
+    fetch(*counter);
+    CHECK_EQ(calls, 1);
+    CHECK(got != nullptr && got->whatsNew(false) == "The first version.");
+
+    device.replaced["example.counter-1.0.0-details.json"] = std::string(counter->details.size, ' ');
+    fetch(*counter);
+    CHECK_EQ(calls, 2);
+    CHECK(got == nullptr);  // the right size, not the catalog's bytes
+
+    store::Listing without = *counter;
+    without.details = {};
+    size_t before = device.requests.size();
+    fetch(without);
+    CHECK_EQ(calls, 3);
+    CHECK(got == nullptr);
+    CHECK_EQ(device.requests.size(), before);
 }

@@ -5,13 +5,22 @@
                            [--out build/store] [PACKAGE_DIR...]
 
 Each PACKAGE_DIR holds manifest.json, app.wasm and icon.pbm, as /data/apps does
-(sdk/examples/counter after tools/build_wasm.sh). The output directory gets:
+(sdk/examples/counter after tools/build_wasm.sh), and may hold store.json, what
+the Store shows of the app beyond its package, each a text by language tag
+with "en" required, as the manifest's name:
 
-    catalog.json                  what the store offers
+    {"subtitle": {...}, "description": {...}, "whats_new": {...}}   all optional
+
+The output directory gets:
+
+    catalog.json                  what the store offers; an app's subtitle is in it
     catalog.sig                   ECDSA P-256 over the exact bytes of catalog.json:
                                   r then s, 32 bytes each (not DER)
     <id>-<version>-<file>         each package file, named so all fit in one flat
                                   release (GitHub release assets have no folders)
+    <id>-<version>-details.json   the description and what is new, when store.json
+                                  has either; the catalog lists its size and SHA-256
+                                  under the app's "extras"
 
 Upload them as the assets of the release tagged "store", where the firmware looks:
 
@@ -86,7 +95,12 @@ CATALOG = "main/svc/store_catalog.h"
 FILES = {"manifest.json": cpp_constant(MANIFEST, "kMaxAppManifestBytes"),
          "app.wasm": cpp_constant(MANIFEST, "kMaxAppModuleBytes"),
          "icon.pbm": cpp_constant(MANIFEST, "kMaxAppIconBytes")}
-# The rules of core::validAppId, validAppVersion and readAppName (core/app_manifest.cpp).
+DETAILS = "details.json"  # kDetailsFile
+# What store.json may hold: where each text goes, and its limit in bytes.
+STORE_TEXTS = {"subtitle": cpp_constant(CATALOG, "kMaxSubtitleBytes"),
+               "description": cpp_constant(CATALOG, "kMaxDescriptionBytes"),
+               "whats_new": cpp_constant(CATALOG, "kMaxWhatsNewBytes")}
+# The rules of core::validAppId, validAppVersion and readLocalized (core/app_manifest.cpp).
 PART = r"[a-z0-9-]+"
 VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 LANGUAGE_TAG = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{1,8})*")
@@ -106,6 +120,34 @@ def check_id(app_id, where):
 def check_version(version, where):
     check(isinstance(version, str) and VERSION.fullmatch(version),
           f"{where}: version {version!r} is not MAJOR.MINOR.PATCH")
+
+
+def check_texts(texts, most, what):
+    """A text map as core::readLocalized reads one: language tags to 1 to `most` bytes, with "en"."""
+    check(isinstance(texts, dict) and "en" in texts
+          and all(LANGUAGE_TAG.fullmatch(tag) and isinstance(text, str) and 1 <= len(text.encode()) <= most
+                  for tag, text in texts.items()),
+          f"{what} must map language tags to 1 to {most} bytes, with \"en\"")
+
+
+def store_texts(directory):
+    """The subtitle (or None) and the bytes of details.json (or None) from the package's store.json."""
+    path = os.path.join(directory, "store.json")
+    if not os.path.exists(path):
+        return None, None
+    with open(path, "rb") as f:
+        texts = json.loads(f.read())
+    check(isinstance(texts, dict) and set(texts) <= set(STORE_TEXTS),
+          f"{path}: an object of {', '.join(STORE_TEXTS)} only")
+    for key, value in texts.items():
+        check_texts(value, STORE_TEXTS[key], f"{path}: {key}")
+    details = {key: texts[key] for key in ("description", "whats_new") if key in texts}
+    if not details:
+        return texts.get("subtitle"), None
+    data = json.dumps(details, ensure_ascii=False, separators=(",", ":")).encode()
+    most = cpp_constant(CATALOG, "kMaxDetailsBytes")
+    check(len(data) <= most, f"{path}: {DETAILS} would be {len(data)} bytes, over kMaxDetailsBytes ({most})")
+    return texts.get("subtitle"), data
 
 
 def uleb(data, at):
@@ -153,8 +195,13 @@ def import_level(module):
     return level
 
 
+def ref(data):
+    """How the catalog names a file: its size and SHA-256."""
+    return {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
 def package(directory):
-    """The listing of the package in `directory`, and its files' bytes."""
+    """The listing of the package in `directory`, and the bytes of each file published for it."""
     files = {}
     for name, most in FILES.items():
         with open(os.path.join(directory, name), "rb") as f:
@@ -166,11 +213,7 @@ def package(directory):
     check_version(entry["version"], directory)
     check(type(entry["api"]) is int and 1 <= entry["api"] <= cpp_constant(CATALOG, "kMaxApi"),
           f"{directory}: api {entry['api']!r} out of range")
-    name, most = entry["name"], cpp_constant(MANIFEST, "kMaxAppNameBytes")
-    check(isinstance(name, dict) and "en" in name
-          and all(LANGUAGE_TAG.fullmatch(tag) and isinstance(label, str) and 1 <= len(label.encode()) <= most
-                  for tag, label in name.items()),
-          f"{directory}: name must map language tags to 1 to {most} bytes, with \"en\"")
+    check_texts(entry["name"], cpp_constant(MANIFEST, "kMaxAppNameBytes"), f"{directory}: name")
     needs = import_level(files["app.wasm"])
     check(type(entry["api"]) is not int or entry["api"] >= needs,
           f"{directory}: app.wasm imports API level {needs} but the manifest says api {entry['api']}")
@@ -181,13 +224,20 @@ def package(directory):
                                      and 1 <= screen <= cpp_constant(MANIFEST, "kMaxAppRouteScreen")
                                      for r, screen in routes.items())),
           f"{directory}: routes need api 2 and must map up to {route_max} names to screens (core::readAppRoutes)")
-    entry["files"] = {n: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()} for n, data in files.items()}
+    subtitle, details = store_texts(directory)
+    if subtitle is not None:
+        entry["subtitle"] = subtitle
+    entry["files"] = {n: ref(data) for n, data in files.items()}
+    # Never under "files": firmware before extras refuses a listing without exactly three.
+    if details is not None:
+        entry["extras"] = {DETAILS: ref(details)}
+        files = {**files, DETAILS: details}
     return entry, files
 
 
 def output_name(name):
     """Whether `name` is a file this script writes."""
-    return name in ("catalog.json", "catalog.sig") or any(name.endswith("-" + f) for f in FILES)
+    return name in ("catalog.json", "catalog.sig") or any(name.endswith("-" + f) for f in [*FILES, DETAILS])
 
 
 def main():

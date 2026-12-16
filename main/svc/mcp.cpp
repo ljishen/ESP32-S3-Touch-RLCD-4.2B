@@ -326,6 +326,7 @@ Result storeList(const Json& args) {
         Json app = Json::object();
         app.set("id", listing.id).set("name_zh", listing.nameZh).set("name_en", listing.nameEn)
             .set("version", listing.version).set("installed_version", have != nullptr ? Json(have->version) : Json());
+        if (!listing.subtitleEn.empty()) app.set("subtitle_zh", listing.subtitleZh).set("subtitle_en", listing.subtitleEn);
         if (listing.api > core::kAppApiLevel) app.set("needs_newer_system", true);
         apps.push(app);
     }
@@ -493,8 +494,8 @@ void addDeviceTools() {
                  {"automatic", Json::object().set("type", "boolean")}}),
          weatherSetLocation});
     add({"self.store.list",
-         "List the apps in the app store (商店): each with its id, names, version and the installed version "
-         "(null when not installed), then the apps installed from it that it no longer lists. It lists "
+         "List the apps in the app store (商店): each with its id, names, a one-line subtitle when it has one, "
+         "version and the installed version (null when not installed), then the apps installed from it that it no longer lists. It lists "
          "up to " + std::to_string(kStoreListPage) + " apps; when there are more, more_from is the from that lists the next ones.",
          schema({{"from", integer(0, static_cast<int>(store::kMaxCatalogApps))}}), storeList});
     add({"self.store.show", "Show an app's page in the store app, by its id from self.store.list.",

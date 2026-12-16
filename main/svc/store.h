@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -94,6 +95,9 @@ bool remove(const std::string& id);   // and what it saved (svc/appdata.h)
 // included) and then for at most a connection's timeout. It is no operation:
 // one running neither waits for it nor cancels it.
 void fetchIcon(const Listing& listing, std::function<void(std::string)> done);
+// The listing's details.json, fetched, checked and parsed as fetchIcon fetches
+// an icon; null when that failed or the listing has none.
+void fetchDetails(const Listing& listing, std::function<void(std::shared_ptr<const Details>)> done);
 // Stops a download at its next chunk or pause; the operation ends Cancelled
 // with nothing installed. Writing to /data, once begun, is not stopped.
 void cancel();

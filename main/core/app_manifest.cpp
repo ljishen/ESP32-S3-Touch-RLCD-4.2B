@@ -26,8 +26,8 @@ bool pbmNumber(std::string_view file, size_t& i, int& out) {
     return i > start;
 }
 
-bool validName(const Json& name) {
-    return name.isString() && !name.asString().empty() && name.asString().size() <= kMaxAppNameBytes;
+bool validText(const Json& text, size_t maxBytes) {
+    return text.isString() && !text.asString().empty() && text.asString().size() <= maxBytes;
 }
 
 // A language tag as BCP 47 spells one: a 2- or 3-letter language in lower
@@ -110,24 +110,27 @@ bool validAppVersion(std::string_view version) {
     return parts == 2 && digits > 0;
 }
 
-// name: the label under the icon by language tag. "en" is required and is
-// shown for any language the map lacks. The Chinese label comes from "zh", else
-// from a Simplified Chinese tag (simplifiedChineseRank); other tags are checked
-// and kept out of the table.
-bool readAppName(const Json& name, std::string& zh, std::string& en) {
-    if (!name.isObject() || !validName(name["en"])) return false;
+// "en" is shown for any language the map lacks. The Chinese text comes from
+// "zh", else from a Simplified Chinese tag (simplifiedChineseRank); other tags
+// are checked and kept out of the table.
+bool readLocalized(const Json& texts, size_t maxBytes, std::string& zh, std::string& en) {
+    if (!texts.isObject() || !validText(texts["en"], maxBytes)) return false;
     int best = -1;
-    for (const auto& [tag, label] : name.members()) {
-        if (!validLanguageTag(tag) || !validName(label)) return false;
+    for (const auto& [tag, label] : texts.members()) {
+        if (!validLanguageTag(tag) || !validText(label, maxBytes)) return false;
         int rank = simplifiedChineseRank(tag);
         if (rank >= 0 && (best < 0 || rank < best)) {
             best = rank;
             zh = label.asString();
         }
     }
-    en = name["en"].asString();
+    en = texts["en"].asString();
     if (best < 0) zh = en;
     return true;
+}
+
+bool readAppName(const Json& name, std::string& zh, std::string& en) {
+    return readLocalized(name, kMaxAppNameBytes, zh, en);
 }
 
 bool readAppRoutes(const Json& routes, AppRoutes& out) {

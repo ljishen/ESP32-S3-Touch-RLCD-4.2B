@@ -154,6 +154,14 @@ public:
         invalidate();
     }
 
+    // Made a spare by a reload. A touch it is tracking still reaches it, so it
+    // forgets the row's actions: a press that began on the row it was ends
+    // without running what that row did (or what the row now in its place does).
+    void retire() {
+        row_ = {};
+        press_.cancel();
+    }
+
     bool wantsTouch() const override { return row_.onTap || row_.onDelete; }
     bool locksTouch() const override { return swiping_; }
     bool open() const { return swipe_.target() > 0; }
@@ -367,6 +375,14 @@ void ListView::attach(ScrollView& scroll) {
     scroll.alwaysBounces = true;
 }
 
+void ListView::setHeader(View* header, std::function<int(int)> heightFor) {
+    if (header_ != nullptr) remove(header_);
+    header_ = header;
+    headerHeight_ = std::move(heightFor);
+    if (header_ != nullptr) add(header_);
+    reload();
+}
+
 void ListView::setBottomPadding(int padding) {
     if (padding == bottomPadding_) return;
     bottomPadding_ = padding;
@@ -409,6 +425,11 @@ void ListView::arrange() {
     cards_.clear();
     size_t index = 0;
     int y = m::kListTopPadding;
+    if (header_ != nullptr) {
+        header_->frame = {0, 0, width_, headerHeight_ ? headerHeight_(width_) : header_->frame.h};
+        header_->invalidate();
+        y = header_->frame.h;
+    }
     for (auto& section : b.sections_) {
         if (!cards_.empty()) y += m::kSectionGap;
         Card card;
@@ -444,7 +465,10 @@ void ListView::arrange() {
     // Spare row views are kept hidden, not destroyed: one of them may be the row
     // whose callback asked for this reload.
     rowCount_ = index;
-    for (; index < rows_.size(); ++index) rows_[index]->hidden = true;
+    for (; index < rows_.size(); ++index) {
+        if (!rows_[index]->hidden) rows_[index]->retire();
+        rows_[index]->hidden = true;
+    }
 
     height_ = y + bottomPadding_;
     frame = {0, 0, width_, height_};
