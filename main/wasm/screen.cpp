@@ -421,7 +421,7 @@ std::unique_ptr<ui::Screen> makeRoot(std::shared_ptr<const Package> package) {
             if (!compiled->error.empty() || gLaunches != launch) return;
             compiled->app = App::compile(std::move(compiled->bytes), compiled->error);
         },
-        [session, compiled, dataEpoch = svc::appdata::epoch(package->id)] {
+        [session, compiled, dataEpoch = svc::appdata::open(package->id)] {
             // Destroyed here, on the UI thread, if the user has left meanwhile.
             std::unique_ptr<App> app = std::move(compiled->app);
             if (session->root == nullptr || gCurrent.lock() != session) return;

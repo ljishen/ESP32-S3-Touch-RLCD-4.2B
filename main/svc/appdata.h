@@ -14,13 +14,15 @@ namespace svc::appdata {
 
 inline constexpr const char* kAppDataDir = "/data/appdata";
 
-// Moves on at each erase(): a running app saves with the epoch it had when it
-// was opened, so an app removed while it runs cannot write its data back.
-uint32_t epoch(const std::string& id);
+// Called when the app is opened. Returns its epoch, which moves on at each erase(): a
+// running app saves with the one it got here, so an app removed while it runs cannot
+// write its data back. Also has the room for its saves measured.
+uint32_t open(const std::string& id);
 // Replaces the app's saved data; false, and nothing saved, when `epoch` is
-// not the current one. A save made while an earlier one is still being
-// written replaces it before it is written. A write that fails keeps the data
-// in memory, where load() finds it, until the next save is written.
+// not the current one or /data had no room for it when the app was opened or
+// last saved. A save made while an earlier one is still being written replaces
+// it before it is written. A write that fails keeps the data in memory, where
+// load() finds it, until the next save is written.
 bool save(const std::string& id, std::vector<uint8_t> data, uint32_t epoch);
 // The newest data saved. False when there is none.
 bool load(const std::string& id, std::vector<uint8_t>& out);

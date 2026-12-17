@@ -363,8 +363,7 @@ TEST(wasm_loading_row_waits_for_a_slow_compile) {
     host::advance(100);
     sys::runPending();
     CHECK_EQ(titles(*root), std::string("正在载入…|"));
-    CHECK_EQ(host::heldWorkers(), size_t{1});
-    host::runHeldWorker();
+    while (host::heldWorkers() > 0) host::runHeldWorker();
     sys::runPending();
     CHECK_EQ(titles(*root).rfind("计数|", 0), size_t{0});
     host::holdWorkers(false);

@@ -12,6 +12,7 @@
 
 #include "core/l10n.h"
 #include "gfx/icons.h"
+#include "hal/storage.h"
 #include "platform/host/host.h"
 #include "svc/appdata.h"
 #include "svc/settings.h"
@@ -253,8 +254,8 @@ TEST(appdata_keeps_the_newer_whole_file) {
     host::setStorageRoot(root);
     std::vector<uint8_t> out;
     CHECK(!svc::appdata::load("a.b", out));
-    CHECK(svc::appdata::save("a.b", {1, 2, 3}, svc::appdata::epoch("a.b")));
-    CHECK(svc::appdata::save("a.b", {4, 5}, svc::appdata::epoch("a.b")));
+    CHECK(svc::appdata::save("a.b", {1, 2, 3}, svc::appdata::open("a.b")));
+    CHECK(svc::appdata::save("a.b", {4, 5}, svc::appdata::open("a.b")));
     CHECK(svc::appdata::load("a.b", out) && out == std::vector<uint8_t>({4, 5}));
     // The newer file cut short: the older one is read.
     std::string dir = root + "/data/appdata/a.b";
@@ -262,14 +263,14 @@ TEST(appdata_keeps_the_newer_whole_file) {
     stdfs::resize_file(newer, 17);
     CHECK(svc::appdata::load("a.b", out) && out == std::vector<uint8_t>({1, 2, 3}));
     // The next save goes over the broken one.
-    CHECK(svc::appdata::save("a.b", {6}, svc::appdata::epoch("a.b")));
+    CHECK(svc::appdata::save("a.b", {6}, svc::appdata::open("a.b")));
     CHECK(svc::appdata::load("a.b", out) && out == std::vector<uint8_t>({6}));
 
     // A save not yet written is dropped by erase, and never lands afterwards.
     host::holdWorkers(true);
-    CHECK(svc::appdata::save("a.b", {7}, svc::appdata::epoch("a.b")));
+    CHECK(svc::appdata::save("a.b", {7}, svc::appdata::open("a.b")));
     CHECK(svc::appdata::load("a.b", out) && out == std::vector<uint8_t>({7}));
-    uint32_t before = svc::appdata::epoch("a.b");
+    uint32_t before = svc::appdata::open("a.b");
     svc::appdata::erase("a.b");
     CHECK(!svc::appdata::load("a.b", out));
     // An app still running from before saves nothing more.
@@ -278,6 +279,40 @@ TEST(appdata_keeps_the_newer_whole_file) {
     host::holdWorkers(false);
     CHECK(!svc::appdata::load("a.b", out));
     CHECK(!stdfs::exists(dir));
+    std::error_code ec;
+    stdfs::remove_all(root, ec);
+}
+
+TEST(appdata_refuses_a_save_that_has_no_room) {
+    std::string pattern = (stdfs::temp_directory_path() / "appdata-XXXXXX").string();
+    std::string root = mkdtemp(pattern.data());
+    host::reset();
+    host::setStorageRoot(root);
+    stdfs::create_directories(root + "/data");
+    const uint32_t epoch = svc::appdata::open("a.b");
+    auto leave = [&](uint64_t bytes) {  // of the 2 MB the host gives /data
+        stdfs::remove(root + "/data/full");
+        hal::fs::Space space{};
+        CHECK(hal::fs::space("/data", space));
+        std::ofstream(root + "/data/full").close();
+        stdfs::resize_file(root + "/data/full", space.freeBytes - bytes);
+        svc::appdata::open("a.b");  // measures again
+    };
+    std::vector<uint8_t> out;
+    leave(8192);  // a file and its directories take three clusters
+    CHECK(!svc::appdata::save("a.b", {1}, epoch));
+    CHECK(!svc::appdata::load("a.b", out));
+    leave(12288);
+    CHECK(svc::appdata::save("a.b", {1}, epoch));
+    leave(0);
+    CHECK(!svc::appdata::save("a.b", {2}, epoch));  // the second file needs a cluster of its own
+    CHECK(svc::appdata::load("a.b", out) && out == std::vector<uint8_t>({1}));
+    leave(4096);
+    CHECK(svc::appdata::save("a.b", {3}, epoch));
+    leave(0);
+    CHECK(svc::appdata::save("a.b", {4}, epoch));  // over the older file
+    CHECK(!svc::appdata::save("a.b", std::vector<uint8_t>(5000), epoch));
+    CHECK(svc::appdata::load("a.b", out) && out == std::vector<uint8_t>({4}));
     std::error_code ec;
     stdfs::remove_all(root, ec);
 }

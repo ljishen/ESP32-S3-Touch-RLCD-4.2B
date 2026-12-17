@@ -170,9 +170,10 @@ int rlcd_input_n(int tag, const char* title, int title_len, const char* text, in
 RLCD_IMPORT("rlcd_ui_v2", "answer_text") int rlcd_answer_text(char* out, int capacity);
 
 /* Level 2, rlcd_sys_v2. Saved data is one block of at most
- * RLCD_MIN_SAVE_BYTES, replaced whole by each save (1 when kept, 0 when too
- * large) and kept on the device while the app is installed. rlcd_load copies
- * at most `capacity` bytes and returns the size saved, or -1 when nothing is.
+ * RLCD_MIN_SAVE_BYTES, replaced whole by each save (1 when taken; 0 when too
+ * large or the device's storage is full, and the last save stays) and kept on
+ * the device while the app is installed. rlcd_load copies at most `capacity`
+ * bytes and returns the size saved, or -1 when nothing is.
  * Save once when something changed: an app that saves and loads more than
  * RLCD_MIN_STORAGE_CALLS times in one call may be stopped. */
 RLCD_IMPORT("rlcd_sys_v2", "save") int rlcd_save(const void* data, int len);

@@ -3,6 +3,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -30,6 +31,7 @@ struct Entry {
     bool pending = false;  // latest waits for a writer
     bool writing = false;  // a worker is writing this app's saves
     uint32_t epoch = 0;    // erase() moves it on, so a write taken before it is dropped
+    size_t room = SIZE_MAX;  // roomFor() when last asked, on a worker: it waits for the flash
 };
 
 std::mutex gMutex;  // the entries
@@ -62,6 +64,27 @@ bool readSlot(const std::string& id, int slot, std::vector<uint8_t>& data, uint3
     seq = get32(&bytes[4]);
     data.assign(bytes.begin() + kHeaderBytes, bytes.end());
     return true;
+}
+
+// The most bytes the app's next save may have for /data to hold it. A file takes whole
+// clusters, of one sector each (platform/esp32/storage.cpp); the save goes over the older
+// file, whose clusters it gets back, and the first one makes up to two directories.
+// gFiles held.
+size_t roomFor(const std::string& id) {
+    constexpr uint64_t kCluster = 4096;
+    uint64_t older = UINT64_MAX;
+    bool first = true;
+    for (int slot = 0; slot < 2; ++slot) {
+        struct stat info {};
+        const bool there = ::stat(hal::fs::path(fileOf(id, slot)).c_str(), &info) == 0;
+        older = std::min(older, there ? (static_cast<uint64_t>(info.st_size) + kCluster - 1) / kCluster : 0);
+        first = first && !there;
+    }
+    hal::fs::Space space{};
+    hal::fs::space("/data", space);
+    const uint64_t clusters = space.freeBytes / kCluster + older;
+    const uint64_t taken = first ? 2 : 0;
+    return clusters > taken ? static_cast<size_t>((clusters - taken) * kCluster - kHeaderBytes) : 0;
 }
 
 // The newer whole file: its slot (-1 for none), data and sequence number. gFiles held.
@@ -121,12 +144,21 @@ void drain(const std::string& id) {
         }
         failed = current && !write(id, *data);
         if (failed) std::fprintf(stderr, "appdata: %s not saved\n", id.c_str());
+        const size_t room = roomFor(id);
+        std::lock_guard lock(gMutex);
+        gEntries[id].room = room;
     }
 }
 
 }  // namespace
 
-uint32_t epoch(const std::string& id) {
+uint32_t open(const std::string& id) {
+    hal::worker([id] {
+        std::lock_guard files(gFiles);
+        const size_t room = roomFor(id);
+        std::lock_guard lock(gMutex);
+        gEntries[id].room = room;
+    });
     std::lock_guard lock(gMutex);
     return gEntries[id].epoch;
 }
@@ -135,7 +167,7 @@ bool save(const std::string& id, std::vector<uint8_t> data, uint32_t epoch) {
     {
         std::lock_guard lock(gMutex);
         Entry& e = gEntries[id];
-        if (e.epoch != epoch) return false;
+        if (e.epoch != epoch || data.size() > e.room) return false;
         e.latest = std::make_shared<const std::vector<uint8_t>>(std::move(data));
         e.pending = true;
         if (e.writing) return true;
