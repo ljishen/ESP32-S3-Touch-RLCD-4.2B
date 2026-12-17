@@ -5,8 +5,8 @@
 
 Installs tests/fixtures/wasm/canvas.wasm as example.canvas into a --storage
 directory of its own. Its screen 0 is a canvas: a square follows the last
-touch, a touch up in the bottom-right corner pushes a list screen. Captures go
-to build/host/shots/canvas/.
+touch, a touch up in the bottom-right corner pushes a list screen, whose row
+"again" pushes the canvas over it. Captures go to build/host/shots/canvas/.
 """
 import glob
 import json
@@ -34,6 +34,11 @@ def expect(sim, **want):
     for key, value in want.items():
         assert state[key] == value, f"{key}: expected {value!r}, got {state[key]!r} in {state}"
     return state
+
+
+def row(sim, title):
+    reply = sim.request("row " + title).split()
+    return int(reply[2]), int(reply[3])
 
 
 def install(storage):
@@ -81,7 +86,26 @@ def test_canvas(sim):
     sim.advance(600)
     expect(sim, screen="seen", statusBar=True)
     shot(sim, "pushed")
-    # The list does not guard: one pull goes back to the canvas.
+    # A canvas over the list guards going back as well. A stray pull back,
+    # then a stray pull up, each only shows a hint: the game stays.
+    sim.tap(*row(sim, "again"))
+    sim.advance(600)
+    expect(sim, statusBar=False, exitHint=False)
+    sim.swipe(2, 150, 300, 150, 200)
+    sim.advance(300)
+    expect(sim, scene="app", statusBar=False, exitHint=True)
+    shot(sim, "back-hint")
+    sim.swipe(200, 297, 200, 140, 200)
+    sim.advance(300)
+    expect(sim, scene="app", statusBar=False, exitHint=True)
+    sim.advance(2500)
+    # Two pulls back go back to the list, which does not guard: one pull goes
+    # back to the canvas under it.
+    sim.swipe(2, 150, 300, 150, 200)
+    sim.advance(300)
+    sim.swipe(2, 150, 300, 150, 200)
+    sim.advance(600)
+    expect(sim, screen="seen", statusBar=True)
     sim.swipe(2, 150, 300, 150, 200)
     sim.advance(600)
     expect(sim, statusBar=False, exitHint=False)

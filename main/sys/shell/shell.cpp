@@ -440,18 +440,23 @@ void Shell::setExitGuard(bool guarded) {
 }
 
 // True when a guarded game keeps this pull: the first shows the hint, and a
-// second while it shows goes through.
+// second from the same edge while it shows goes through. A pull from the
+// other edge is a first one for that edge: one stray swipe back must not let
+// a stray swipe up go Home.
 bool Shell::guardHolds(Edge edge) {
     if (!exitGuard_ || !inApp() || (edge != Edge::Bottom && edge != Edge::Left)) return false;
     // At the app's root there is nothing to go back to: no hint for that.
     if (edge == Edge::Left && (backStack() == nullptr || backStack()->depth() < 2)) return false;
+    bool back = edge == Edge::Left;
     if (exitHintTimer_ != 0) {
         sys::cancel(exitHintTimer_);
         exitHintTimer_ = 0;
-        syncScene();
-        return false;
+        if (exitHint_.back == back) {
+            syncScene();
+            return false;
+        }
     }
-    exitHint_.back = edge == Edge::Left;
+    exitHint_.back = back;
     exitHintTimer_ = sys::after(kExitHintMs, [this] {
         exitHintTimer_ = 0;
         syncScene();

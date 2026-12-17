@@ -2,8 +2,8 @@
  * 10 square at the last touch (20, 20 before one), a 1-pixel ink line
  * along the top, and a fill from far past the left edge that shows as x 0 to
  * 99 of the bottom 10 rows. A touch up in the bottom-right corner pushes screen 1, a list
- * of what the canvas saw; one in the top-right corner asks for a frame every
- * 2 beats. */
+ * of what the canvas saw, whose row "again" pushes the canvas over it; one in
+ * the top-right corner asks for a frame every 2 beats. */
 #include "rlcd.h"
 
 static int frames, last_ms, touches, phase = -1, tx = 20, ty = 20, slow;
@@ -21,8 +21,12 @@ RLCD_EXPORT("rlcd_build") void rlcd_build(int screen) {
     rlcd_row(0, "touches", rlcd_itoa(touches, digits), RLCD_NONE);
     rlcd_row(0, "phase", rlcd_itoa(phase, digits), RLCD_NONE);
     rlcd_row(0, "phases", phases, RLCD_NONE);
+    rlcd_row(1, "again", "", RLCD_CHEVRON);
 }
-RLCD_EXPORT("rlcd_event") void rlcd_event(int screen, int id, int value) { (void)screen, (void)id, (void)value; }
+RLCD_EXPORT("rlcd_event") void rlcd_event(int screen, int id, int value) {
+    (void)screen, (void)value;
+    if (id == 1) rlcd_push(0);
+}
 RLCD_EXPORT("rlcd_frame") void rlcd_frame(int screen, int ms) {
     (void)screen;
     ++frames;
