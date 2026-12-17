@@ -245,10 +245,15 @@ int rlcd_banner_n(const char* title, int title_len, const char* message, int mes
  *
  *   RLCD_EXPORT("rlcd_touch") void rlcd_touch(int screen, int phase, int x, int y)
  *
- * (optional) before the next frame, phase one of RLCD_TOUCH_*. A pull from the
- * bottom edge (Home) or the left (Back) is the system's. rlcd_frame and
- * rlcd_touch may navigate and ask questions as rlcd_event does. The screen
- * locks after the auto-lock time without a touch, as in any app. `flags` is 0. */
+ * (optional) before the next frame, phase one of RLCD_TOUCH_*: of the moves
+ * since the last frame only the last comes. A touch that begins while the
+ * canvas is covered or sliding does not come at all; one the canvas loses
+ * that way ends with RLCD_TOUCH_CANCEL before the next frame or touch it
+ * gets. A pull up from the bottom edge (Home), in from the left (Back) or
+ * down from the top-right corner (Control Center) is the system's.
+ * rlcd_frame and rlcd_touch may navigate and ask questions as rlcd_event does.
+ * The screen locks after the auto-lock time without a touch, as in any app.
+ * `flags` is 0. */
 enum { RLCD_TOUCH_DOWN = 0, RLCD_TOUCH_MOVE = 1, RLCD_TOUCH_UP = 2, RLCD_TOUCH_CANCEL = 3 };
 enum { RLCD_PAPER = 0, RLCD_INK = 1 };                                  /* colours */
 enum { RLCD_TEXT_SMALL = 0, RLCD_TEXT_BODY = 1, RLCD_TEXT_TITLE = 2 };  /* 12, 16 and 20 px */

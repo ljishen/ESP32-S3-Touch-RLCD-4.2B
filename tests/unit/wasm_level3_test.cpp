@@ -269,3 +269,39 @@ TEST(wasm_level3_canvas_draws_sprites) {
     rig.draw();
     CHECK(rig.canvas.get(13, 13));
 }
+
+TEST(wasm_level3_canvas_gets_the_last_move_before_a_frame) {
+    Rig rig;
+    rig.stage.finger.down(100, 100);
+    rig.stage.finger.move(50, 0, 10);
+    rig.stage.finger.up();
+    rig.run(sys::kFrameMs);
+    rig.stage.tap(380, 280);
+    rig.run(600);
+    // Down, one Move for the ten samples, Up, then the corner tap's Down and Up.
+    CHECK_EQ(rig.seen("touches"), std::string("5"));
+}
+
+TEST(wasm_level3_a_touch_the_canvas_loses_ends_with_a_cancel) {
+    Rig rig;
+    rig.stage.finger.down(100, 100);
+    // Something covers the canvas with the finger down: the rest of the touch
+    // is not the app's, and when the canvas is back a Cancel ends it.
+    rig.nav.push(std::make_unique<ui::ListScreen>("Cover"), false);
+    rig.stage.finger.move(50, 0, 5);
+    rig.stage.finger.up();
+    rig.nav.pop(false);
+    // Touched again before its first frame: the Cancel still comes first.
+    rig.stage.tap(300, 200);
+    rig.run(2 * sys::kFrameMs);
+    // A touch that begins while the canvas slides in is not the app's at all.
+    rig.nav.push(std::make_unique<ui::ListScreen>("Cover"), false);
+    rig.nav.pop(true);
+    rig.stage.tap(100, 100);
+    rig.stage.settle();
+    rig.run(2 * sys::kFrameMs);
+    rig.stage.tap(380, 280);
+    rig.run(600);
+    // Down, Cancel; the tap's Down and Up; the corner tap's Down and Up.
+    CHECK_EQ(rig.seen("phases"), std::string("030202"));
+}

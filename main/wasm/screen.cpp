@@ -305,14 +305,15 @@ private:
     sys::TimerId frames_ = 0;    // the next frame
     uint32_t lastFrameMs_ = 0;   // 0 before the first frame since the screen appeared
     bool hidBar_ = false;        // this screen hid the status bar
+    std::optional<core::Point> pendingMove_;  // the last move not yet sent
+    bool touching_ = false;    // the app has a touch's Down and not its end
+    bool cancelOwed_ = false;  // the app has a touch the canvas lost
+    core::Point lastTouch_;    // of the app's touch, the last event it was given or is owed
 
     void makeCanvas() {
         if (canvas_ != nullptr) return;
-        canvas_ = std::make_unique<CanvasView>([this](TouchPhase phase, core::Point at) {
-            App* app = s_->app.get();
-            if (app == nullptr || app->stopped()) return;
-            handle(app->touch(screen_, static_cast<int32_t>(phase), at.x, at.y));
-        }, *s_->app);
+        canvas_ = std::make_unique<CanvasView>([this](TouchPhase phase, core::Point at) { touch(phase, at); },
+                                               *s_->app);
         add(canvas_.get());
         navBarHidden = true;
         setNeedsLayout();
@@ -336,8 +337,56 @@ private:
         // Up to kMaxDrawCalls and their texts in PSRAM, on each of up to kMaxDepth
         // screens: a hidden one keeps only what it shows.
         next_ = {};
+        pendingMove_.reset();
+        if (std::exchange(touching_, false)) cancelOwed_ = true;
         if (hidBar_) sys::setStatusBarHidden(false);
         hidBar_ = false;
+    }
+    bool still() const { return s_->shown == this && (nav() == nullptr || !nav()->transitioning()); }
+    // A touch goes to the app whole or not at all, decided at its Down: only
+    // while the canvas shows and the stack is still, as a frame does (one that
+    // pushed with the finger down would get the rest of it while covered). A
+    // touch the canvas loses that way ends with a Cancel before the next frame
+    // it shows. Moves wait for the next frame, or the next touch, and only the
+    // last is sent: a pass of the UI loop takes up to 32 samples, and each call
+    // has a frame's budget.
+    void touch(TouchPhase phase, core::Point at) {
+        if (phase == TouchPhase::Down) {
+            if (!still() || !sendCancel() || !still()) return;
+            touching_ = true;
+        } else if (!touching_) {
+            return;
+        } else if (!still()) {
+            touching_ = false;
+            cancelOwed_ = true;
+            return;
+        } else if (phase == TouchPhase::Move) {
+            pendingMove_ = at;
+            lastTouch_ = at;
+            return;
+        } else {
+            if (!sendMove() || !touching_) return;  // the move navigated: stopFrames owes the Cancel
+            touching_ = false;
+        }
+        lastTouch_ = at;
+        handle(s_->app->touch(screen_, static_cast<int32_t>(phase), at.x, at.y));
+    }
+    // The Cancel owed for a touch the canvas lost, at its last point; before the
+    // next frame or the next touch, whichever comes first. False when the app has stopped.
+    bool sendCancel() {
+        App* app = s_->app.get();
+        if (app == nullptr || app->stopped()) return false;
+        if (!std::exchange(cancelOwed_, false)) return true;
+        auto cancel = static_cast<int32_t>(TouchPhase::Cancel);
+        return handle(app->touch(screen_, cancel, lastTouch_.x, lastTouch_.y));
+    }
+    // False when the app has stopped.
+    bool sendMove() {
+        App* app = s_->app.get();
+        if (app == nullptr || app->stopped()) return false;
+        if (!pendingMove_) return true;
+        core::Point at = *std::exchange(pendingMove_, std::nullopt);
+        return handle(app->touch(screen_, static_cast<int32_t>(TouchPhase::Move), at.x, at.y));
     }
     void nextFrame(uint32_t delayMs) {
         frames_ = sys::after(delayMs, [this] {
@@ -349,6 +398,7 @@ private:
         App* app = s_->app.get();
         if (app == nullptr || app->stopped() || canvas_ == nullptr) return;
         if (nav() != nullptr && nav()->transitioning()) return nextFrame(sys::kFrameMs);
+        if (!sendCancel() || !still() || !sendMove() || !still()) return;
         uint32_t start = hal::millis();
         auto ms = static_cast<int32_t>(lastFrameMs_ == 0 ? 0 : start - lastFrameMs_);
         lastFrameMs_ = start == 0 ? 1 : start;

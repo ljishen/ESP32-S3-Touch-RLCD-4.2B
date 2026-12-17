@@ -660,6 +660,9 @@ bool App::visible(int32_t screen, bool shown) {
 bool App::frame(int32_t screen, int32_t ms, Drawing& out) {
     out.ops.clear();
     out.text.clear();
+    constexpr size_t kPsramBytes = 2048;  // CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: from here on, PSRAM
+    out.ops.reserve(kPsramBytes / sizeof(DrawOp) + 1);
+    out.text.reserve(kPsramBytes);
     ++frames_;
     draws_ = &out;
     uint32_t argv[2] = {static_cast<uint32_t>(screen), static_cast<uint32_t>(ms)};

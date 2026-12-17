@@ -177,9 +177,10 @@ struct DrawOp {
     bool operator==(const DrawOp&) const = default;
 };
 
-// A frame's drawing. The texts are kept end to end in one string, so a frame
-// of many short texts makes one allocation that grows into PSRAM, not one each
-// under CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (2048), which would take internal RAM.
+// A frame's drawing. The texts are kept end to end in one string, not one
+// allocation each, and App::frame reserves both buffers past
+// CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (2048), so they are in PSRAM from the
+// start: smaller, they would take internal RAM, on each canvas screen.
 struct Drawing {
     std::vector<DrawOp> ops;
     std::string text;

@@ -7,6 +7,7 @@
 #include "rlcd.h"
 
 static int frames, last_ms, touches, phase = -1, tx = 20, ty = 20, slow;
+static char phases[9];  /* the last 8 phases, oldest first, as digits */
 
 RLCD_EXPORT("rlcd_build") void rlcd_build(int screen) {
     char digits[12];
@@ -19,6 +20,7 @@ RLCD_EXPORT("rlcd_build") void rlcd_build(int screen) {
     rlcd_row(0, "last ms", rlcd_itoa(last_ms, digits), RLCD_NONE);
     rlcd_row(0, "touches", rlcd_itoa(touches, digits), RLCD_NONE);
     rlcd_row(0, "phase", rlcd_itoa(phase, digits), RLCD_NONE);
+    rlcd_row(0, "phases", phases, RLCD_NONE);
 }
 RLCD_EXPORT("rlcd_event") void rlcd_event(int screen, int id, int value) { (void)screen, (void)id, (void)value; }
 RLCD_EXPORT("rlcd_frame") void rlcd_frame(int screen, int ms) {
@@ -34,6 +36,13 @@ RLCD_EXPORT("rlcd_touch") void rlcd_touch(int screen, int p, int x, int y) {
     (void)screen;
     ++touches;
     phase = p;
+    int n = rlcd_strlen(phases);
+    if (n == 8) {
+        for (int i = 0; i < 7; ++i) phases[i] = phases[i + 1];
+        n = 7;
+    }
+    phases[n] = (char)('0' + p);
+    phases[n + 1] = '\0';
     tx = x;
     ty = y;
     if (p == RLCD_TOUCH_UP && x > 350 && y > 250) rlcd_push(1);
