@@ -396,3 +396,47 @@ TEST(wasm_level2_answer_while_away_does_not_move_the_app) {
     rig.run(600);
     CHECK_EQ(rig.modals.count(), 1u);
 }
+
+// NavStack::pop calls the screen's onAppear before it starts its transition. A
+// timer that came due while the app was away is called after, not from there:
+// its push is a whole push, and the screen under it is hidden once it ends.
+TEST(wasm_level2_timer_due_on_return_navigates_after_the_pop) {
+    Rig rig("timer_nav.wasm");
+    rig.open();
+    ui::Screen* root = rig.nav.top();
+    CHECK(rig.tap("Arm"));
+    CHECK_EQ(rig.nav.depth(), size_t{2});
+    rig.nav.top()->onDisappear();  // the app goes away; its timer comes due
+    host::advance(1500);
+    rig.run(100);
+    CHECK_EQ(rig.nav.depth(), size_t{2});
+    rig.nav.pop(false);  // back on the root, as a route to it would
+    CHECK_EQ(rig.nav.depth(), size_t{1});
+    rig.run(600);
+    CHECK_EQ(rig.nav.depth(), size_t{2});
+    CHECK(rig.nav.top() != root);
+    CHECK(!rig.nav.transitioning());
+    CHECK(root->hidden);
+}
+
+// A timer due during a back swipe waits for the swipe to end: a push would
+// take the swipe as given up.
+TEST(wasm_level2_timer_waits_for_a_back_swipe) {
+    Rig rig("timer_nav.wasm");
+    rig.open();
+    CHECK(rig.tap("Arm"));
+    host::advance(1500);
+    rig.run(600);  // the timer from Arm pushed screen 1 again
+    CHECK_EQ(rig.nav.depth(), size_t{3});
+    CHECK(rig.tap("Again"));
+    CHECK(rig.nav.beginBackSwipe());
+    rig.nav.updateBackSwipe(100);
+    host::advance(1500);
+    rig.run(100);
+    CHECK_EQ(rig.nav.depth(), size_t{2});  // still the swipe's pop: nothing pushed
+    CHECK(rig.nav.transitioning());
+    rig.nav.endBackSwipe(2000);  // a flick: the pop goes through
+    rig.run(600);
+    CHECK_EQ(rig.nav.depth(), size_t{3});  // then the timer's push
+    CHECK(!rig.nav.transitioning());
+}

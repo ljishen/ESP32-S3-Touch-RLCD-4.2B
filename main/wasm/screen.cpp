@@ -250,7 +250,12 @@ public:
         s_->shown = this;
         tellVisible(true);
         if (canvas_ != nullptr) startFrames();
-        if (s_->timerDue && s_->shown == this) fireTimer(s_);
+        // Not called from here: NavStack::push and pop call onAppear before they
+        // start their transition, and the timer may push or pop.
+        if (s_->timerDue && s_->shown == this) {
+            s_->timerDue = false;
+            armTimer(s_, 0);
+        }
         if (s_->waiting && s_->shown == this && s_->app != nullptr && !s_->app->stopped()) {
             Question q = std::move(*s_->waiting);
             s_->waiting.reset();
@@ -275,6 +280,8 @@ public:
     }
     // After any call into the app: what it asked for. False when it stopped.
     bool handle(bool ok);
+    // Calls rlcd_timer after `ms` (0: on the next pass), replacing any pending one.
+    static void armTimer(const std::shared_ptr<Session>& s, uint32_t ms);
     static void fireTimer(const std::shared_ptr<Session>& s);
     // A change of language keeps the app running: the screen on display describes
     // itself again (the app reads the language as it does); those below it do so
@@ -591,7 +598,20 @@ void AppScreen::fireTimer(const std::shared_ptr<Session>& s) {
         s->timerDue = true;  // comes when the app is back
         return;
     }
+    // While the stack moves it waits, as a frame does (see startFrames).
+    if (!s->shown->still()) return armTimer(s, sys::kFrameMs);
     s->shown->handle(s->app->timer());
+}
+
+void AppScreen::armTimer(const std::shared_ptr<Session>& s, uint32_t ms) {
+    if (s->timer != 0) sys::cancel(s->timer);
+    std::weak_ptr<Session> weak = s;
+    s->timer = sys::after(ms, [weak] {
+        std::shared_ptr<Session> s = weak.lock();
+        if (s == nullptr) return;
+        s->timer = 0;
+        fireTimer(s);
+    });
 }
 
 // What the app reaches beyond its screens.
@@ -611,13 +631,7 @@ Services servicesFor(const std::shared_ptr<Session>& session, uint32_t dataEpoch
         if (s->timer != 0) sys::cancel(s->timer);
         s->timer = 0;
         s->timerDue = false;
-        if (ms == 0) return;
-        s->timer = sys::after(ms, [weak] {
-            std::shared_ptr<Session> s = weak.lock();
-            if (s == nullptr) return;
-            s->timer = 0;
-            AppScreen::fireTimer(s);
-        });
+        if (ms != 0) AppScreen::armTimer(s, ms);
     };
     services.banner = [weak](std::string title, std::string message) {
         std::shared_ptr<Session> s = weak.lock();

@@ -228,7 +228,8 @@ RLCD_IMPORT("rlcd_sys_v2", "load") int rlcd_load(void* out, int capacity);
  *
  * once after `ms` (at least RLCD_TIMER_MIN_MS; less is taken as that), and only while one
  * of the app's screens is on display: a timer due while the app is away
- * comes when it is back. A new call replaces the timer; 0 cancels it. An app
+ * comes when it is back, and one due while its screens slide comes when they
+ * stop. A new call replaces the timer; 0 cancels it. An app
  * that imports it must export rlcd_timer. */
 RLCD_IMPORT("rlcd_sys_v2", "timer") void rlcd_set_timer(int ms);
 /* A banner over whatever is on screen: the app's name and the title on its
