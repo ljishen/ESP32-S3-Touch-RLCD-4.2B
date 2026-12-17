@@ -40,6 +40,9 @@
 //     line(x0, y0, x1, y1, color)                      kept as DrawOps and drawn after it returns
 //     disc(cx, cy, r, color) | ring(cx, cy, r, color)
 //     text(x, y, text, len, size, color)
+//     sprite_set(id, w, h, bits, len)                  any call, kept until set again; not in
+//                                                      rlcd_frame once that frame drew it
+//     sprite(id, x, y, color)                          in rlcd_frame only, as the calls above
 //   module rlcd_sys_v3 (API level 3)
 //     millis() -> ms since boot | random() -> 32 bits
 //   exports
@@ -60,6 +63,7 @@
 // is stopped: every later call fails, and error() says why.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -115,9 +119,14 @@ inline constexpr int32_t kTextSizes = 3;      // RLCD_TEXT_SMALL to RLCD_TEXT_TI
 // that saved each one would keep a worker and the flash writing without end.
 inline constexpr uint32_t kFrameSaveIntervalMs = RLCD_FRAME_SAVE_INTERVAL_MS;
 inline constexpr int32_t kMaxRadius = RLCD_MAX_RADIUS;  // keeps a disc's float arithmetic exact (screen.cpp)
+inline constexpr int32_t kMaxSprites = 64;
+inline constexpr int32_t kMaxSpriteSize = 128;  // width and height
+inline constexpr size_t kMaxSpriteBytes = (kMaxSpriteSize + 7) / 8 * kMaxSpriteSize;
 static_assert(kCallBudget >= RLCD_MIN_INSTRUCTIONS);
 static_assert(kFrameBudget >= RLCD_MIN_FRAME_INSTRUCTIONS);
 static_assert(kMaxDrawCalls >= RLCD_MIN_DRAW_CALLS);
+static_assert(kMaxSprites >= RLCD_MIN_SPRITES);
+static_assert(kMaxSpriteSize >= RLCD_MIN_SPRITE_SIZE);
 static_assert(kMaxMemoryPages >= RLCD_MIN_MEMORY_PAGES);
 static_assert(kMaxTextBytes >= RLCD_MIN_TEXT_BYTES);
 static_assert(kMaxSections >= RLCD_MIN_SECTIONS);
@@ -158,11 +167,12 @@ enum class TouchPhase : int32_t { Down = 0, Move = 1, Up = 2, Cancel = 3 };  // 
 
 // One drawing call of a frame, as the app made it (level 3).
 struct DrawOp {
-    enum class Kind : uint8_t { Fill, FrameRect, Line, Disc, Ring, Text };
+    enum class Kind : uint8_t { Fill, FrameRect, Line, Disc, Ring, Text, Sprite };
     Kind kind = Kind::Fill;
     bool ink = true;
     uint8_t size = 0;  // Text: RLCD_TEXT_*
-    int32_t a = 0, b = 0, c = 0, d = 0;  // x, y, w, h | x0, y0, x1, y1 | cx, cy, r | x, y
+    // x, y, w, h | x0, y0, x1, y1 | cx, cy, r | x, y | x, y, id, the sprite's version
+    int32_t a = 0, b = 0, c = 0, d = 0;
     uint32_t textAt = 0, textLen = 0;   // Text: its bytes in Drawing::text
     bool operator==(const DrawOp&) const = default;
 };
@@ -235,6 +245,12 @@ public:
     bool touch(int32_t screen, int32_t phase, int32_t x, int32_t y);
     // rlcd_frame_every: frames come every this many beats.
     int32_t frameBeats() const { return frameBeats_; }
+    // A sprite the app set: rows padded to bytes, MSB first. Null bits when unset.
+    struct Sprite {
+        const uint8_t* bits = nullptr;
+        uint16_t width = 0, height = 0;
+    };
+    Sprite sprite(int32_t id) const;
     // The navigation the app asked for during the last call, in order.
     std::vector<Request> takeRequests();
     // The question it asked during the last call, if any.
@@ -277,6 +293,20 @@ private:
     bool hasTouch_ = false;
     int importLevel_ = 1;
     Drawing* draws_ = nullptr;  // set during rlcd_frame only
+    // Sprites, in one allocation made at the first rlcd_sprite_set: its size
+    // takes it to PSRAM, so an app without sprites holds none of it.
+    struct SpriteSlot {
+        uint16_t width = 0, height = 0;  // 0 while unset
+        uint32_t version = 0;            // DrawOp::d: a sprite set again draws anew
+        uint32_t drawnInFrame = 0;       // frames_ when rlcd_sprite last drew it
+    };
+    struct Sprites {
+        std::array<SpriteSlot, kMaxSprites> slots{};
+        uint8_t bits[kMaxSprites][kMaxSpriteBytes];
+    };
+    std::unique_ptr<Sprites> sprites_;
+    uint32_t spriteVersion_ = 0;
+    uint32_t frames_ = 0;  // rlcd_frame calls so far
     uint32_t lastFrameSaveMs_ = 0;  // the last save kept in rlcd_frame or rlcd_touch
     bool frameSaved_ = false;
     int32_t frameBeats_ = 1;

@@ -5,6 +5,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -299,6 +300,41 @@ struct Natives {
         }
         if (draw(env, op, color)) draws->text += bytes;
     }
+    static void spriteSet(wasm_exec_env_t env, int32_t id, int32_t w, int32_t h, const uint8_t* bits,
+                          uint32_t len) {
+        App& a = app(env);
+        if (id < 0 || id >= kMaxSprites) return fail(env, "sprite id " + std::to_string(id) + " out of range");
+        if (w < 1 || h < 1 || w > kMaxSpriteSize || h > kMaxSpriteSize) {
+            return fail(env, "sprite size out of 1 to " + std::to_string(kMaxSpriteSize));
+        }
+        if (len != static_cast<uint32_t>((w + 7) / 8 * h)) return fail(env, "sprite bits not (w + 7) / 8 * h bytes");
+        if (a.sprites_ == nullptr) {
+            a.sprites_.reset(new (std::nothrow) App::Sprites);
+            if (a.sprites_ == nullptr) return fail(env, "no memory for sprites");
+        }
+        App::SpriteSlot& slot = a.sprites_->slots[id];
+        // The frame's drawing is painted after it returns, with the bits as they
+        // are then: a sprite set again after it was drawn would show the new
+        // picture where the old one was drawn.
+        if (a.draws_ != nullptr && slot.drawnInFrame == a.frames_) {
+            return fail(env, "sprite " + std::to_string(id) + " set again after it was drawn in this frame");
+        }
+        std::memcpy(a.sprites_->bits[id], bits, len);
+        slot.width = static_cast<uint16_t>(w);
+        slot.height = static_cast<uint16_t>(h);
+        slot.version = ++a.spriteVersion_;
+    }
+    static void sprite(wasm_exec_env_t env, int32_t id, int32_t x, int32_t y, int32_t color) {
+        App& a = app(env);
+        if (id < 0 || id >= kMaxSprites || a.sprites_ == nullptr || a.sprites_->slots[id].width == 0) {
+            return fail(env, "sprite " + std::to_string(id) + " is not set");
+        }
+        App::SpriteSlot& slot = a.sprites_->slots[id];
+        if (draw(env, {.kind = DrawOp::Kind::Sprite, .a = x, .b = y, .c = id, .d = static_cast<int32_t>(slot.version)},
+                 color)) {
+            slot.drawnInFrame = a.frames_;
+        }
+    }
     static int32_t millis(wasm_exec_env_t) { return static_cast<int32_t>(hal::millis()); }
     static int32_t random(wasm_exec_env_t) {
         uint32_t bits = 0;
@@ -353,6 +389,8 @@ NativeSymbol kUi3[] = {
     {"disc", reinterpret_cast<void*>(Natives::disc), "(iiii)", nullptr},
     {"ring", reinterpret_cast<void*>(Natives::ring), "(iiii)", nullptr},
     {"text", reinterpret_cast<void*>(Natives::drawText), "(ii*~ii)", nullptr},
+    {"sprite_set", reinterpret_cast<void*>(Natives::spriteSet), "(iii*~)", nullptr},
+    {"sprite", reinterpret_cast<void*>(Natives::sprite), "(iiii)", nullptr},
 };
 NativeSymbol kSys3[] = {
     {"millis", reinterpret_cast<void*>(Natives::millis), "()i", nullptr},
@@ -622,6 +660,7 @@ bool App::visible(int32_t screen, bool shown) {
 bool App::frame(int32_t screen, int32_t ms, Drawing& out) {
     out.ops.clear();
     out.text.clear();
+    ++frames_;
     draws_ = &out;
     uint32_t argv[2] = {static_cast<uint32_t>(screen), static_cast<uint32_t>(ms)};
     bool ok = call(In::Frame, "rlcd_frame", 2, argv, kFrameBudget);
@@ -635,6 +674,11 @@ bool App::touch(int32_t screen, int32_t phase, int32_t x, int32_t y) {
     uint32_t argv[4] = {static_cast<uint32_t>(screen), static_cast<uint32_t>(phase), static_cast<uint32_t>(x),
                         static_cast<uint32_t>(y)};
     return call(In::Touch, "rlcd_touch", 4, argv, kFrameBudget);
+}
+
+App::Sprite App::sprite(int32_t id) const {
+    if (id < 0 || id >= kMaxSprites || sprites_ == nullptr || sprites_->slots[id].width == 0) return {};
+    return {sprites_->bits[id], sprites_->slots[id].width, sprites_->slots[id].height};
 }
 
 std::optional<Question> App::takeQuestion() {

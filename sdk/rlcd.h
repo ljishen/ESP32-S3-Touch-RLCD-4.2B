@@ -63,14 +63,18 @@
 #define RLCD_BANNER_INTERVAL_MS 10000
 #define RLCD_MAX_ROUTES 8
 
-/* Level 3 (games) adds two, on the same terms:
+/* Level 3 (games) adds four, on the same terms:
  *
  *   RLCD_MIN_FRAME_INSTRUCTIONS  instructions in one call of rlcd_frame or
  *                                rlcd_touch
  *   RLCD_MIN_DRAW_CALLS          drawing calls in one rlcd_frame
+ *   RLCD_MIN_SPRITES             sprites, ids 0 to RLCD_MIN_SPRITES - 1
+ *   RLCD_MIN_SPRITE_SIZE         pixels of a sprite's width and of its height
  */
 #define RLCD_MIN_FRAME_INSTRUCTIONS 100000
 #define RLCD_MIN_DRAW_CALLS 512
+#define RLCD_MIN_SPRITES 64
+#define RLCD_MIN_SPRITE_SIZE 128
 
 /* Level 3's fixed rules: the canvas covers the whole screen, frames come on
  * the system's beat of RLCD_FRAME_MS (or every few beats, rlcd_frame_every),
@@ -259,6 +263,16 @@ RLCD_IMPORT("rlcd_ui_v3", "disc") void rlcd_disc(int cx, int cy, int r, int colo
 RLCD_IMPORT("rlcd_ui_v3", "ring") void rlcd_ring(int cx, int cy, int r, int color);
 /* (x, y) is the top-left of the line; RLCD_MIN_TEXT_BYTES at most. */
 RLCD_IMPORT("rlcd_ui_v3", "text") void rlcd_text_n(int x, int y, const char* text, int len, int size, int color);
+/* A sprite is a 1-bit picture the system keeps, set once and drawn by its id
+ * as often as needed. `bits` are its rows from the top, each (w + 7) / 8 bytes,
+ * the leftmost pixel in the top bit, 1 where it is drawn (a PBM's raster); `len`
+ * must be (w + 7) / 8 * h. Setting an id again replaces it. It may be set in
+ * any call; rlcd_sprite draws it, in rlcd_frame, with its top-left at (x, y):
+ * the 1 bits in `color`, the 0 bits leave what is under them. Like the other
+ * calls it is drawn after rlcd_frame returns, so a sprite drawn in a frame may
+ * not be set again in that frame: that stops the app. */
+RLCD_IMPORT("rlcd_ui_v3", "sprite_set") void rlcd_sprite_set_n(int id, int w, int h, const void* bits, int len);
+RLCD_IMPORT("rlcd_ui_v3", "sprite") void rlcd_sprite(int id, int x, int y, int color);
 
 /* Level 3, rlcd_sys_v3: milliseconds since the device started (wraps after
  * about 24 days), and 32 random bits. */
@@ -300,6 +314,9 @@ static inline int rlcd_banner(const char* title, const char* message) {
 }
 static inline void rlcd_text(int x, int y, const char* text, int size, int color) {
     rlcd_text_n(x, y, text, rlcd_strlen(text), size, color);
+}
+static inline void rlcd_sprite_set(int id, int w, int h, const void* bits) {
+    rlcd_sprite_set_n(id, w, h, bits, (w + 7) / 8 * h);
 }
 
 /* Chinese or English by the system language. The language can change while

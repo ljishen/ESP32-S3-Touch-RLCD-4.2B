@@ -72,7 +72,8 @@ static_assert(RLCD_CANVAS_WIDTH == ui::metrics::kScreenWidth && RLCD_CANVAS_HEIG
 // the frame's calls, in order. Its touches go to the app.
 class CanvasView : public ui::View {
 public:
-    explicit CanvasView(std::function<void(TouchPhase, core::Point)> onTouch) : onTouch_(std::move(onTouch)) {}
+    CanvasView(std::function<void(TouchPhase, core::Point)> onTouch, const App& app)
+        : onTouch_(std::move(onTouch)), app_(app) {}
     Drawing drawing;
     bool wantsTouch() const override { return true; }
     void touch(const ui::TouchEvent& e) override { onTouch_(static_cast<TouchPhase>(e.phase), e.pos); }
@@ -88,6 +89,7 @@ private:
                       static_cast<int>(ui::TouchEvent::Phase::Cancel) == static_cast<int>(TouchPhase::Cancel),
                   "touch() passes ui phases to the app as RLCD_TOUCH_*");
     std::function<void(TouchPhase, core::Point)> onTouch_;
+    const App& app_;  // the session's, which outlives its screens
 
     // The app's numbers are any int32. Edges and ends are cut to this far past
     // the screen, which leaves what shows as the app meant it and keeps the
@@ -141,6 +143,15 @@ private:
             std::string_view text(drawing.text.data() + op.textAt, op.textLen);
             c.drawText(text, std::clamp(op.a, -kTextReach, kTextReach), std::clamp(op.b, -kTextReach, kTextReach),
                        *kSizes[op.size], p);
+            break;
+        }
+        case DrawOp::Kind::Sprite: {
+            // A sprite set again since the frame draws as it is now; the next
+            // frame's op has its new version, so the canvas redraws then anyway.
+            App::Sprite s = app_.sprite(op.c);
+            if (s.bits == nullptr) break;
+            static_assert(kMaxSpriteSize < kReach);
+            c.drawBitmap({s.bits, s.width, s.height}, edge(op.a), edge(op.b), p);
             break;
         }
         }
@@ -301,7 +312,7 @@ private:
             App* app = s_->app.get();
             if (app == nullptr || app->stopped()) return;
             handle(app->touch(screen_, static_cast<int32_t>(phase), at.x, at.y));
-        });
+        }, *s_->app);
         add(canvas_.get());
         navBarHidden = true;
         setNeedsLayout();

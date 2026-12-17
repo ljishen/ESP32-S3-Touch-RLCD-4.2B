@@ -95,6 +95,11 @@ TEST(wasm_level3_canvas_rules_stop_the_app) {
     CHECK_EQ(breaks(5), "frame_every takes 1 to " + std::to_string(wasm::kMaxFrameBeats) + " beats");
     CHECK_EQ(breaks(6), std::string("unknown canvas flags"));
     CHECK_EQ(breaks(7), "radius over " + std::to_string(wasm::kMaxRadius));
+    CHECK_EQ(breaks(8), std::string("sprite 3 is not set"));
+    CHECK_EQ(breaks(9), "sprite id " + std::to_string(wasm::kMaxSprites) + " out of range");
+    CHECK_EQ(breaks(10), "sprite size out of 1 to " + std::to_string(wasm::kMaxSpriteSize));
+    CHECK_EQ(breaks(11), std::string("sprite bits not (w + 7) / 8 * h bytes"));
+    CHECK_EQ(breaks(12), std::string("sprite 0 set again after it was drawn in this frame"));
     std::string error;
     CHECK(wasm::App::load(bytes("canvas_without_frame.wasm"), error) == nullptr);
     CHECK_EQ(error, std::string("makes a canvas without rlcd_frame(i32, i32)"));
@@ -102,7 +107,8 @@ TEST(wasm_level3_canvas_rules_stop_the_app) {
 
 namespace {
 
-// canvas.wasm installed as example.canvas at api 3 on a temporary /data, on a stack.
+// A fixture (canvas.wasm unless named) installed as example.canvas at api 3 on
+// a temporary /data, on a stack, up to its first frame.
 struct Rig {
     std::string root;
     uitest::Stage stage;
@@ -110,7 +116,7 @@ struct Rig {
     ui::ModalHost modals;
     gfx::Canvas canvas{400, 300};
 
-    Rig() {
+    explicit Rig(const std::string& wasm = "canvas.wasm") {
         std::string pattern = (stdfs::temp_directory_path() / "wasm-level3-XXXXXX").string();
         root = mkdtemp(pattern.data());
         std::string dir = root + "/data/apps/example.canvas";
@@ -119,7 +125,7 @@ struct Rig {
         host::setStorageRoot(root);
         svc::settings::begin();
         core::setLanguage(core::Language::English);
-        stdfs::copy_file(here() + "/../fixtures/wasm/canvas.wasm", dir + "/app.wasm");
+        stdfs::copy_file(here() + "/../fixtures/wasm/" + wasm, dir + "/app.wasm");
         stdfs::copy_file(here() + "/../../sdk/examples/counter/icon.pbm", dir + "/icon.pbm");
         std::ofstream(dir + "/manifest.json")
             << R"({"id": "example.canvas", "version": "1.0.0", "api": 3, "name": {"en": "Canvas"}})";
@@ -222,4 +228,44 @@ TEST(wasm_level3_canvas_draws_on_the_beat_and_takes_touches) {
     rig.stage.tap(380, 280);
     rig.run(600);
     CHECK(rig.seen("frames") != std::to_string(1 + 11 + 5));
+}
+
+TEST(wasm_level3_sprites_are_kept_and_drawn_by_id) {
+    std::string error;
+    std::unique_ptr<wasm::App> app = wasm::App::load(bytes("sprite.wasm"), error);
+    CHECK_EQ(error, std::string());
+    wasm::Page page;
+    CHECK(app->build(0, page));
+    wasm::Drawing drawing;
+    CHECK(app->frame(0, 0, drawing));
+    CHECK(drawing.ops[0].kind == wasm::DrawOp::Kind::Sprite);
+    CHECK_EQ(drawing.ops[0].c, 0);
+    wasm::App::Sprite outline = app->sprite(0);
+    CHECK(outline.bits != nullptr);
+    CHECK_EQ(int{outline.width}, 8);
+    CHECK_EQ(int{outline.bits[1]}, 0x81);
+    CHECK(app->sprite(1).bits == nullptr);
+    // Set again, the sprite has a new version, so a frame drawing it differs.
+    int32_t version = drawing.ops[0].d;
+    CHECK(app->touch(0, static_cast<int32_t>(wasm::TouchPhase::Up), 0, 0));
+    CHECK(app->frame(0, 31, drawing));
+    CHECK(drawing.ops[0].d != version);
+    CHECK_EQ(int{app->sprite(0).bits[1]}, 0xff);
+}
+
+TEST(wasm_level3_canvas_draws_sprites) {
+    Rig rig("sprite.wasm");
+    rig.draw();
+    // The outline at (10, 10): its edge in ink, its inside left as it was.
+    CHECK(rig.canvas.get(10, 10));
+    CHECK(rig.canvas.get(17, 13));
+    CHECK(!rig.canvas.get(13, 13));
+    // At (-4, 290): its right half shows, its right edge at x 3.
+    CHECK(rig.canvas.get(3, 293));
+    CHECK(!rig.canvas.get(1, 293));
+    // Set again filled, it is drawn anew though the frame's calls are the same.
+    rig.stage.tap(200, 150);
+    rig.run(2 * sys::kFrameMs);
+    rig.draw();
+    CHECK(rig.canvas.get(13, 13));
 }
