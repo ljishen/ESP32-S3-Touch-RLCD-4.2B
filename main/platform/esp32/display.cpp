@@ -9,7 +9,9 @@
 //
 // So a partial update is always a full-height strip of column pairs. present()
 // diffs the new frame against the last one, converts the changed byte columns
-// and sends one strip.
+// and sends one strip. A strip past kPollingMaxBytes goes by DMA while the
+// caller goes on (a whole frame is 3 ms at 40 MHz); everything that uses the
+// bus or the native buffer next waits for it first.
 #include <cstring>
 
 #include "driver/gpio.h"
@@ -43,8 +45,8 @@ constexpr int kNativeBytes = kPairs * kPairBytes;
 static_assert(kFrameBytes % 4 == 0 && kNativeBytes == 15000);
 
 // Transfers up to this size are polled: at 40 MHz they finish sooner than an
-// interrupt and a task switch would take. Longer ones sleep until the DMA
-// interrupt, leaving the CPU to other tasks.
+// interrupt and a task switch would take. A longer strip is queued for the
+// DMA, and present() returns while it goes (finishSending).
 constexpr size_t kPollingMaxBytes = 2048;
 
 constexpr uint8_t kCmdSleepOut = 0x11;
@@ -107,6 +109,8 @@ constexpr InitCommand kInitAfterSleepOut[] = {
 spi_device_handle_t spi;
 SemaphoreHandle_t mutex;
 TickType_t sleepOutAt;
+spi_transaction_t sending;  // the strip on its way, while `inFlight`
+bool inFlight;
 uint8_t* native;  // what the panel holds, in its layout (DMA-capable)
 uint8_t* shadow;  // the same frame as it appears, row-major, 1 = black
 uint32_t errors;
@@ -121,9 +125,21 @@ struct Lock {
     ~Lock() { xSemaphoreGive(mutex); }
 };
 
+// Waits for the strip present() left on its way. Under the lock, before any
+// command: sendCommand drives DC low, which in the middle of the strip would
+// turn its data into commands; and the strip is read from `native`.
+void finishSending() {
+    if (!inFlight) return;
+    inFlight = false;
+    spi_transaction_t* done = nullptr;
+    const esp_err_t err = spi_device_get_trans_result(spi, &done, portMAX_DELAY);
+    if (err == ESP_OK) return;
+    ++errors;
+    ESP_LOGE(kTag, "SPI transfer of a strip failed: %s", esp_err_to_name(err));
+}
+
 void transmit(spi_transaction_t& t, size_t bytes) {
-    const esp_err_t err = bytes <= kPollingMaxBytes ? spi_device_polling_transmit(spi, &t)
-                                                    : spi_device_transmit(spi, &t);
+    const esp_err_t err = spi_device_polling_transmit(spi, &t);
     if (err == ESP_OK) return;
     ++errors;
     ESP_LOGE(kTag, "SPI transfer of %u bytes failed: %s", unsigned(bytes), esp_err_to_name(err));
@@ -158,17 +174,30 @@ void sendCommand(uint8_t command, const uint8_t* params, size_t count) {
     sendData(params, count);
 }
 
-// Writes column pairs first..last from the native buffer to the panel.
+// Writes column pairs first..last from the native buffer to the panel. A
+// strip past kPollingMaxBytes is left on its way (finishSending). The display
+// is the bus's only device, so the bus is not acquired: a queued transfer
+// would hold it across tasks.
 void sendPairs(int first, int last) {
-    spi_device_acquire_bus(spi, portMAX_DELAY);
     // Bytes of a pair are addressed three to a controller column: 0x12..0x2A is 25 columns.
     const uint8_t columns[] = {0x12, 0x2A};
     const uint8_t rows[] = {uint8_t(first), uint8_t(last)};
     sendCommand(kCmdColumnWindow, columns, sizeof(columns));
     sendCommand(kCmdRowWindow, rows, sizeof(rows));
     sendCommand(kCmdWriteMemory);
-    sendData(native + first * kPairBytes, size_t(last - first + 1) * kPairBytes);
-    spi_device_release_bus(spi);
+    const size_t count = size_t(last - first + 1) * kPairBytes;
+    if (count <= kPollingMaxBytes) return sendData(native + first * kPairBytes, count);
+    gpio_set_level(gpio_num_t(board::kPinLcdDc), 1);
+    sending = {};
+    sending.length = count * 8;
+    sending.tx_buffer = native + first * kPairBytes;
+    const esp_err_t err = spi_device_queue_trans(spi, &sending, portMAX_DELAY);
+    if (err == ESP_OK) {
+        inFlight = true;
+        return;
+    }
+    ++errors;
+    ESP_LOGE(kTag, "SPI transfer of %u bytes failed: %s", unsigned(count), esp_err_to_name(err));
 }
 
 // Converts byte columns c0..c1 (8 screen columns each) of `pixels` into the
@@ -324,6 +353,7 @@ void displayOn() {
     spi_device_release_bus(spi);
     // Blank the panel's memory before turning it on, so it never shows what a reset left there.
     sendPairs(0, kPairs - 1);
+    finishSending();
     spi_device_acquire_bus(spi, portMAX_DELAY);
     sendCommand(kCmdDisplayOn);
     spi_device_release_bus(spi);
@@ -353,6 +383,7 @@ void setMode(Mode next) {
     Lock lock;
     if (next == mode) return;
     mode = next;
+    finishSending();
     // The datasheet's switching sequence also rewrites the source voltages, with
     // delays around that step. Both modes use the same set here, so the mode
     // command alone is enough; the panel's memory is untouched by the switch.
@@ -363,6 +394,7 @@ void setMode(Mode next) {
 
 void present(const uint8_t* pixels, bool inverted) {
     Lock lock;
+    finishSending();
     const uint32_t invert = inverted ? 0xFF : 0;
     int firstX;
     int lastX;

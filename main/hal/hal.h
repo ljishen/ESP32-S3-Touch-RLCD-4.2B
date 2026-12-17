@@ -38,7 +38,8 @@ enum class Mode : uint8_t { Active, Idle };
 void setMode(Mode mode);
 // Shows a frame: 400x300, row-major, kScreenStride bytes per row, MSB = leftmost,
 // bit 1 = ink. `inverted` swaps ink and paper (dark appearance). Only the columns
-// that differ from the previous frame are sent. Blocks until the transfer is done.
+// that differ from the previous frame are sent. May return while they are on
+// their way: the caller's buffer is copied first, and the next call waits.
 void present(const uint8_t* pixels, bool inverted);
 // Copies the frame last presented, as it appears (inversion applied), same format.
 void readBack(uint8_t* pixels);
