@@ -14,12 +14,18 @@
 #include "apps/store/store_icons.h"
 #include "core/app_manifest.h"
 #include "core/l10n.h"
+#include "gfx/typography.h"
 #include "svc/store.h"
 #include "svc/update.h"
 #include "sys/app.h"
+#include "sys/ui_loop.h"
 #include "ui/controls/alert.h"
+#include "ui/controls/draw_util.h"
 #include "ui/controls/list_screen.h"
+#include "ui/controls/progress.h"
+#include "ui/metrics.h"
 #include "ui/nav_stack.h"
+#include "ui/scroll_view.h"
 
 namespace app::store {
 
@@ -139,14 +145,205 @@ ui::Accessory actionFor(const st::Snapshot& s, const std::string& id, const st::
 
 std::string needsUpdate() { return L("需要更新系统软件", "Needs a newer system version"); }
 
+namespace m = ui::metrics;
+
+// One screenshot of a preview, filling the screen; a spinner until it comes.
+class ShotPage : public ui::View {
+public:
+    std::function<void()> onTap;
+
+    ShotPage() { add(&spinner_); }
+    void set(std::shared_ptr<const st::Screenshot> shot, bool failed) {
+        shot_ = std::move(shot);
+        failed_ = failed;
+        spinner_.hidden = shot_ != nullptr || failed_;
+        invalidate();
+    }
+    void layout() override {
+        spinner_.frame = {(frame.w - spinner_.frame.w) / 2, (frame.h - spinner_.frame.h) / 2, spinner_.frame.w,
+                          spinner_.frame.h};
+    }
+    void draw(gfx::Canvas& c) override {
+        // As Photos shows a picture: as it was taken, in dark mode too.
+        if (shot_) {
+            c.drawBitmapOpaque({reinterpret_cast<const uint8_t*>(shot_->file.data()) + shot_->bits,
+                                st::kScreenshotWidth, st::kScreenshotHeight},
+                               0, 0, sys::darkMode());
+        } else if (failed_) {
+            ui::draw::text(c, {m::kScreenMargin, frame.h / 2 - 10, frame.w - 2 * m::kScreenMargin, 20},
+                           L("无法载入这张截图。", "This screenshot cannot be loaded."), gfx::type::body,
+                           gfx::Align::Center);
+        }
+    }
+    bool wantsTouch() const override { return true; }
+    // A drag is the pager's, which cancels the touch here: what ends here is a tap.
+    void touch(const ui::TouchEvent& e) override {
+        if (e.phase == ui::TouchEvent::Phase::Up && onTap) onTap();
+    }
+
+private:
+    std::shared_ptr<const st::Screenshot> shot_;
+    bool failed_ = false;
+    ui::Spinner spinner_;
+};
+
+// A paper capsule with an ink edge under the page dots, so they read over
+// any screenshot.
+class DotsPlate : public ui::View {
+public:
+    void draw(gfx::Canvas& c) override {
+        c.fillRoundRect(bounds(), frame.h / 2, gfx::kPaper);
+        c.strokeRoundRect(bounds(), frame.h / 2);
+    }
+};
+
+constexpr int kPlateBottom = 12;  // from the dots' plate to the screen's bottom edge
+
+// Held by a fetch of an app page's details or a preview's screenshot on its
+// way. It goes on after its screen closes, so this outlives the screens:
+// opening one again and again queues no more than one job behind a stalled
+// transfer, besides the icons' one (StoreIcons). The fetch's closures own the
+// token, so it also ends when they are dropped unrun, as host::reset() drops
+// them between tests.
+std::weak_ptr<void> gPageFetch;
+
+class PreviewScreen;
+PreviewScreen* gPreview = nullptr;  // the one on screen, for route() and the screenshots that come
+
+// An app's screenshots, a page each and full screen, as Photos shows a
+// picture: the bars and Back come over the top with a tap, and dots under
+// them say which page shows. The screenshots are fetched while it shows, one
+// at a time, the page showing first, and freed when it closes.
+class PreviewScreen : public ui::Screen {
+public:
+    PreviewScreen(st::Listing listing, std::shared_ptr<const st::Details> details)
+        : listing_(std::move(listing)), details_(std::move(details)) {
+        gPreview = this;
+        navBarHidden = true;
+        title = L("预览", "Preview");
+        count_ = static_cast<int>(details_->screenshotCount());
+        pager_.paging = true;
+        pager_.showsIndicator = false;
+        pager_.onPageChanged = [this](int page) { dots_.setCurrent(page); };
+        for (int i = 0; i < count_; ++i) {
+            pages_[i].onTap = [this] { setChrome(!chrome_); };
+            pager_.content().add(&pages_[i]);
+        }
+        dots_.setCount(count_);
+        plate_.hidden = dots_.hidden = count_ < 2;
+        add(&pager_);
+        add(&plate_);
+        add(&dots_);
+    }
+    ~PreviewScreen() override {
+        if (gPreview == this) gPreview = nullptr;
+    }
+    const std::string& id() const { return listing_.id; }
+
+    // The whole screen, under the bars as a picture in Photos is.
+    void layout() override {
+        pager_.frame = bounds();
+        for (int i = 0; i < count_; ++i) pages_[i].frame = {i * frame.w, 0, frame.w, frame.h};
+        pager_.setContentLength(count_ * frame.w);
+        int plateW = (count_ - 1) * m::kPageDotPitch + m::kPageDot + 16, plateH = m::kPageDot + 10;
+        plate_.frame = {(frame.w - plateW) / 2, frame.h - kPlateBottom - plateH, plateW, plateH};
+        dots_.frame = plate_.frame;
+    }
+
+    void onAppear() override {
+        showing_ = true;
+        applyChrome();
+    }
+    // Only the fetching stops: the stack calls this before Back slides the
+    // preview away, and a back swipe given up shows it again. The
+    // screenshots go with the screen.
+    void onDisappear() override {
+        showing_ = false;
+        sys::setChromeHidden(false);
+        fetching_ = -1;
+    }
+
+    void tick(uint32_t) override {
+        if (!showing_ || !gPageFetch.expired()) return;
+        if (st::version() != storeSeen_) {
+            storeSeen_ = st::version();
+            idle_ = st::snapshot().phase == st::Phase::Idle;
+        }
+        if (!canFetch(idle_)) return;
+        // The page showing, then those after it, then those before.
+        for (int k = 0; k < count_; ++k) {
+            int i = (pager_.page() + k) % count_;
+            if (shots_[i] || failed_[i]) continue;
+            fetch(static_cast<size_t>(i));
+            return;
+        }
+    }
+
+    // A fetch may be one an earlier preview of the app asked for: it is taken
+    // if this one has not got that screenshot yet, unless it failed, and then
+    // this one asks for its own, as an app page does its details.
+    void arrived(size_t i, const std::array<uint8_t, 32>& sha256, std::shared_ptr<const st::Screenshot> shot) {
+        bool own = static_cast<int>(i) == fetching_;
+        if (own) fetching_ = -1;
+        if (!showing_ || i >= static_cast<size_t>(count_) || shots_[i] || failed_[i] ||
+            details_->screenshot(i).sha256 != sha256 || (shot == nullptr && !own)) {
+            return;
+        }
+        failed_[i] = shot == nullptr;
+        shots_[i] = std::move(shot);
+        pages_[i].set(shots_[i], failed_[i]);
+    }
+
+    void drawOverlay(gfx::Canvas& c) override {
+        if (!chrome_) return;
+        // Ink rules, not tone hairlines, as over a picture in Photos.
+        int band = m::kStatusBarHeight + m::kNavBarHeight;
+        c.fillRect({0, 0, frame.w, band}, gfx::kPaper);
+        c.hline(0, band, frame.w);
+    }
+
+private:
+    st::Listing listing_;
+    std::shared_ptr<const st::Details> details_;  // the refs of the screenshots
+    int count_ = 0;
+    ui::ScrollView pager_{ui::ScrollView::Axis::Horizontal};
+    std::array<ShotPage, st::kMaxScreenshots> pages_;
+    DotsPlate plate_;
+    ui::PageDots dots_;
+    std::array<std::shared_ptr<const st::Screenshot>, st::kMaxScreenshots> shots_;
+    std::array<bool, st::kMaxScreenshots> failed_{};
+    int fetching_ = -1;  // the screenshot this preview asked for, while it is on its way
+    bool showing_ = false;
+    bool chrome_ = false;
+    bool idle_ = false;  // the store, as of storeSeen_
+    uint32_t storeSeen_ = 0;
+
+    void fetch(size_t i) {
+        auto token = std::make_shared<char>();
+        fetching_ = static_cast<int>(i);
+        gPageFetch = token;
+        const st::FileRef& file = details_->screenshot(i);
+        st::fetchScreenshot(listing_, i, file,
+                            [id = listing_.id, i, sha256 = file.sha256, token = std::move(token)](
+                                std::shared_ptr<const st::Screenshot> shot) mutable {
+                                token.reset();  // before arrived(), as for the details
+                                if (gPreview != nullptr && gPreview->id() == id) gPreview->arrived(i, sha256, std::move(shot));
+                            });
+    }
+
+    void setChrome(bool shown) {
+        chrome_ = shown;
+        applyChrome();
+    }
+    void applyChrome() {
+        navBarHidden = !chrome_;
+        sys::setChromeHidden(!chrome_);
+        invalidate();
+    }
+};
+
 class AppPage;
 AppPage* gAppPage = nullptr;  // the one on screen, for route() and the details that come
-// Held by a details fetch on its way. It goes on after its page closes, so
-// this outlives the pages: opening one again and again queues no more than one
-// job behind a stalled transfer. The fetch's closures own the token, so it
-// also ends when they are dropped unrun, as host::reset() drops them between
-// tests.
-std::weak_ptr<void> gDetailsFetch;
 
 // One app, as the App Store shows one: the header (AppHeader) with what the
 // app is and its main action, then the installed version when it differs,
@@ -170,10 +367,10 @@ public:
         if (openable() != openable_ || sys::appsVersion() != appsSeen_ || icons().version() != iconsSeen_) reload();
         if (!listing_ || !canFetch(idle_)) return;
         icons().want(*listing_);
-        if (details_.state == Details::State::Wanted && gDetailsFetch.expired()) {
+        if (details_.state == Details::State::Wanted && gPageFetch.expired()) {
             details_.state = Details::State::Fetching;
             auto token = std::make_shared<char>();
-            gDetailsFetch = token;
+            gPageFetch = token;
             st::fetchDetails(*listing_, [id = id_, sha256 = details_.sha256, token = std::move(token)](
                                             std::shared_ptr<const st::Details> details) mutable {
                 token.reset();  // before arrived(), so a page it leaves Wanted can ask
@@ -224,6 +421,14 @@ public:
         }
         header_.set(std::move(top));
 
+        if (listing != nullptr && details_.state == Details::State::Ready && details_.data->screenshotCount() > 0) {
+            b.section();
+            b.row({.title = L("预览", "Preview"),
+                   .accessory = ui::Accessory::chevron(),
+                   .onTap = [this, listing = *listing, details = details_.data] {
+                       nav()->push(std::make_unique<PreviewScreen>(listing, details));
+                   }});
+        }
         if (have != nullptr && listing != nullptr && have->version != listing->version) {
             b.section();
             b.row({.title = L("已安装的版本", "Installed version"), .value = have->version});
@@ -412,8 +617,11 @@ void openRoute(ui::NavStack& nav, const char* route) {
     nav.push(std::make_unique<AppPage>(std::string(r.substr(std::size(st::kAppPageRoute) - 1))), false);
 }
 
+// The preview has no route of its own: it is the page under it that comes
+// back, as a picture in Photos gives the library.
 std::string route(const ui::NavStack& nav) {
-    return gAppPage != nullptr && nav.top() == gAppPage ? st::kAppPageRoute + gAppPage->id() : "";
+    bool showing = nav.top() != nullptr && (nav.top() == gAppPage || nav.top() == gPreview);
+    return gAppPage != nullptr && showing ? st::kAppPageRoute + gAppPage->id() : "";
 }
 
 }  // namespace app::store

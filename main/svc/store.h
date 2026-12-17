@@ -98,6 +98,19 @@ void fetchIcon(const Listing& listing, std::function<void(std::string)> done);
 // The listing's details.json, fetched, checked and parsed as fetchIcon fetches
 // an icon; null when that failed or the listing has none.
 void fetchDetails(const Listing& listing, std::function<void(std::shared_ptr<const Details>)> done);
+// A screenshot as fetched: the PBM file, kept whole in one block in PSRAM
+// (kMaxScreenshotBytes is reserved first, so it is never a small block in
+// internal RAM), and where its pixel rows start in it: kScreenshotBitsBytes in
+// gfx::Bitmap's layout.
+struct Screenshot {
+    std::string file;
+    size_t bits = 0;
+};
+// Screenshot `index` (from 0) of the listing's details, `file` as they give
+// it, fetched and checked as fetchIcon fetches an icon; null when that failed
+// or it is not a kScreenshotWidth x kScreenshotHeight binary PBM.
+void fetchScreenshot(const Listing& listing, size_t index, const FileRef& file,
+                     std::function<void(std::shared_ptr<const Screenshot>)> done);
 // Stops a download at its next chunk or pause; the operation ends Cancelled
 // with nothing installed. Writing to /data, once begun, is not stopped.
 void cancel();

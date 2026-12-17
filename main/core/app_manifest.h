@@ -44,9 +44,11 @@ using AppRoutes = std::vector<std::pair<std::string, int>>;
 // Null reads as none. False for anything but an object of valid entries.
 bool readAppRoutes(const Json& routes, AppRoutes& out);
 
-// The pixel rows of an icon.pbm (kAppIconBitsBytes, row-major, MSB first, rows
-// padded to bytes), a view into `pbm`; empty when it is not a kAppIconSize
-// square binary PBM.
+// The pixel rows of a binary PBM (P4) of `width` x `height` (row-major, MSB
+// first, 1 = ink, rows padded to bytes: gfx::Bitmap's layout), a view into
+// `pbm`; empty when it is anything else.
+std::string_view pbmBits(std::string_view pbm, int width, int height);
+// pbmBits of an icon.pbm: kAppIconBitsBytes, of a kAppIconSize square.
 std::string_view appIconBits(std::string_view pbm);
 
 // A text map by BCP 47 tag, each text 1 to `maxBytes` bytes, with "en"

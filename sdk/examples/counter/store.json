@@ -1,4 +1,5 @@
 {"subtitle": {"zh": "点一下加一", "en": "Tap to count"},
  "description": {"zh": "最小的示例应用：点“加一”计数，“清零”从头开始；打开“加倍”后每次加二。“详情”打开第二个屏幕。",
                  "en": "The smallest example app: Add counts, Reset starts again, and with Double on each Add counts two. Details opens a second screen."},
- "whats_new": {"zh": "第一个版本。", "en": "The first version."}}
+ "whats_new": {"zh": "第一个版本。", "en": "The first version."},
+ "screenshots": ["shot-1.png", "shot-2.png"]}

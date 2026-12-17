@@ -16,9 +16,18 @@
 // it the whole catalog. A key of extras this firmware does not know is passed
 // over the same way.
 //
-//   <id>-<version>-details.json  {"description": {...}, "whats_new": {...}},
-//                  both optional, each a text by language tag as name is;
-//                  fetched only for the app's page
+//   <id>-<version>-details.json  {"description": {...}, "whats_new": {...},
+//                                 "screenshots": [{"size", "sha256"}, ...]},
+//                  all optional; the texts by language tag as name is, up to
+//                  kMaxScreenshots screenshots in order; fetched only for the
+//                  app's page
+//   <id>-<version>-shot-<n>.pbm  screenshot n (from 1): a binary PBM (P4) of
+//                  kScreenshotWidth x kScreenshotHeight, the panel's size;
+//                  fetched only while the page's preview shows
+//
+// The screenshots are listed in details.json, not in the catalog: the catalog
+// is fetched whole on every check, and the details' SHA-256 in it covers them
+// as well. Firmware from before them passes over the key.
 //
 // The firmware holds two public keys (kKeys in store_catalog.cpp): the one that
 // signs, and a backup kept offline that takes over if the first is lost. Either
@@ -49,6 +58,12 @@ inline constexpr size_t kMaxDetailsBytes = 4 * 1024;
 inline constexpr size_t kMaxDescriptionBytes = 1200;  // each language
 inline constexpr size_t kMaxWhatsNewBytes = 400;      // each language
 inline constexpr char kDetailsFile[] = "details.json";
+inline constexpr size_t kMaxScreenshots = 3;
+inline constexpr int kScreenshotWidth = 400;
+inline constexpr int kScreenshotHeight = 300;
+inline constexpr size_t kScreenshotBitsBytes = (kScreenshotWidth + 7) / 8 * kScreenshotHeight;
+inline constexpr size_t kMaxScreenshotBytes = 16 * 1024;
+static_assert(kMaxScreenshotBytes >= kScreenshotBitsBytes + 64, "a screenshot's PBM, header included");
 // The files of a package, in the order they are fetched, each with the most
 // bytes the host reads of it.
 struct PackageFile {
@@ -105,11 +120,16 @@ public:
     // Empty when the file gives none.
     std::string_view description(bool chinese) const { return part(chinese ? 0 : 1); }
     std::string_view whatsNew(bool chinese) const { return part(chinese ? 2 : 3); }
+    // The screenshot files, in order: shot-1.pbm first.
+    size_t screenshotCount() const { return shotCount_; }
+    const FileRef& screenshot(size_t i) const { return shots_[i]; }
 
 private:
     friend bool parseDetails(std::string_view text, Details& out, std::string& error);
     std::string text_;
     std::array<std::pair<uint16_t, uint16_t>, 4> parts_{};  // offset, length in text_
+    std::array<FileRef, kMaxScreenshots> shots_{};
+    uint8_t shotCount_ = 0;
 
     std::string_view part(size_t i) const { return std::string_view(text_).substr(parts_[i].first, parts_[i].second); }
 };

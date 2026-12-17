@@ -9,7 +9,9 @@
 #include <string>
 #include <vector>
 
+#include "core/app_manifest.h"
 #include "core/json.h"
+#include "core/sha256.h"
 #include "hal/hal.h"
 #include "platform/host/host.h"
 #include "svc/network.h"
@@ -252,6 +254,54 @@ TEST(store_details_are_parsed_by_language) {
     }
 }
 
+// tests/fixtures/store/shots: the package published with the
+// sdk/examples/counter/store.json that lists two screenshots (serial 4000).
+// They are named in details.json alone: the catalog is as it was, so firmware
+// from before them reads it, and passes over the key in details.json.
+TEST(store_details_list_the_screenshots) {
+    store::Catalog catalog;
+    std::string error;
+    const std::string text = fixture("shots/catalog.json");
+    CHECK(store::verifySignature(text, fixture("shots/catalog.sig")));
+    CHECK(store::parseCatalog(text, catalog, error));
+    CHECK(text.find("shot") == std::string::npos);
+
+    store::Details details;
+    const std::string file = fixture("shots/example.counter-1.0.0-details.json");
+    CHECK(store::parseDetails(file, details, error));
+    CHECK(details.whatsNew(false) == "The first version.");
+    CHECK_EQ(details.screenshotCount(), size_t{2});
+    for (size_t i = 0; i < details.screenshotCount(); ++i) {
+        const std::string shot = fixture("shots/example.counter-1.0.0-shot-" + std::to_string(i + 1) + ".pbm");
+        core::Sha256 sha;
+        sha.update(shot.data(), shot.size());
+        CHECK_EQ(details.screenshot(i).size, static_cast<uint32_t>(shot.size()));
+        CHECK(details.screenshot(i).sha256 == sha.finish());
+        CHECK_EQ(core::pbmBits(shot, store::kScreenshotWidth, store::kScreenshotHeight).size(),
+                 store::kScreenshotBitsBytes);
+    }
+    CHECK(store::parseDetails("{}", details, error));
+    CHECK_EQ(details.screenshotCount(), size_t{0});
+
+    const std::string ref = R"({"size":15011,"sha256":")" + std::string(64, 'a') + R"("})";
+    const std::string most = "[" + ref + "," + ref + "," + ref + "]";
+    CHECK(store::parseDetails(R"({"screenshots":)" + most + "}", details, error));
+    CHECK_EQ(details.screenshotCount(), store::kMaxScreenshots);
+    const std::string bad[] = {
+        R"({"screenshots":)" + most.substr(0, most.size() - 1) + "," + ref + "]}",
+        R"({"screenshots":)" + ref + "}",
+        R"({"screenshots":[{"size":0,"sha256":")" + std::string(64, 'a') + R"("}]})",
+        R"({"screenshots":[{"size":)" + std::to_string(store::kMaxScreenshotBytes + 1) + R"(,"sha256":")" +
+            std::string(64, 'a') + R"("}]})",
+        R"({"screenshots":[{"size":15011,"sha256":"ab"}]})",
+    };
+    for (const std::string& text : bad) {
+        error.clear();
+        CHECK(!store::parseDetails(text, details, error));
+        CHECK(!error.empty());
+    }
+}
+
 // --- The store: install, update, revoke, remove -----------------------------
 
 namespace {
@@ -270,7 +320,8 @@ void run(uint32_t ms) {
 
 // A device online with an empty /data, and the release served from a fixture
 // directory: tests/fixtures/store/<release>/ for catalog.json and catalog.sig
-// ("" for the top one), tests/fixtures/store/files/ for the package files.
+// ("" for the top one), and for the other files it has;
+// tests/fixtures/store/files/ for the rest.
 struct Device {
     std::string root;
     std::string release;
@@ -317,8 +368,9 @@ struct Device {
         } else {
             bool catalog = name.starts_with("catalog.");
             std::string here = __FILE__;
-            std::string path = here.substr(0, here.rfind('/')) + "/../fixtures/store/" +
-                               (catalog ? (release.empty() ? "" : release + "/") : "files/") + name;
+            std::string fixtures = here.substr(0, here.rfind('/')) + "/../fixtures/store/";
+            std::string path = fixtures + (release.empty() ? "" : release + "/") + name;
+            if (!catalog && (release.empty() || !stdfs::exists(path))) path = fixtures + "files/" + name;
             std::ifstream file(path, std::ios::binary);
             if (!file.good()) {
                 response.status = 404;
@@ -644,4 +696,46 @@ TEST(store_fetches_details_as_the_catalog_lists_them) {
     CHECK_EQ(calls, 3);
     CHECK(got == nullptr);
     CHECK_EQ(device.requests.size(), before);
+}
+
+// A screenshot comes from shot-<n>.pbm as details.json lists it, checked
+// against its SHA-256; its pixel rows are read in the file's own block.
+TEST(store_fetches_screenshots_as_the_details_list_them) {
+    Device device;
+    device.release = "shots";
+    CHECK(device.refresh() == store::Failure::None);
+    const store::Snapshot s = store::snapshot();
+    const store::Listing* counter = s.catalog.find("example.counter");
+    CHECK(counter != nullptr);
+    if (counter == nullptr) return;
+    store::Details details;
+    std::string error;
+    CHECK(store::parseDetails(fixture("shots/example.counter-1.0.0-details.json"), details, error));
+    std::shared_ptr<const store::Screenshot> got;
+    auto fetch = [&](size_t index, const store::FileRef& file) {
+        got.reset();
+        store::fetchScreenshot(*counter, index, file, [&](std::shared_ptr<const store::Screenshot> shot) {
+            got = std::move(shot);
+        });
+        run(0);
+    };
+    fetch(1, details.screenshot(1));
+    CHECK(device.requests.back() == "example.counter-1.0.0-shot-2.pbm");
+    CHECK(got != nullptr);
+    if (got == nullptr) return;
+    CHECK_EQ(got->file, fixture("shots/example.counter-1.0.0-shot-2.pbm"));
+    CHECK_EQ(got->bits, got->file.size() - store::kScreenshotBitsBytes);
+
+    // The second's bytes for the first: the size matches, the SHA-256 does not.
+    fetch(0, details.screenshot(1));
+    CHECK(got == nullptr);
+    // Checked, but not a screenshot: an icon's PBM.
+    const std::string icon = fixture("files/example.counter-1.0.0-icon.pbm");
+    device.replaced["example.counter-1.0.0-shot-1.pbm"] = icon;
+    store::FileRef file{.size = static_cast<uint32_t>(icon.size())};
+    core::Sha256 sha;
+    sha.update(icon.data(), icon.size());
+    file.sha256 = sha.finish();
+    fetch(0, file);
+    CHECK(got == nullptr);
 }

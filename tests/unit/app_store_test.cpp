@@ -18,6 +18,7 @@
 #include "core/app_manifest.h"
 #include "core/l10n.h"
 #include "core/sha256.h"
+#include "gfx/canvas.h"
 #include "platform/host/host.h"
 #include "svc/mcp.h"
 #include "svc/network.h"
@@ -54,7 +55,7 @@ constexpr const char* kCounterDetails = "example.counter-1.0.0-details.json";
 struct Rig {
     std::string root;
     bool online = true;
-    std::string release;  // the fixture directory of catalog.json and catalog.sig, "" for the top one
+    std::string release;  // the fixture directory of catalog.json, catalog.sig and the files it has, "" for the top one
     std::map<std::string, std::string> replaced;  // asset name -> body served instead
     std::vector<std::string> requests;
     uitest::Stage stage;
@@ -75,6 +76,7 @@ struct Rig {
             std::string body = !online                         ? ""
                                : replaced.contains(name)      ? replaced[name]
                                : name.starts_with("catalog.") ? fixture(release.empty() ? name : release + "/" + name)
+                               : !release.empty() && !fixture(release + "/" + name).empty() ? fixture(release + "/" + name)
                                                               : fixture("files/" + name);
             response.status = body.empty() ? 404 : 200;
             if (request.onData) request.onData(reinterpret_cast<const uint8_t*>(body.data()), body.size());
@@ -637,4 +639,145 @@ TEST(store_app_page_action_press_does_not_run_a_changed_action) {
     stage.layout();
     stage.finger.up();
     CHECK_EQ(log, std::string(""));
+}
+
+namespace {
+
+constexpr const char* kCounterShots[] = {"example.counter-1.0.0-shot-1.pbm", "example.counter-1.0.0-shot-2.pbm"};
+
+// Pixels of the screen above the page dots' plate that differ from the
+// screenshot in tests/fixtures/store/shots/.
+int differsFrom(Rig& rig, const char* shot) {
+    gfx::Canvas canvas(400, 300);
+    rig.stage.root.render(canvas);
+    std::string pbm = fixture(std::string("shots/") + shot);
+    std::string_view bits = core::pbmBits(pbm, 400, 300);
+    if (bits.empty()) return -1;
+    int differs = 0;
+    for (int y = 0; y < 260; ++y) {
+        for (int x = 0; x < 400; ++x) {
+            bool ink = static_cast<uint8_t>(bits[y * 50 + x / 8]) & (0x80 >> (x % 8));
+            differs += canvas.get(x, y) != ink;
+        }
+    }
+    return differs;
+}
+
+}  // namespace
+
+// The details list two screenshots: the page has a Preview row, which shows
+// them full screen, a page each, fetched while it shows, kept until it closes
+// and fetched again when it is opened again.
+TEST(store_app_page_previews_the_screenshots) {
+    Rig rig;
+    rig.release = "shots";
+    rig.open();
+    CHECK(rig.tap("Counter"));
+    rig.run(600);
+    CHECK(rig.tap("Preview"));
+    rig.run(600);
+    CHECK_EQ(rig.nav.depth(), size_t{3});
+    CHECK(rig.nav.top() != nullptr && rig.nav.top()->navBarHidden);
+    CHECK_EQ(app::store::route(rig.nav), std::string("app/example.counter"));  // the page under it
+    CHECK_EQ(rig.fetched(kCounterShots[0]), 1);
+    CHECK_EQ(rig.fetched(kCounterShots[1]), 1);
+    auto first = std::find(rig.requests.begin(), rig.requests.end(), kCounterShots[0]);
+    CHECK(first != rig.requests.end() && first + 1 != rig.requests.end() && *(first + 1) == kCounterShots[1]);
+    CHECK_EQ(differsFrom(rig, kCounterShots[0]), 0);
+
+    // A back swipe given up keeps them: none is fetched again.
+    CHECK(rig.nav.beginBackSwipe());
+    rig.nav.updateBackSwipe(40);
+    rig.nav.cancelBackSwipe();
+    rig.run(600);
+    CHECK_EQ(rig.nav.depth(), size_t{3});
+    CHECK_EQ(differsFrom(rig, kCounterShots[0]), 0);
+    CHECK_EQ(rig.fetched(kCounterShots[0]), 1);
+    CHECK_EQ(rig.fetched(kCounterShots[1]), 1);
+
+    rig.stage.drag(300, 150, -240, 0);
+    rig.run(800);
+    CHECK_EQ(differsFrom(rig, kCounterShots[1]), 0);
+
+    // A tap brings the bars and Back; another takes them away.
+    rig.stage.tap(200, 150);
+    rig.run(300);
+    CHECK(!rig.nav.top()->navBarHidden);
+    rig.stage.tap(200, 150);
+    rig.run(300);
+    CHECK(rig.nav.top()->navBarHidden);
+
+    rig.nav.pop(false);
+    rig.run(100);
+    CHECK(rig.tap("Preview"));
+    rig.run(600);
+    CHECK_EQ(rig.fetched(kCounterShots[0]), 2);
+    CHECK_EQ(differsFrom(rig, kCounterShots[0]), 0);
+}
+
+// Details without screenshots: no Preview row.
+TEST(store_app_page_without_screenshots_has_no_preview) {
+    Rig rig;
+    rig.release = "details";
+    rig.open();
+    CHECK(rig.tap("Counter"));
+    rig.run(600);
+    CHECK(rig.header() != nullptr && !rig.header()->content().description.empty());
+    CHECK(!rig.has("Preview"));
+}
+
+// A preview closed while a screenshot is on its way leaves that one fetch; the
+// preview opened again takes what it brings and queues none of its own, and a
+// screenshot that cannot be had is said to be so.
+TEST(store_app_preview_fetches_one_screenshot_at_a_time) {
+    Rig rig;
+    rig.release = "shots";
+    rig.open();
+    CHECK(rig.tap("Counter"));
+    rig.run(600);
+    host::holdWorkers(true);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(rig.tap("Preview"));
+        rig.nav.pop(false);
+        rig.run(100);
+    }
+    CHECK(rig.tap("Preview"));
+    CHECK_EQ(host::heldWorkers(), size_t{1});
+    rig.replaced[kCounterShots[1]] = "";  // 404
+    host::runHeldWorker();
+    rig.run(100);
+    CHECK_EQ(differsFrom(rig, kCounterShots[0]), 0);
+    CHECK_EQ(host::heldWorkers(), size_t{1});  // the second, asked for once the first ended
+    host::runHeldWorker();
+    rig.run(100);
+    CHECK_EQ(host::heldWorkers(), size_t{0});  // one attempt each while it shows
+    CHECK_EQ(rig.fetched(kCounterShots[0]), 1);
+    CHECK_EQ(rig.fetched(kCounterShots[1]), 1);
+    rig.stage.drag(300, 150, -240, 0);
+    rig.run(800);
+    CHECK(differsFrom(rig, kCounterShots[1]) > 0);  // "This screenshot cannot be loaded."
+}
+
+// When that fetch of a closed preview fails, the preview open now asks for
+// its own instead of saying the screenshot cannot be loaded.
+TEST(store_app_preview_fetches_its_own_screenshot_when_an_earlier_fetch_failed) {
+    Rig rig;
+    rig.release = "shots";
+    rig.open();
+    CHECK(rig.tap("Counter"));
+    rig.run(600);
+    host::holdWorkers(true);
+    CHECK(rig.tap("Preview"));
+    rig.nav.pop(false);
+    rig.run(100);
+    CHECK(rig.tap("Preview"));
+    rig.replaced[kCounterShots[0]] = "";  // 404
+    host::runHeldWorker();
+    rig.run(100);
+    rig.replaced.erase(kCounterShots[0]);
+    CHECK_EQ(host::heldWorkers(), size_t{1});
+    host::runHeldWorker();
+    rig.run(100);
+    CHECK_EQ(rig.fetched(kCounterShots[0]), 2);
+    CHECK_EQ(differsFrom(rig, kCounterShots[0]), 0);
 }

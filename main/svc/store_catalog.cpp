@@ -193,6 +193,20 @@ bool parseDetails(std::string_view text, Details& out, std::string& error) {
             out.text_ += part;
         }
     }
+    const core::Json& shots = details["screenshots"];
+    if (shots.isNull()) return true;
+    if (!shots.isArray() || shots.size() > kMaxScreenshots) {
+        error = "screenshots must be a list of at most " + std::to_string(kMaxScreenshots);
+        return false;
+    }
+    for (size_t i = 0; i < shots.size(); ++i) {
+        if (!readFile(shots[i], kMaxScreenshotBytes, out.shots_[i])) {
+            error = "screenshot " + std::to_string(i + 1) + " needs a size of 1 to " +
+                    std::to_string(kMaxScreenshotBytes) + " bytes and a sha256";
+            return false;
+        }
+    }
+    out.shotCount_ = static_cast<uint8_t>(shots.size());
     return true;
 }
 

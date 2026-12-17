@@ -517,6 +517,23 @@ void fetchDetails(const Listing& listing, std::function<void(std::shared_ptr<con
     });
 }
 
+void fetchScreenshot(const Listing& listing, size_t index, const FileRef& file,
+                     std::function<void(std::shared_ptr<const Screenshot>)> done) {
+    hal::worker([listing, index, file, done = std::move(done)]() mutable {
+        std::string name = "shot-" + std::to_string(index + 1) + ".pbm";
+        auto shot = std::make_shared<Screenshot>();
+        shot->file = runFile(listing, name.c_str(), file, kMaxScreenshotBytes);
+        std::string_view bits = core::pbmBits(shot->file, kScreenshotWidth, kScreenshotHeight);
+        if (bits.empty()) {
+            if (!shot->file.empty()) std::fprintf(stderr, "store: %s %s is not a screenshot\n", listing.id.c_str(), name.c_str());
+            shot.reset();
+        } else {
+            shot->bits = static_cast<size_t>(bits.data() - shot->file.data());
+        }
+        sys::post([shot = std::move(shot), done = std::move(done)] { done(shot); });
+    });
+}
+
 void cancel() {
     std::lock_guard lock(gMutex);
     if (gBusy) gCancel = true;

@@ -152,16 +152,18 @@ bool readAppRoutes(const Json& routes, AppRoutes& out) {
     return true;
 }
 
-std::string_view appIconBits(std::string_view pbm) {
+std::string_view pbmBits(std::string_view pbm, int width, int height) {
     if (pbm.size() < 2 || pbm[0] != 'P' || pbm[1] != '4') return {};
     size_t i = 2;
     int w = 0, h = 0;
-    if (!pbmNumber(pbm, i, w) || !pbmNumber(pbm, i, h) || w != kAppIconSize || h != kAppIconSize) return {};
+    if (!pbmNumber(pbm, i, w) || !pbmNumber(pbm, i, h) || w != width || h != height) return {};
     // Exactly one whitespace character ends the header.
     if (i >= pbm.size() || !std::isspace(static_cast<unsigned char>(pbm[i]))) return {};
     ++i;
-    if (pbm.size() - i != kAppIconBitsBytes) return {};
+    if (pbm.size() - i != static_cast<size_t>((width + 7) / 8) * static_cast<size_t>(height)) return {};
     return pbm.substr(i);
 }
+
+std::string_view appIconBits(std::string_view pbm) { return pbmBits(pbm, kAppIconSize, kAppIconSize); }
 
 }  // namespace core

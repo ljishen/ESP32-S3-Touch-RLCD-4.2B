@@ -6,10 +6,16 @@
 
 Each PACKAGE_DIR holds manifest.json, app.wasm and icon.pbm, as /data/apps does
 (sdk/examples/counter after tools/build_wasm.sh), and may hold store.json, what
-the Store shows of the app beyond its package, each a text by language tag
-with "en" required, as the manifest's name:
+the Store shows of the app beyond its package: texts by language tag with
+"en" required, as the manifest's name, and the paths of its screenshots
+beside store.json, in order:
 
-    {"subtitle": {...}, "description": {...}, "whats_new": {...}}   all optional
+    {"subtitle": {...}, "description": {...}, "whats_new": {...},
+     "screenshots": ["shot-1.png", ...]}                            all optional
+
+A screenshot is the whole screen, kScreenshotWidth x kScreenshotHeight: a
+binary PBM, or the 1-bit PNG that the `shot` command of tools/board.py or the
+simulator writes. It is published as a PBM.
 
 The output directory gets:
 
@@ -18,9 +24,11 @@ The output directory gets:
                                   r then s, 32 bytes each (not DER)
     <id>-<version>-<file>         each package file, named so all fit in one flat
                                   release (GitHub release assets have no folders)
-    <id>-<version>-details.json   the description and what is new, when store.json
-                                  has either; the catalog lists its size and SHA-256
-                                  under the app's "extras"
+    <id>-<version>-details.json   the description, what is new and the screenshots'
+                                  sizes and SHA-256s, when store.json has any; the
+                                  catalog lists its size and SHA-256 under the app's
+                                  "extras"
+    <id>-<version>-shot-<n>.pbm   screenshot n, from 1
 
 Upload them as the assets of the release tagged "store", where the firmware looks:
 
@@ -43,9 +51,11 @@ import hashlib
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
+import zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DEFAULT_KEY = os.path.expanduser("~/.config/rlcd-store/online.pem")
@@ -96,6 +106,11 @@ FILES = {"manifest.json": cpp_constant(MANIFEST, "kMaxAppManifestBytes"),
          "app.wasm": cpp_constant(MANIFEST, "kMaxAppModuleBytes"),
          "icon.pbm": cpp_constant(MANIFEST, "kMaxAppIconBytes")}
 DETAILS = "details.json"  # kDetailsFile
+SHOTS = {"most": cpp_constant(CATALOG, "kMaxScreenshots"),
+         "width": cpp_constant(CATALOG, "kScreenshotWidth"),
+         "height": cpp_constant(CATALOG, "kScreenshotHeight"),
+         "bytes": cpp_constant(CATALOG, "kMaxScreenshotBytes")}
+SHOT_NAME = re.compile(r".*-shot-[1-9][0-9]*\.pbm")  # <id>-<version>-shot-<n>.pbm
 # What store.json may hold: where each text goes, and its limit in bytes.
 STORE_TEXTS = {"subtitle": cpp_constant(CATALOG, "kMaxSubtitleBytes"),
                "description": cpp_constant(CATALOG, "kMaxDescriptionBytes"),
@@ -130,24 +145,102 @@ def check_texts(texts, most, what):
           f"{what} must map language tags to 1 to {most} bytes, with \"en\"")
 
 
-def store_texts(directory):
-    """The subtitle (or None) and the bytes of details.json (or None) from the package's store.json."""
+def png_rows(data, where):
+    """The pixel rows of a 1-bit greyscale PNG (1 = white), unfiltered, and its width and height."""
+    check(data[:8] == b"\x89PNG\r\n\x1a\n", f"{where}: not a PNG")
+    at, header, idat = 8, None, b""
+    while at + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + length]
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat += body
+        at += 12 + length
+    check(header is not None and header[2:] == (header[2], 0, 0, 0, 0) and header[2] == 1,
+          f"{where}: only a 1-bit greyscale PNG without interlace (as `shot` writes) is read; convert it to a PBM")
+    width, height = header[0], header[1]
+    stride = (width + 7) // 8
+    raw = zlib.decompress(idat)
+    check(len(raw) == (stride + 1) * height, f"{where}: the PNG's data is not {height} rows")
+    rows, previous = [], bytearray(stride)
+    for y in range(height):
+        kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        check(kind <= 4, f"{where}: row {y} has filter {kind}")
+        for x in range(stride):
+            left = line[x - 1] if x else 0
+            up, corner = previous[x], previous[x - 1] if x else 0
+            if kind == 1:
+                line[x] = (line[x] + left) & 0xFF
+            elif kind == 2:
+                line[x] = (line[x] + up) & 0xFF
+            elif kind == 3:
+                line[x] = (line[x] + (left + up) // 2) & 0xFF
+            elif kind == 4:
+                guess = left + up - corner
+                pa, pb, pc = abs(guess - left), abs(guess - up), abs(guess - corner)
+                line[x] = (line[x] + (left if pa <= pb and pa <= pc else up if pb <= pc else corner)) & 0xFF
+        rows.append(bytes(line))
+        previous = line
+    return rows, width, height
+
+
+def screenshot(path):
+    """The PBM published for the screenshot at `path` (a PBM, or a 1-bit PNG)."""
+    with open(path, "rb") as f:
+        data = f.read()
+    width, height = SHOTS["width"], SHOTS["height"]
+    stride = (width + 7) // 8
+    if data[:2] == b"P4":
+        # The header as core::pbmBits reads it: numbers and '#' comments, then one whitespace.
+        fields, at = [], 2
+        while len(fields) < 2:
+            match = re.compile(rb"(?:\s|#[^\n]*\n)*([0-9]+)").match(data, at)
+            check(match is not None, f"{path}: the PBM header is not valid")
+            fields.append(int(match.group(1)))
+            at = match.end()
+        check(at < len(data) and data[at:at + 1].isspace(), f"{path}: the PBM header is not valid")
+        bits = data[at + 1:]
+        check(fields == [width, height] and len(bits) == stride * height,
+              f"{path}: a screenshot is a {width} x {height} binary PBM")
+    else:
+        rows, w, h = png_rows(data, path)
+        check((w, h) == (width, height), f"{path}: a screenshot is {width} x {height}, not {w} x {h}")
+        bits = b"".join(bytes(b ^ 0xFF for b in row) for row in rows)  # PBM: 1 = black
+    if width % 8:
+        pad = 0xFF << (8 - width % 8) & 0xFF
+        bits = b"".join(bits[y * stride:(y + 1) * stride - 1] + bytes([bits[(y + 1) * stride - 1] & pad])
+                        for y in range(height))
+    pbm = f"P4\n{width} {height}\n".encode() + bits
+    check(len(pbm) <= SHOTS["bytes"], f"{path}: {len(pbm)} bytes, over kMaxScreenshotBytes")
+    return pbm
+
+
+def store_extras(directory):
+    """From the package's store.json: the subtitle (or None), the bytes of
+    details.json (or None) and the screenshots' PBMs, in order."""
     path = os.path.join(directory, "store.json")
     if not os.path.exists(path):
-        return None, None
+        return None, None, []
     with open(path, "rb") as f:
         texts = json.loads(f.read())
-    check(isinstance(texts, dict) and set(texts) <= set(STORE_TEXTS),
-          f"{path}: an object of {', '.join(STORE_TEXTS)} only")
+    check(isinstance(texts, dict) and set(texts) <= {*STORE_TEXTS, "screenshots"},
+          f"{path}: an object of {', '.join(STORE_TEXTS)} and screenshots only")
+    shots = texts.pop("screenshots", [])
+    check(isinstance(shots, list) and len(shots) <= SHOTS["most"] and all(isinstance(s, str) for s in shots),
+          f"{path}: screenshots must list at most {SHOTS['most']} paths (kMaxScreenshots)")
     for key, value in texts.items():
         check_texts(value, STORE_TEXTS[key], f"{path}: {key}")
+    shots = [screenshot(os.path.join(directory, s)) for s in shots]
     details = {key: texts[key] for key in ("description", "whats_new") if key in texts}
+    if shots:
+        details["screenshots"] = [ref(s) for s in shots]
     if not details:
-        return texts.get("subtitle"), None
+        return texts.get("subtitle"), None, []
     data = json.dumps(details, ensure_ascii=False, separators=(",", ":")).encode()
     most = cpp_constant(CATALOG, "kMaxDetailsBytes")
     check(len(data) <= most, f"{path}: {DETAILS} would be {len(data)} bytes, over kMaxDetailsBytes ({most})")
-    return texts.get("subtitle"), data
+    return texts.get("subtitle"), data, shots
 
 
 def uleb(data, at):
@@ -224,20 +317,22 @@ def package(directory):
                                      and 1 <= screen <= cpp_constant(MANIFEST, "kMaxAppRouteScreen")
                                      for r, screen in routes.items())),
           f"{directory}: routes need api 2 and must map up to {route_max} names to screens (core::readAppRoutes)")
-    subtitle, details = store_texts(directory)
+    subtitle, details, shots = store_extras(directory)
     if subtitle is not None:
         entry["subtitle"] = subtitle
     entry["files"] = {n: ref(data) for n, data in files.items()}
     # Never under "files": firmware before extras refuses a listing without exactly three.
+    # The screenshots are named in details.json alone, which the catalog's hash covers.
     if details is not None:
         entry["extras"] = {DETAILS: ref(details)}
-        files = {**files, DETAILS: details}
+        files = {**files, DETAILS: details, **{f"shot-{n}.pbm": s for n, s in enumerate(shots, 1)}}
     return entry, files
 
 
 def output_name(name):
     """Whether `name` is a file this script writes."""
-    return name in ("catalog.json", "catalog.sig") or any(name.endswith("-" + f) for f in [*FILES, DETAILS])
+    return (name in ("catalog.json", "catalog.sig") or any(name.endswith("-" + f) for f in [*FILES, DETAILS])
+            or SHOT_NAME.fullmatch(name) is not None)
 
 
 def main():
