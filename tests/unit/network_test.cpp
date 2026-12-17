@@ -44,69 +44,7 @@ void boot() {
     network::begin();
 }
 
-bool hasKey(const char* ns, const char* key) {
-    std::string text;
-    int64_t number = 0;
-    return hal::kv::getString(ns, key, text) || hal::kv::getInt(ns, key, number);
-}
-
 }  // namespace
-
-TEST(network_imports_legacy_credentials) {
-    host::reset();
-    hal::kv::setString("wifi", "ssid", "Home");
-    hal::kv::setString("wifi", "pass", "home-secret");
-    hal::kv::setString("wifi", "ssid_b", "Office");
-    hal::kv::setString("wifi", "pass_b", "office-secret");
-    hal::kv::setInt("wifi", "wifi_pri_v1", 1);
-    hal::kv::setString("wifi", "api_key", "qweather");
-    hal::kv::setInt("wifi", "page_mask_v6", 255);
-    hal::kv::setString("sensor", "hourmeta", "blob");
-    host::setNetworks({{"Home", "home-secret", -50}});
-    boot();
-
-    core::Json known = storedKnown();
-    CHECK_EQ(known.size(), size_t{2});
-    // The slot the old firmware preferred comes first.
-    CHECK_EQ(known[0]["ssid"].asString(), std::string("Office"));
-    CHECK_EQ(known[0]["password"].asString(), std::string("office-secret"));
-    CHECK_EQ(known[1]["ssid"].asString(), std::string("Home"));
-    CHECK_EQ(known[1]["password"].asString(), std::string("home-secret"));
-    for (const char* key : {"ssid", "pass", "ssid_b", "pass_b", "wifi_pri_v1", "api_key", "page_mask_v6"}) {
-        CHECK(!hasKey("wifi", key));
-    }
-    CHECK(!hasKey("sensor", "hourmeta"));
-
-    // The imported password works: the device comes back online by itself.
-    run(2000);
-    CHECK(network::connected());
-    CHECK_EQ(network::snapshot().ssid, std::string("Home"));
-}
-
-TEST(network_import_runs_once) {
-    host::reset();
-    boot();
-    CHECK_EQ(storedKnown().size(), size_t{0});
-    CHECK(network::snapshot().state == State::Disconnected);
-
-    // Credentials written under the old keys later are nobody's: not imported.
-    hal::kv::setString("wifi", "ssid", "Home");
-    hal::kv::setString("wifi", "pass", "home-secret");
-    network::begin();
-    CHECK_EQ(storedKnown().size(), size_t{0});
-    CHECK(hasKey("wifi", "ssid"));
-}
-
-TEST(network_legacy_slot_needs_both_keys) {
-    host::reset();
-    hal::kv::setString("wifi", "ssid", "Cafe");
-    hal::kv::setString("wifi", "pass", "");  // an open network
-    hal::kv::setString("wifi", "ssid_b", "Broken");
-    boot();
-    core::Json known = storedKnown();
-    CHECK_EQ(known.size(), size_t{1});
-    CHECK_EQ(known[0]["ssid"].asString(), std::string("Cafe"));
-}
 
 TEST(network_joins_strongest_known) {
     host::reset();
@@ -208,7 +146,8 @@ TEST(network_reports_wrong_password) {
     CHECK(snap.lastFailure == Failure::WrongPassword);
     CHECK_EQ(std::string(network::failureText(snap.lastFailure)), std::string("密码不正确"));
     // A network that never connected is not remembered.
-    CHECK_EQ(storedKnown().size(), size_t{0});
+    std::string text;
+    CHECK(!hal::kv::getString("wifi", "known", text));
 
     network::join("Home", "right");
     CHECK(network::snapshot().lastFailure == Failure::None);

@@ -12,7 +12,7 @@ threading rule. When a rule here names a constant, the code is the source of tru
 - UI state touched off the UI thread, or `svc` depending on what ARCHITECTURE.md "Dependency direction" does not allow;
 - an unbounded loop, wait or allocation driven by network, SD card or NVS data;
 - a change that breaks a device updated from an earlier release (partitions, NVS namespaces and keys, settings values,
-  saved indexes, the v2/v3 LVGL table);
+  saved indexes: what v1.0.0 and later wrote must read back; and the v2/v3 LVGL partition table);
 - a retry or timeout change that can spin, never end, or give up on a recoverable network;
 - an awake hold (`hal::sys::holdAwake`) left held, or light sleep allowed during a transfer or stream;
 - generated text the model or user reads (MCP tool descriptions) that no longer matches the table it describes;
@@ -116,10 +116,9 @@ Conventions: C++20, no exceptions, no RTTI).
   falls back to it. Code that looks up a partition by label must handle both tables.
 - `storageInit` never erases NVS on init failure (it holds Wi-Fi credentials). Adding `nvs_flash_erase` is `important`.
 - NVS namespaces and keys are a stored format: keys in `svc/settings.h` `namespace key` (NVS keys are at most 15
-  characters), `alarms`/`list` with migration from `alarm_v1`, `clock`/`rtc_utc`, network `known` with migration from
-  `ssid`/`pass`/`ssid_b`/`pass_b`/`wifi_pri_v1`. Renaming a key, changing a value's meaning, or deleting a migration
-  needs a stated reason; a saved index into a table (`radio_last` into the station list) changes meaning when the
-  table is reordered and the commit must say so.
+  characters), `alarms`/`list`, `clock`/`rtc_utc`, network `known`. Renaming a key, changing a value's type or
+  meaning, or deleting a migration needs a stated reason; a saved index into a table (`radio_last` into the station
+  list) changes meaning when the table is reordered and the commit must say so.
 - Rollback: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`; `svc/update.cpp` confirms the image after `kConfirmAfterMs = 10 s`.
   Anything that can crash later than that on every boot bricks into a reset loop with no rollback.
 - `sdkconfig` is not tracked; only `sdkconfig.defaults`. Release = `PROJECT_VER` in `CMakeLists.txt` + tag `vX.Y.Z`

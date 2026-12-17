@@ -138,12 +138,6 @@ bool erase(const char* ns, const char* key) {
     return true;
 }
 
-bool eraseAll(const char* ns) {
-    if (!validName(ns)) return false;
-    gKv.erase(ns);
-    return true;
-}
-
 bool wipe() {
     gKv.clear();
     return true;

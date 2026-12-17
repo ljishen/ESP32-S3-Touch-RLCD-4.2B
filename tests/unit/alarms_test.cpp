@@ -519,56 +519,6 @@ TEST(alarms_labels_are_cut_to_fit) {
     CHECK_EQ(alarms::snapshot().alarms[1].label, longLabel.substr(0, alarms::kMaxLabelLength * 3));
 }
 
-TEST(alarms_import_the_older_firmwares_alarm_once) {
-    host::reset();
-    setLocal(2026, 12, 8, 12, 0, 0);
-    hal::kv::setInt("alarm_v1", "enabled", 1);
-    hal::kv::setInt("alarm_v1", "hour", 6);
-    hal::kv::setInt("alarm_v1", "minute", 45);
-    begin();
-    std::vector<Alarm> list = alarms::snapshot().alarms;
-    CHECK_EQ(list.size(), size_t{1});
-    CHECK_EQ(list[0].hour, 6);
-    CHECK_EQ(list[0].minute, 45);
-    CHECK_EQ(list[0].repeat, 0);
-    CHECK(list[0].enabled);
-    CHECK(list[0].id > 0);
-    int64_t value = 0;
-    CHECK(!hal::kv::getInt("alarm_v1", "hour", value));
-
-    // Old keys that appear later are nobody's; and what was imported is kept.
-    hal::kv::setInt("alarm_v1", "enabled", 1);
-    hal::kv::setInt("alarm_v1", "hour", 9);
-    hal::kv::setInt("alarm_v1", "minute", 0);
-    alarms::begin();
-    CHECK_EQ(alarms::snapshot().alarms.size(), size_t{1});
-    CHECK_EQ(alarms::snapshot().alarms[0].hour, 6);
-
-    // Switched off, incomplete or out of range.
-    host::reset();
-    hal::kv::setInt("alarm_v1", "enabled", 0);
-    hal::kv::setInt("alarm_v1", "hour", 23);
-    hal::kv::setInt("alarm_v1", "minute", 59);
-    begin();
-    list = alarms::snapshot().alarms;
-    CHECK_EQ(list.size(), size_t{1});
-    CHECK(!list[0].enabled);
-
-    host::reset();
-    hal::kv::setInt("alarm_v1", "enabled", 1);
-    hal::kv::setInt("alarm_v1", "hour", 7);
-    begin();
-    CHECK(alarms::snapshot().alarms.empty());
-
-    host::reset();
-    hal::kv::setInt("alarm_v1", "enabled", 1);
-    hal::kv::setInt("alarm_v1", "hour", 24);
-    hal::kv::setInt("alarm_v1", "minute", 0);
-    begin();
-    CHECK(alarms::snapshot().alarms.empty());
-    CHECK(alarms::add({}) > 0);
-}
-
 TEST(alarms_snooze_only_when_allowed) {
     boot(7, 29, 59);
     addAlarm(7, 30, 0, false);

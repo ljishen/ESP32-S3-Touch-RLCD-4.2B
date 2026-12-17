@@ -11,10 +11,9 @@ namespace hal {
 namespace kv {
 bool getInt(const char* ns, const char* key, int64_t& out);
 bool setInt(const char* ns, const char* key, int64_t value);
-bool getString(const char* ns, const char* key, std::string& out);  // also reads blobs
+bool getString(const char* ns, const char* key, std::string& out);
 bool setString(const char* ns, const char* key, const std::string& value);
 bool erase(const char* ns, const char* key);
-bool eraseAll(const char* ns);
 // Erases every namespace (factory reset).
 bool wipe();
 }  // namespace kv

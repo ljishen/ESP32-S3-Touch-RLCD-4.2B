@@ -24,7 +24,6 @@ namespace key = svc::settings::key;
 using core::DateTime;
 
 constexpr const char* kStore = "alarms";
-constexpr const char* kLegacyStore = "alarm_v1";
 // The list is kept as one string, and the store takes strings of up to 4000 bytes:
 // an alarm without its label is under 80, a character of the label at most 6 (escaped).
 static_assert(kMaxAlarms * (80 + kMaxLabelLength * 6) < 4000);
@@ -96,28 +95,9 @@ bool saveAlarmsLocked() {
     return hal::kv::setString(kStore, "list", list.dump());
 }
 
-// The earlier LVGL firmware (v2, v3) had a single alarm that went off once: three small
-// integers in a namespace of their own. Runs once: afterwards "list" exists. Delete when no
-// device is expected to upgrade directly from it.
-void importLegacyLocked() {
-    int64_t enabled = 0, hour = 0, minute = 0;
-    if (hal::kv::getInt(kLegacyStore, "enabled", enabled) && hal::kv::getInt(kLegacyStore, "hour", hour) &&
-        hal::kv::getInt(kLegacyStore, "minute", minute)) {
-        Alarm a;
-        a.id = 1;
-        a.hour = static_cast<int>(hour);
-        a.minute = static_cast<int>(minute);
-        a.enabled = enabled != 0;
-        if (validTime(a)) g.alarms.push_back({a});
-    }
-    if (saveAlarmsLocked()) hal::kv::eraseAll(kLegacyStore);
-}
-
 void loadLocked() {
     std::string text;
-    if (!hal::kv::getString(kStore, "list", text)) {
-        importLegacyLocked();
-    } else {
+    if (hal::kv::getString(kStore, "list", text)) {
         const core::Json list = core::Json::parse(text);
         for (const core::Json& j : list.items()) {
             Alarm a;

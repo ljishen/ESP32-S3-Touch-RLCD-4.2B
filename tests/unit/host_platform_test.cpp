@@ -91,9 +91,6 @@ TEST(host_kv_store) {
     CHECK(!hal::kv::erase("ns", "a"));
     CHECK(!hal::kv::getInt("ns", "a", number));
     hal::kv::setInt("two", "x", 1);
-    CHECK(hal::kv::eraseAll("ns"));
-    CHECK(!hal::kv::getString("ns", "b", text));
-    CHECK(hal::kv::getInt("two", "x", number));
     CHECK(hal::kv::wipe());
     CHECK(!hal::kv::getInt("two", "x", number));
 }

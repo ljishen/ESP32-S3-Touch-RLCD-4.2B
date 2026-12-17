@@ -659,7 +659,6 @@ void dismiss() {
 void unbind() {
     std::lock_guard lock(gMutex);
     forgetBindingLocked();
-    hal::kv::erase(kStore, "act_chal");  // left behind by earlier firmware
     g.code.clear();
     g.message.clear();
     g.error.clear();

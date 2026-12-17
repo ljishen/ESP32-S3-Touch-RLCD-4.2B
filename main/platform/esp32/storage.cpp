@@ -50,16 +50,6 @@ public:
     }
     explicit operator bool() const { return open_; }
     nvs_handle_t handle() const { return handle_; }
-    // Type of the entry stored under `key`, NVS_TYPE_ANY if there is none.
-    nvs_type_t typeOf(const char* key) const {
-        nvs_type_t type = NVS_TYPE_ANY;
-        return nvs_find_key(handle_, key, &type) == ESP_OK ? type : NVS_TYPE_ANY;
-    }
-    // Removes an entry of another type, so that a key never holds two entries.
-    void dropUnless(const char* key, nvs_type_t wanted) const {
-        const nvs_type_t type = typeOf(key);
-        if (type != NVS_TYPE_ANY && type != wanted) nvs_erase_key(handle_, key);
-    }
     bool commit(esp_err_t err, const char* what, const char* key) const {
         if (err == ESP_OK) err = nvs_commit(handle_);
         if (err != ESP_OK) ESP_LOGW(kTag, "%s(%s): %s", what, key, esp_err_to_name(err));
@@ -70,14 +60,6 @@ private:
     nvs_handle_t handle_ = 0;
     bool open_ = false;
 };
-
-template <typename T, esp_err_t (*get)(nvs_handle_t, const char*, T*)>
-bool readInt(nvs_handle_t handle, const char* key, int64_t& out) {
-    T value = 0;
-    if (get(handle, key, &value) != ESP_OK) return false;
-    out = int64_t(value);
-    return true;
-}
 
 bool onSd(const std::string& path) { return path.compare(0, 3, kSdRoot) == 0 && (path.size() == 3 || path[3] == '/'); }
 bool onData(const std::string& path) {
@@ -136,67 +118,37 @@ namespace hal {
 
 namespace kv {
 
-// Settings written by earlier firmware used whatever integer width fitted, so
-// every width reads back; new values are always 64-bit.
 bool getInt(const char* ns, const char* key, int64_t& out) {
     const Namespace space(ns, NVS_READONLY);
-    if (!space) return false;
-    const nvs_handle_t h = space.handle();
-    switch (space.typeOf(key)) {
-        case NVS_TYPE_I64: return nvs_get_i64(h, key, &out) == ESP_OK;
-        case NVS_TYPE_U64: return readInt<uint64_t, nvs_get_u64>(h, key, out);
-        case NVS_TYPE_I32: return readInt<int32_t, nvs_get_i32>(h, key, out);
-        case NVS_TYPE_U32: return readInt<uint32_t, nvs_get_u32>(h, key, out);
-        case NVS_TYPE_I16: return readInt<int16_t, nvs_get_i16>(h, key, out);
-        case NVS_TYPE_U16: return readInt<uint16_t, nvs_get_u16>(h, key, out);
-        case NVS_TYPE_I8: return readInt<int8_t, nvs_get_i8>(h, key, out);
-        case NVS_TYPE_U8: return readInt<uint8_t, nvs_get_u8>(h, key, out);
-        default: return false;
-    }
+    return space && nvs_get_i64(space.handle(), key, &out) == ESP_OK;
 }
 
 bool setInt(const char* ns, const char* key, int64_t value) {
     const Namespace space(ns, NVS_READWRITE);
-    if (!space) return false;
-    space.dropUnless(key, NVS_TYPE_I64);
-    return space.commit(nvs_set_i64(space.handle(), key, value), "set", key);
+    return space && space.commit(nvs_set_i64(space.handle(), key, value), "set", key);
 }
 
 bool getString(const char* ns, const char* key, std::string& out) {
     const Namespace space(ns, NVS_READONLY);
-    if (!space) return false;
-    const nvs_type_t type = space.typeOf(key);
-    if (type != NVS_TYPE_STR && type != NVS_TYPE_BLOB) return false;
-    const auto get = [&](char* data, size_t* size) {
-        return type == NVS_TYPE_STR ? nvs_get_str(space.handle(), key, data, size)
-                                    : nvs_get_blob(space.handle(), key, data, size);
-    };
     size_t size = 0;
-    if (get(nullptr, &size) != ESP_OK) return false;
+    if (!space || nvs_get_str(space.handle(), key, nullptr, &size) != ESP_OK) return false;
     std::string value(size, '\0');
-    if (get(value.data(), &size) != ESP_OK) return false;
-    // A string is stored with its terminator.
-    value.resize(type == NVS_TYPE_STR && size > 0 ? size - 1 : size);
+    if (nvs_get_str(space.handle(), key, value.data(), &size) != ESP_OK) return false;
+    value.resize(size - 1);  // stored with its terminator
     out = std::move(value);
     return true;
 }
 
 bool setString(const char* ns, const char* key, const std::string& value) {
     const Namespace space(ns, NVS_READWRITE);
-    if (!space) return false;
-    space.dropUnless(key, NVS_TYPE_STR);
-    return space.commit(nvs_set_str(space.handle(), key, value.c_str()), "set", key);
+    return space && space.commit(nvs_set_str(space.handle(), key, value.c_str()), "set", key);
 }
 
 bool erase(const char* ns, const char* key) {
     const Namespace space(ns, NVS_READWRITE);
-    if (!space || space.typeOf(key) == NVS_TYPE_ANY) return false;
-    return space.commit(nvs_erase_key(space.handle(), key), "erase", key);
-}
-
-bool eraseAll(const char* ns) {
-    const Namespace space(ns, NVS_READWRITE);
-    return space && space.commit(nvs_erase_all(space.handle()), "erase all", ns);
+    if (!space) return false;
+    const esp_err_t err = nvs_erase_key(space.handle(), key);
+    return err != ESP_ERR_NVS_NOT_FOUND && space.commit(err, "erase", key);
 }
 
 bool wipe() {

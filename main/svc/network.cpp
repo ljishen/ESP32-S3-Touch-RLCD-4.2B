@@ -79,44 +79,10 @@ const Known* findKnown(const std::string& ssid) {
     return it == known.end() ? nullptr : &*it;
 }
 
-// The earlier LVGL firmware (v2, v3) kept two credential slots and every device setting as
-// separate keys in this namespace. Carries the credentials over so an upgraded device stays
-// online and drops the rest. Runs once: afterwards "known" exists. Delete when no
-// device is expected to upgrade directly from it.
-void importLegacyCredentials() {
-    auto slot = [](const char* ssidKey, const char* passwordKey) {
-        Known k;
-        if (hal::kv::getString(kNamespace, ssidKey, k.ssid) &&
-            hal::kv::getString(kNamespace, passwordKey, k.password) && !k.ssid.empty()) {
-            known.push_back(k);
-        }
-    };
-    int64_t preferred = 0;
-    hal::kv::getInt(kNamespace, "wifi_pri_v1", preferred);
-    if (preferred == 1) slot("ssid_b", "pass_b");
-    slot("ssid", "pass");
-    if (preferred != 1) slot("ssid_b", "pass_b");
-    saveKnown();
-
-    static constexpr const char* kLegacyKeys[] = {
-        "ssid", "pass", "ssid_b", "pass_b", "wifi_pri_v1", "api_key", "api_host",
-        "weather_src_v1", "weather_city_v1", "asset_city_skip", "offline_v1",
-        "hourly_chime_v2", "hour_all_v1", "chime_vol_v1", "chime_snd_v1",
-        "page_mask_v1", "page_mask_v2", "page_mask_v3", "page_mask_v4", "page_mask_v5",
-        "page_mask_v6", "page_order_v1", "page_order_v2", "page_order_v3", "page_order_v4",
-        "page_order_v5", "page_order_v6", "xz_auto_ret_v1", "gallery_rot_v1", "alert_flash_v1",
-    };
-    for (const char* key : kLegacyKeys) hal::kv::erase(kNamespace, key);
-    hal::kv::eraseAll("sensor");
-}
-
 void loadKnown() {
     known.clear();
     std::string text;
-    if (!hal::kv::getString(kNamespace, kKnownKey, text)) {
-        importLegacyCredentials();
-        return;
-    }
+    if (!hal::kv::getString(kNamespace, kKnownKey, text)) return;
     core::Json list = core::Json::parse(text);
     for (const core::Json& item : list.items()) {
         if (!item["ssid"].asString().empty() && known.size() < kMaxKnown) {
