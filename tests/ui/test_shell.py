@@ -496,6 +496,15 @@ def test_home_edit(sim):
     sim.advance(400)
     expect(sim, homeEditing=False)
     assert home_json() == [["home", "calendar", "calculator", "store"], ["photos"]], home_json()
+    # With auto-lock off, editing left alone ends after 30 s, and the wobble with it.
+    sim.hold(*SLOT0, 700)
+    sim.advance(29000)
+    expect(sim, homeEditing=True)
+    sim.advance(1500)
+    expect(sim, scene="home", homeEditing=False, statusBar=True)
+    sim.perf(reset=True)
+    sim.advance(5000)
+    assert frames(sim) <= 1, f"{frames(sim)} frames in 5 s after editing ended"
 
 
 def test_home_remove(sim):
@@ -534,6 +543,15 @@ def test_home_remove(sim):
     sim.tap(140, 185)
     sim.advance(400)
     expect(sim, overlay="none", storeInstalled="example.counter@1.0.0")
+    # A question left open keeps editing past its 30 s, and the icons hold still under it.
+    sim.tap(*badge)
+    sim.advance(400)
+    sim.perf(reset=True)
+    sim.advance(35000)
+    expect(sim, overlay="modal", homeEditing=True)
+    assert frames(sim) <= 2, f"{frames(sim)} frames in 35 s under the question"
+    sim.tap(140, 185)
+    sim.advance(400)
     # One operation at a time: behind another, it says the store is busy.
     sim.request("workers hold")
     assert sim.request("store refresh") == "OK"

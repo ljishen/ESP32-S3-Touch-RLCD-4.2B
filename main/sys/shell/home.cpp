@@ -6,6 +6,7 @@
 
 #include "core/collation.h"
 #include "gfx/typography.h"
+#include "hal/hal.h"
 #include "hal/storage.h"
 #include "svc/clock.h"
 #include "svc/files.h"
@@ -18,6 +19,7 @@
 #include "ui/controls/draw_util.h"
 #include "ui/metrics.h"
 #include "ui/motion.h"
+#include "ui/sheet.h"
 
 namespace sys {
 
@@ -52,6 +54,11 @@ constexpr size_t kMaxLayoutBytes = 8 * 1024;
 
 // Editing.
 constexpr uint32_t kJiggleMs = 125;   // a step of the icons' wobble
+// Editing ends after this long without a touch or a button, as soon as the
+// shortest auto-lock would end it: with auto-lock off (0) the wobble would
+// otherwise draw 8 frames a second until someone came back. Not while a
+// question is open; the icons then hold still.
+constexpr uint32_t kEditIdleMs = 30'000;
 constexpr int kDoneY = 4;             // Done, in the status bar's place
 constexpr int kEdgeTurnPx = 24;       // a dragged icon this near a side turns the page
 constexpr uint32_t kEdgeTurnMs = 600; // after waiting there this long
@@ -521,6 +528,11 @@ void HomeView::beginEditing() {
     dock_.setEditing(true);
     jiggle_ = 0;
     jiggleTimer_ = sys::every(kJiggleMs, [this] {
+        // Under a question (Remove?) the icons hold still, and editing waits for
+        // the answer: ending it would dismiss the question unanswered.
+        ui::ModalHost* modals = ui::ModalHost::current();
+        if (modals != nullptr && modals->count() > 0) return;
+        if (hal::millis() - lastInputMs() >= kEditIdleMs && !sys::touching()) return endEditing();
         ++jiggle_;
         for (auto& page : pages_) page->setJiggle(jiggle_);
         invalidate();

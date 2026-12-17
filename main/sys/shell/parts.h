@@ -200,7 +200,8 @@ private:
 // then All Apps; the page dots under them and the fixed dock, which slide down out
 // of the way as All Apps comes in. A long press on an icon edits: the grid's icons
 // wobble and can be dragged within and across pages (to an empty page after the
-// last, while editing), and Done, a tap off the icons or the home gesture ends it.
+// last, while editing), and Done, a tap off the icons, the home gesture or 30 s
+// left alone ends it.
 class HomeView : public ui::View, private HomeIcons::Owner {
 public:
     HomeView();
