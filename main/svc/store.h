@@ -93,7 +93,9 @@ bool refresh();                       // fetches and checks the catalog
 inline constexpr uint32_t kShownForMs = 4 * 3'600'000;  // before the Store app asks again
 bool refreshIfOld(uint32_t ageMs = kShownForMs);
 bool install(const std::string& id);  // installs or updates to the catalog's version
-bool remove(const std::string& id);   // and what it saved (svc/appdata.h)
+// Removes the app and what it saved (svc/appdata.h). `done`, when given, runs on the UI thread
+// with the result once the removal has ended (not when this returns false).
+bool remove(const std::string& id, std::function<void(Failure)> done = {});
 // Downloads the listing's icon.pbm (sys::transfer) and checks it against the
 // catalog's size and SHA-256; `done` runs on the UI thread with the file, or
 // empty when that failed. One attempt, of at most a connection's timeout. It is

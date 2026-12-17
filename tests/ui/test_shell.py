@@ -546,6 +546,29 @@ def test_home_remove(sim):
     sim.request("workers release")
     sim.advance(1000)
     expect(sim, overlay="none", storePhase="idle")
+    # The store's index cannot be written (directories in its place): Home says so.
+    index = {}
+    for name in ("store-a", "store-b"):
+        path = os.path.join(REMOVE_STORAGE, "data", name)
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                index[path] = f.read()
+            os.remove(path)
+        os.makedirs(os.path.join(path, "x"))
+    sim.tap(*badge)
+    sim.tap(265, 185)
+    sim.advance(2000)
+    expect(sim, overlay="modal", storeFailure="storage", storeInstalled="example.counter@1.0.0", homeEditing=True)
+    shot(sim, "home_remove_failed")
+    sim.tap(200, 185)  # OK
+    sim.advance(400)
+    for name in ("store-a", "store-b"):
+        path = os.path.join(REMOVE_STORAGE, "data", name)
+        shutil.rmtree(path)
+        if path in index:
+            with open(path, "wb") as f:
+                f.write(index[path])
+    expect(sim, overlay="none")
     sim.tap(*badge)
     sim.tap(265, 185)
     sim.advance(2000)

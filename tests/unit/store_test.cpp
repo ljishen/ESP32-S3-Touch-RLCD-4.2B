@@ -688,9 +688,11 @@ TEST(store_remove_deletes_the_app_and_its_data) {
     CHECK(device.refresh() == store::Failure::None);
     CHECK(device.install("example.counter") == store::Failure::None);
     device.write("/data/appdata/example.counter/a", "saved");
-    CHECK(store::remove("example.counter"));
+    store::Failure told = store::Failure::Cancelled;
+    CHECK(store::remove("example.counter", [&](store::Failure failure) { told = failure; }));
     run(0);
     CHECK(store::snapshot().failure == store::Failure::None);
+    CHECK(told == store::Failure::None);
     CHECK(store::installed().empty());
     CHECK(!device.exists("/data/appdata/example.counter"));
     CHECK_EQ(device.changed, 2);
@@ -710,9 +712,11 @@ TEST(store_remove_deletes_the_data_before_the_index_forgets_the_app) {
         stdfs::remove(device.root + file);
         stdfs::create_directories(device.root + file + "/x");
     }
-    CHECK(store::remove("example.counter"));
+    store::Failure told = store::Failure::None;
+    CHECK(store::remove("example.counter", [&](store::Failure failure) { told = failure; }));
     run(0);
     CHECK(store::snapshot().failure == store::Failure::Storage);
+    CHECK(told == store::Failure::Storage);
     CHECK_EQ(store::installed().size(), size_t{1});
     CHECK(!device.exists("/data/appdata/example.counter"));
 }

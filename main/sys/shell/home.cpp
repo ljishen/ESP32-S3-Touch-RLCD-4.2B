@@ -567,9 +567,16 @@ void HomeView::tappedBadge(const AppInfo& app) {
                     {{.label = L("取消", "Cancel"), .role = ui::AlertButton::Role::Cancel},
                      {.label = L("删除", "Remove"),
                       .role = ui::AlertButton::Role::Destructive,
-                      .action = [id = std::string(app.id)] {
+                      .action = [id = std::string(app.id), name = std::string(app.name())] {
+                          // NotListed: removed meanwhile (by the assistant), so gone all the same.
+                          auto done = [name](svc::store::Failure failure) {
+                              if (failure != svc::store::Failure::Storage) return;
+                              ui::Alert::show(std::string(L("无法删除“", "Cannot Remove \"")) + name +
+                                                  L("”", "\""),
+                                              L("无法写入存储。", "Storage cannot be written."));
+                          };
                           // The store does one thing at a time: an install, an update or a check may be on.
-                          if (!svc::store::remove(id)) {
+                          if (!svc::store::remove(id, done)) {
                               ui::Alert::show(L("商店正忙", "The Store Is Busy"),
                                               L("等它做完手上的事再删除。", "Remove the app when it has finished."));
                           }

@@ -411,7 +411,8 @@ std::string runFile(const Listing& listing, const char* name, const FileRef& fil
     return runAsset(listing.id + "-" + listing.version + "-" + name, file, reserve);
 }
 
-bool start(Phase phase, std::string id, std::function<Failure()> work) {
+bool start(Phase phase, std::string id, std::function<Failure()> work,
+           std::function<void(Failure)> done = {}) {
     {
         std::lock_guard lock(gMutex);
         if (gBusy) return false;
@@ -427,8 +428,10 @@ bool start(Phase phase, std::string id, std::function<Failure()> work) {
     }
     // Removing needs no network: it does not wait behind a transfer.
     auto run = phase == Phase::Removing ? sys::async : sys::transfer;
-    run([work = std::move(work)] {
+    auto result = std::make_shared<Failure>(Failure::None);
+    run([work = std::move(work), result] {
         Failure failure = work();
+        *result = failure;
         if (failure != Failure::None) std::fprintf(stderr, "store: %s\n", failureName(failure));
         std::lock_guard lock(gMutex);
         gBusy = false;
@@ -437,7 +440,7 @@ bool start(Phase phase, std::string id, std::function<Failure()> work) {
         gData.busyId.clear();
         gData.failure = failure;
         bump();
-    }, {});
+    }, done ? std::function<void()>([done = std::move(done), result] { done(*result); }) : nullptr);
     return true;
 }
 
@@ -589,8 +592,8 @@ void cancel() {
     bump();
 }
 
-bool remove(const std::string& id) {
-    return start(Phase::Removing, id, [id] { return runRemove(id); });
+bool remove(const std::string& id, std::function<void(Failure)> done) {
+    return start(Phase::Removing, id, [id] { return runRemove(id); }, std::move(done));
 }
 
 void onInstalledChanged(std::function<void()> changed) { gChanged = std::move(changed); }
