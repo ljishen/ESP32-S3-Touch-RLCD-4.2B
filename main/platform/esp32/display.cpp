@@ -63,8 +63,11 @@ constexpr uint8_t kCmdLowPower = 0x39;
 // 0.25 Hz << LFRA, up to 8 Hz.
 //
 // Active is 32 Hz: the panel maker's oscillator setting for this glass with
-// HFRA on (their driver leaves it off and runs at 16 Hz). 51 Hz needs the
-// other oscillator setting, which nobody has checked by eye on this panel.
+// HFRA on (their driver leaves it off and runs at 16 Hz). The panel also runs
+// at 51 Hz (how it looks was not judged), but that leaves 19.6 ms for a frame,
+// and some apps' zooms take longer: with a 20 ms beat, 92 of 170 frames came
+// late opening and closing Calendar, 22 of 180 for Photos and 14 of 180 for
+// Weather. With the 31 ms beat of 32 Hz none did.
 // Idle is 1 Hz, measured on the board as one refresh every 1.02 s with the
 // booster running 43% of the time; at 2 Hz it runs 87% and at 8 Hz always.
 // A frame presented in Idle shows at the next refresh, up to a second later.
