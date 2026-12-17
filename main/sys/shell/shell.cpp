@@ -64,6 +64,7 @@ public:
     const shell::HomeLayout& homeLayout() const { return home_.layout(); }
     void onHomeLayoutChanged(std::function<void()> changed) { home_.onLayoutChanged = std::move(changed); }
     void setChromeHidden(bool hidden);
+    void setStatusBarHidden(bool hidden);
     void noteActivity() { lastInput_ = hal::millis(); }
 
     // --- shell.h ---
@@ -124,6 +125,7 @@ private:
     bool locked_ = true;       // StandBy is the scene
     bool appActive_ = false;   // the app's top screen has been told it is visible
     bool chromeHidden_ = false;
+    bool statusBarHidden_ = false;  // the app's: the indicator stays
 
     // StandBy: 0 = covering the screen, 1 = lifted away above it, -1 = below it.
     ui::Animated lift_;
@@ -229,7 +231,8 @@ void Shell::syncScene() {
     appLayer_.stage.hidden = zooming_;
     bool chrome = !covered && !zooming_ && !(appShows && chromeHidden_);
     // A banner takes the status bar's place: half-covered indicators at its ends are noise.
-    statusBar_.hidden = !chrome || banner_.showing() || (atHome() && home_.editing());
+    statusBar_.hidden = !chrome || banner_.showing() || (atHome() && home_.editing()) ||
+                        (appShows && statusBarHidden_);
     indicator_.hidden = !chrome;
     modals_.hidden = covered;
     standby_.hidden = setup_ != nullptr || (!locked_ && std::fabs(lift_.value()) >= 1);
@@ -279,7 +282,7 @@ void Shell::closeApp() {
 // What an app loses when it stops being the foreground app.
 void Shell::leaveApp() {
     modals_.dismissAll();
-    chromeHidden_ = false;
+    chromeHidden_ = statusBarHidden_ = false;
     if (nav_ != nullptr) nav_->cancelBackSwipe();
 }
 
@@ -412,6 +415,11 @@ void Shell::setChromeHidden(bool hidden) {
     syncScene();
 }
 
+void Shell::setStatusBarHidden(bool hidden) {
+    statusBarHidden_ = hidden;
+    syncScene();
+}
+
 void Shell::finishSetup() {
     if (setup_ == nullptr) return;
     svc::settings::setBool(svc::settings::key::kSetupDone, true);
@@ -462,7 +470,7 @@ void Shell::drawCard(gfx::Canvas& c) {
         card_.resetState();
         card_.clear();
         nav_->render(card_);
-        if (!chromeHidden_ && !banner_.showing()) statusBar_.render(card_);
+        if (!chromeHidden_ && !statusBarHidden_ && !banner_.showing()) statusBar_.render(card_);
         c.blitScaled(card_, kScreen, card);
         int radius = static_cast<int>(std::lround((1 - size) * kCardRadius));
         // Round the card: its corners take the tone of the dimmed paper around it
@@ -833,6 +841,10 @@ ui::ModalHost& modals() {
 
 void setChromeHidden(bool hidden) {
     if (gShell != nullptr) gShell->setChromeHidden(hidden);
+}
+
+void setStatusBarHidden(bool hidden) {
+    if (gShell != nullptr) gShell->setStatusBarHidden(hidden);
 }
 
 void noteUserActivity() {

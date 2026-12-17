@@ -201,9 +201,16 @@ struct Natives {
     static int32_t save(wasm_exec_env_t env, const uint8_t* data, uint32_t len) {
         App& a = app(env);
         if (!storage(env) || len > kMaxSaveBytes || !a.services_.save) return 0;
+        bool framed = a.in_ == App::In::Frame || a.in_ == App::In::Touch;
+        uint32_t now = hal::millis();
+        if (framed && a.frameSaved_ && now - a.lastFrameSaveMs_ < kFrameSaveIntervalMs) return 0;
         std::vector<uint8_t> bytes(data, data + len);
         if (!a.services_.save(bytes)) return 0;
         a.saved_ = std::move(bytes);
+        if (framed) {
+            a.frameSaved_ = true;
+            a.lastFrameSaveMs_ = now;
+        }
         return 1;
     }
     static int32_t load(wasm_exec_env_t env, uint8_t* buf, uint32_t cap) {
@@ -236,6 +243,68 @@ struct Natives {
     static void push(wasm_exec_env_t env, int32_t screen) { request(env, {Request::Kind::Push, screen}); }
     static void pop(wasm_exec_env_t env) { request(env, {Request::Kind::Pop, 0}); }
     static void reload(wasm_exec_env_t env) { request(env, {Request::Kind::Reload, 0}); }
+
+    // Level 3: the canvas.
+    static void canvas(wasm_exec_env_t env, int32_t flags) {
+        Page* p = page(env);
+        if (p == nullptr) return;
+        if (flags != 0) return fail(env, "unknown canvas flags");
+        p->canvas = true;
+    }
+    static void frameEvery(wasm_exec_env_t env, int32_t beats) {
+        if (beats < 1 || beats > kMaxFrameBeats) {
+            return fail(env, "frame_every takes 1 to " + std::to_string(kMaxFrameBeats) + " beats");
+        }
+        app(env).frameBeats_ = beats;
+    }
+    // A drawing call: inside rlcd_frame, at most kMaxDrawCalls, ink or paper.
+    static bool draw(wasm_exec_env_t env, DrawOp op, int32_t color) {
+        Drawing* draws = app(env).draws_;
+        if (draws == nullptr) return fail(env, "drawing outside rlcd_frame"), false;
+        if (draws->ops.size() >= kMaxDrawCalls) {
+            return fail(env, "more than " + std::to_string(kMaxDrawCalls) + " drawing calls in a frame"), false;
+        }
+        if (color != kPaper && color != kInk) return fail(env, "unknown colour"), false;
+        op.ink = color == kInk;
+        draws->ops.push_back(op);
+        return true;
+    }
+    static void fill(wasm_exec_env_t env, int32_t x, int32_t y, int32_t w, int32_t h, int32_t color) {
+        draw(env, {.kind = DrawOp::Kind::Fill, .a = x, .b = y, .c = w, .d = h}, color);
+    }
+    static void frameRect(wasm_exec_env_t env, int32_t x, int32_t y, int32_t w, int32_t h, int32_t color) {
+        draw(env, {.kind = DrawOp::Kind::FrameRect, .a = x, .b = y, .c = w, .d = h}, color);
+    }
+    static void line(wasm_exec_env_t env, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t color) {
+        draw(env, {.kind = DrawOp::Kind::Line, .a = x0, .b = y0, .c = x1, .d = y1}, color);
+    }
+    static void disc(wasm_exec_env_t env, int32_t cx, int32_t cy, int32_t r, int32_t color) {
+        if (r > kMaxRadius) return fail(env, "radius over " + std::to_string(kMaxRadius));
+        draw(env, {.kind = DrawOp::Kind::Disc, .a = cx, .b = cy, .c = r}, color);
+    }
+    static void ring(wasm_exec_env_t env, int32_t cx, int32_t cy, int32_t r, int32_t color) {
+        if (r > kMaxRadius) return fail(env, "radius over " + std::to_string(kMaxRadius));
+        draw(env, {.kind = DrawOp::Kind::Ring, .a = cx, .b = cy, .c = r}, color);
+    }
+    static void drawText(wasm_exec_env_t env, int32_t x, int32_t y, const char* s, uint32_t len, int32_t size,
+                         int32_t color) {
+        if (size < 0 || size >= kTextSizes) return fail(env, "unknown text size");
+        std::string bytes;
+        if (!text(env, s, len, bytes)) return;
+        Drawing* draws = app(env).draws_;
+        DrawOp op{.kind = DrawOp::Kind::Text, .size = static_cast<uint8_t>(size), .a = x, .b = y};
+        if (draws != nullptr) {
+            op.textAt = static_cast<uint32_t>(draws->text.size());
+            op.textLen = static_cast<uint32_t>(bytes.size());
+        }
+        if (draw(env, op, color)) draws->text += bytes;
+    }
+    static int32_t millis(wasm_exec_env_t) { return static_cast<int32_t>(hal::millis()); }
+    static int32_t random(wasm_exec_env_t) {
+        uint32_t bits = 0;
+        hal::sys::random(&bits, sizeof bits);
+        return static_cast<int32_t>(bits);
+    }
 
     static int32_t language(wasm_exec_env_t) { return core::language() == core::Language::English ? 1 : 0; }
     // Lines past kMaxLogLines in one call are dropped.
@@ -275,6 +344,20 @@ NativeSymbol kSys2[] = {
     {"timer", reinterpret_cast<void*>(Natives::timer), "(i)", nullptr},
     {"banner", reinterpret_cast<void*>(Natives::banner), "(*~*~)i", nullptr},
 };
+NativeSymbol kUi3[] = {
+    {"canvas", reinterpret_cast<void*>(Natives::canvas), "(i)", nullptr},
+    {"frame_every", reinterpret_cast<void*>(Natives::frameEvery), "(i)", nullptr},
+    {"fill", reinterpret_cast<void*>(Natives::fill), "(iiiii)", nullptr},
+    {"frame_rect", reinterpret_cast<void*>(Natives::frameRect), "(iiiii)", nullptr},
+    {"line", reinterpret_cast<void*>(Natives::line), "(iiiii)", nullptr},
+    {"disc", reinterpret_cast<void*>(Natives::disc), "(iiii)", nullptr},
+    {"ring", reinterpret_cast<void*>(Natives::ring), "(iiii)", nullptr},
+    {"text", reinterpret_cast<void*>(Natives::drawText), "(ii*~ii)", nullptr},
+};
+NativeSymbol kSys3[] = {
+    {"millis", reinterpret_cast<void*>(Natives::millis), "()i", nullptr},
+    {"random", reinterpret_cast<void*>(Natives::random), "()i", nullptr},
+};
 
 // Once it succeeds. A pool that could not be had (PSRAM was short) is tried
 // again at the next launch. Locked: App::load can run on any thread.
@@ -297,7 +380,9 @@ bool initRuntime() {
     if (!wasm_runtime_register_natives("rlcd_ui_v1", kUi, sizeof kUi / sizeof kUi[0]) ||
         !wasm_runtime_register_natives("rlcd_sys_v1", kSys, sizeof kSys / sizeof kSys[0]) ||
         !wasm_runtime_register_natives("rlcd_ui_v2", kUi2, sizeof kUi2 / sizeof kUi2[0]) ||
-        !wasm_runtime_register_natives("rlcd_sys_v2", kSys2, sizeof kSys2 / sizeof kSys2[0])) {
+        !wasm_runtime_register_natives("rlcd_sys_v2", kSys2, sizeof kSys2 / sizeof kSys2[0]) ||
+        !wasm_runtime_register_natives("rlcd_ui_v3", kUi3, sizeof kUi3 / sizeof kUi3[0]) ||
+        !wasm_runtime_register_natives("rlcd_sys_v3", kSys3, sizeof kSys3 / sizeof kSys3[0])) {
         wasm_runtime_destroy();
         return false;
     }
@@ -390,7 +475,8 @@ std::unique_ptr<App> App::compile(std::vector<uint8_t> bytes, std::string& error
             return nullptr;
         }
         std::string_view from = import.module_name;
-        if (from.ends_with("_v2")) app->importLevel_ = 2;
+        if (from.ends_with("_v2")) app->importLevel_ = std::max(app->importLevel_, 2);
+        if (from.ends_with("_v3")) app->importLevel_ = 3;
     }
     // WAMR would also run these exports while it instantiates: the first
     // always, the second when it is built with bulk memory (wasm/wamr_config.h).
@@ -421,9 +507,9 @@ bool App::instantiate(std::string& error) {
         error = "missing rlcd_build(i32) or rlcd_event(i32, i32, i32)";
         return false;
     }
-    // The level-2 exports an app needs for what it imports, each checked as the
+    // The exports an app needs for what it imports, each checked as the
     // two above: found wrong at the call, it would stop the app then.
-    bool asks = false, times = false;
+    bool asks = false, times = false, draws = false;
     for (int32_t i = 0, n = wasm_runtime_get_import_count(module_); i < n; ++i) {
         wasm_import_t import{};
         wasm_runtime_get_import_type(module_, i, &import);
@@ -432,6 +518,7 @@ bool App::instantiate(std::string& error) {
             asks = asks || name == "confirm" || name == "menu" || name == "input";
         }
         if (std::string_view(import.module_name) == "rlcd_sys_v2") times = times || name == "timer";
+        if (std::string_view(import.module_name) == "rlcd_ui_v3") draws = draws || name == "canvas";
     }
     if (asks && !hasExport(instance_, "rlcd_answer", 2)) {
         error = "asks questions without rlcd_answer(i32, i32)";
@@ -439,6 +526,15 @@ bool App::instantiate(std::string& error) {
     }
     if (times && !hasExport(instance_, "rlcd_timer", 0)) {
         error = "sets a timer without rlcd_timer()";
+        return false;
+    }
+    if (draws && !hasExport(instance_, "rlcd_frame", 2)) {
+        error = "makes a canvas without rlcd_frame(i32, i32)";
+        return false;
+    }
+    hasTouch_ = wasm_runtime_lookup_function(instance_, "rlcd_touch") != nullptr;
+    if (hasTouch_ && !hasExport(instance_, "rlcd_touch", 4)) {
+        error = "rlcd_touch must take (i32, i32, i32, i32)";
         return false;
     }
     hasVisible_ = wasm_runtime_lookup_function(instance_, "rlcd_visible") != nullptr;
@@ -467,13 +563,13 @@ App::~App() {
     if (module_ != nullptr) wasm_runtime_unload(module_);
 }
 
-bool App::call(In in, const char* name, uint32_t argc, uint32_t* argv) {
+bool App::call(In in, const char* name, uint32_t argc, uint32_t* argv, int budget) {
     if (stopped()) return false;
     wasm_function_inst_t f = wasm_runtime_lookup_function(instance_, name);
     logs_ = storageCalls_ = 0;
     in_ = in;
     // The budget is per call, so an app that loops forever stops within one.
-    wasm_runtime_set_instruction_count_limit(env_, kCallBudget);
+    wasm_runtime_set_instruction_count_limit(env_, budget);
     bool ok = wasm_runtime_call_wasm(env_, f, argc, argv);
     in_ = In::None;
     if (!ok) {
@@ -521,6 +617,24 @@ bool App::visible(int32_t screen, bool shown) {
     if (!hasVisible_) return !stopped();
     uint32_t argv[2] = {static_cast<uint32_t>(screen), shown ? 1u : 0u};
     return call(In::Visible, "rlcd_visible", 2, argv);
+}
+
+bool App::frame(int32_t screen, int32_t ms, Drawing& out) {
+    out.ops.clear();
+    out.text.clear();
+    draws_ = &out;
+    uint32_t argv[2] = {static_cast<uint32_t>(screen), static_cast<uint32_t>(ms)};
+    bool ok = call(In::Frame, "rlcd_frame", 2, argv, kFrameBudget);
+    draws_ = nullptr;
+    if (!ok) out = {};
+    return ok;
+}
+
+bool App::touch(int32_t screen, int32_t phase, int32_t x, int32_t y) {
+    if (!hasTouch_) return !stopped();
+    uint32_t argv[4] = {static_cast<uint32_t>(screen), static_cast<uint32_t>(phase), static_cast<uint32_t>(x),
+                        static_cast<uint32_t>(y)};
+    return call(In::Touch, "rlcd_touch", 4, argv, kFrameBudget);
 }
 
 std::optional<Question> App::takeQuestion() {

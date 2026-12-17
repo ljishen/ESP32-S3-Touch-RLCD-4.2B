@@ -1,8 +1,10 @@
 #include "wasm/screen.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -12,15 +14,19 @@
 
 #include "core/l10n.h"
 #include "gfx/icons.h"
+#include "gfx/typography.h"
+#include "hal/hal.h"
 #include "svc/appdata.h"
 #include "svc/files.h"
 #include "svc/notify.h"
 #include "sys/app.h"
 #include "sys/console.h"
 #include "sys/runtime.h"
+#include "sys/ui_loop.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/list_screen.h"
 #include "ui/controls/text_entry.h"
+#include "ui/metrics.h"
 #include "ui/nav_stack.h"
 #include "wasm/package.h"
 #include "wasm/runtime.h"
@@ -57,6 +63,116 @@ const gfx::Bitmap* const kRowIcons[kIcons] = {
 };
 
 class AppScreen;
+
+static_assert(RLCD_FRAME_MS == sys::kFrameMs, "sdk/rlcd.h tells apps the beat");
+static_assert(RLCD_CANVAS_WIDTH == ui::metrics::kScreenWidth && RLCD_CANVAS_HEIGHT == ui::metrics::kScreenHeight,
+              "sdk/rlcd.h tells apps the canvas's size");
+
+// A game's screen (level 3): the whole display, cleared to paper and drawn with
+// the frame's calls, in order. Its touches go to the app.
+class CanvasView : public ui::View {
+public:
+    explicit CanvasView(std::function<void(TouchPhase, core::Point)> onTouch) : onTouch_(std::move(onTouch)) {}
+    Drawing drawing;
+    bool wantsTouch() const override { return true; }
+    void touch(const ui::TouchEvent& e) override { onTouch_(static_cast<TouchPhase>(e.phase), e.pos); }
+    void draw(gfx::Canvas& c) override {
+        c.fillRect(bounds(), gfx::kPaper);
+        for (const DrawOp& op : drawing.ops) drawOp(c, op);
+    }
+
+private:
+    static_assert(static_cast<int>(ui::TouchEvent::Phase::Down) == static_cast<int>(TouchPhase::Down) &&
+                      static_cast<int>(ui::TouchEvent::Phase::Move) == static_cast<int>(TouchPhase::Move) &&
+                      static_cast<int>(ui::TouchEvent::Phase::Up) == static_cast<int>(TouchPhase::Up) &&
+                      static_cast<int>(ui::TouchEvent::Phase::Cancel) == static_cast<int>(TouchPhase::Cancel),
+                  "touch() passes ui phases to the app as RLCD_TOUCH_*");
+    std::function<void(TouchPhase, core::Point)> onTouch_;
+
+    // The app's numbers are any int32. Edges and ends are cut to this far past
+    // the screen, which leaves what shows as the app meant it and keeps the
+    // shapes' arithmetic (int, and float sampled at pixel centres) exact.
+    static constexpr int64_t kReach = 4096;
+    static int edge(int64_t v) { return static_cast<int>(std::clamp(v, -kReach, kReach)); }
+    void drawOp(gfx::Canvas& c, const DrawOp& op) const {
+        gfx::Paint p = op.ink ? gfx::kInk : gfx::kPaper;
+        // Shapes are sampled at pixel centres: + 0.5 puts a centre or an end on the pixel the app named.
+        switch (op.kind) {
+        case DrawOp::Kind::Fill:
+        case DrawOp::Kind::FrameRect: {
+            if (op.c <= 0 || op.d <= 0) break;
+            int x0 = edge(op.a), y0 = edge(op.b);
+            core::Rect r{x0, y0, edge(int64_t{op.a} + op.c) - x0, edge(int64_t{op.b} + op.d) - y0};
+            if (op.kind == DrawOp::Kind::Fill) {
+                c.fillRect(r, p);
+            } else {
+                c.strokeRect(r, p);
+            }
+            break;
+        }
+        case DrawOp::Kind::Line: {
+            double x0 = op.a + 0.5, y0 = op.b + 0.5, x1 = op.c + 0.5, y1 = op.d + 0.5;
+            if (!clipLine(x0, y0, x1, y1)) break;
+            c.line(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x1), static_cast<float>(y1),
+                   p);
+            break;
+        }
+        case DrawOp::Kind::Disc:
+        case DrawOp::Kind::Ring: {
+            // The radius is at most kMaxRadius (runtime.cpp), so a disc that reaches
+            // the screen has its centre within the reach of float.
+            int64_t cx = op.a, cy = op.b, r = op.c;
+            if (r < 0 || cx + r < 0 || cy + r < 0 || cx - r > frame.w || cy - r > frame.h) break;
+            auto fx = static_cast<float>(cx) + 0.5f, fy = static_cast<float>(cy) + 0.5f;
+            if (op.kind == DrawOp::Kind::Disc) {
+                c.fillCircle(fx, fy, static_cast<float>(r), p);
+            } else {
+                c.strokeCircle(fx, fy, static_cast<float>(r), p);
+            }
+            break;
+        }
+        case DrawOp::Kind::Text: {
+            static const gfx::Font* const kSizes[kTextSizes] = {&gfx::type::caption, &gfx::type::body,
+                                                                &gfx::type::title};
+            // A glyph of these sizes (20 px at most) advances under 32 px, so a text
+            // of kMaxTextBytes that starts past kTextReach shows nothing either way.
+            constexpr int32_t kTextReach = 16384;
+            static_assert(kMaxTextBytes * 32 < kTextReach);
+            std::string_view text(drawing.text.data() + op.textAt, op.textLen);
+            c.drawText(text, std::clamp(op.a, -kTextReach, kTextReach), std::clamp(op.b, -kTextReach, kTextReach),
+                       *kSizes[op.size], p);
+            break;
+        }
+        }
+    }
+    // Liang-Barsky: the part of the segment within kReach of the screen's
+    // corner, its slope kept. False when none is.
+    static bool clipLine(double& x0, double& y0, double& x1, double& y1) {
+        double dx = x1 - x0, dy = y1 - y0, t0 = 0, t1 = 1;
+        auto keep = [&](double p, double q) {
+            if (p == 0) return q >= 0;
+            double t = q / p;
+            if (p < 0) {
+                if (t > t1) return false;
+                t0 = std::max(t0, t);
+            } else {
+                if (t < t0) return false;
+                t1 = std::min(t1, t);
+            }
+            return true;
+        };
+        auto reach = static_cast<double>(kReach);
+        if (!keep(-dx, x0 + reach) || !keep(dx, reach - x0) || !keep(-dy, y0 + reach) || !keep(dy, reach - y0)) {
+            return false;
+        }
+        double sx = x0, sy = y0;
+        x0 = sx + t0 * dx;
+        y0 = sy + t0 * dy;
+        x1 = sx + t1 * dx;
+        y1 = sy + t1 * dy;
+        return true;
+    }
+};
 
 // One launch of an app: what all its screens share.
 struct Session {
@@ -105,6 +221,8 @@ public:
           s_(std::move(session)),
           screen_(screen) {}
     ~AppScreen() override {
+        // Not stopFrames: the status bar is no longer this screen's to show.
+        if (frames_ != 0) sys::cancel(frames_);
         if (s_->root == this) s_->root = nullptr;
         if (s_->shown == this) s_->shown = nullptr;
     }
@@ -112,6 +230,7 @@ public:
         ui::ListScreen::onAppear();
         s_->shown = this;
         tellVisible(true);
+        if (canvas_ != nullptr) startFrames();
         if (s_->timerDue && s_->shown == this) fireTimer(s_);
         if (s_->waiting && s_->shown == this && s_->app != nullptr && !s_->app->stopped()) {
             Question q = std::move(*s_->waiting);
@@ -120,6 +239,7 @@ public:
         }
     }
     void onDisappear() override {
+        stopFrames();
         if (s_->shown == this) s_->shown = nullptr;
         tellVisible(false);
         ui::ListScreen::onDisappear();
@@ -128,6 +248,11 @@ public:
     void loaded() {
         reload();
         if (s_->shown == this) tellVisible(true);
+        if (s_->shown == this && canvas_ != nullptr) startFrames();
+    }
+    void layout() override {
+        ui::ListScreen::layout();
+        if (canvas_ != nullptr) canvas_->frame = bounds();
     }
     // After any call into the app: what it asked for. False when it stopped.
     bool handle(bool ok);
@@ -151,6 +276,7 @@ public:
         if (app == nullptr || app->stopped()) return;
         Page page;
         if (!app->build(screen_, page)) return quit(*s_);
+        if (page.canvas) return makeCanvas();
         setTitle(std::move(page.title));
         for (SectionSpec& section : page.sections) {
             b.section(std::move(section.header), std::move(section.footer));
@@ -162,6 +288,72 @@ private:
     std::shared_ptr<Session> s_;
     int32_t screen_;
     core::Language language_ = core::language();  // the one the rows were described in
+    // Level 3: once the app made this screen a canvas, it stays one.
+    std::unique_ptr<CanvasView> canvas_;
+    Drawing next_;               // the frame being drawn, compared with the canvas's
+    sys::TimerId frames_ = 0;    // the next frame
+    uint32_t lastFrameMs_ = 0;   // 0 before the first frame since the screen appeared
+    bool hidBar_ = false;        // this screen hid the status bar
+
+    void makeCanvas() {
+        if (canvas_ != nullptr) return;
+        canvas_ = std::make_unique<CanvasView>([this](TouchPhase phase, core::Point at) {
+            App* app = s_->app.get();
+            if (app == nullptr || app->stopped()) return;
+            handle(app->touch(screen_, static_cast<int32_t>(phase), at.x, at.y));
+        });
+        add(canvas_.get());
+        navBarHidden = true;
+        setNeedsLayout();
+        if (s_->shown == this) startFrames();
+    }
+    // Frames come while the canvas is on display. The first is a timer too, not
+    // a call from onAppear, which NavStack::push and pop make before they start
+    // their transition: a frame may push or pop. None comes while the stack
+    // moves: in a back swipe NavStack would take a push or pop as the swipe
+    // given up (in a slide it would only cut the slide short).
+    void startFrames() {
+        if (!hidBar_) sys::setStatusBarHidden(true);
+        hidBar_ = true;
+        if (frames_ != 0) return;
+        lastFrameMs_ = 0;
+        nextFrame(0);
+    }
+    void stopFrames() {
+        if (frames_ != 0) sys::cancel(frames_);
+        frames_ = 0;
+        // Up to kMaxDrawCalls and their texts in PSRAM, on each of up to kMaxDepth
+        // screens: a hidden one keeps only what it shows.
+        next_ = {};
+        if (hidBar_) sys::setStatusBarHidden(false);
+        hidBar_ = false;
+    }
+    void nextFrame(uint32_t delayMs) {
+        frames_ = sys::after(delayMs, [this] {
+            frames_ = 0;
+            frame();
+        });
+    }
+    void frame() {
+        App* app = s_->app.get();
+        if (app == nullptr || app->stopped() || canvas_ == nullptr) return;
+        if (nav() != nullptr && nav()->transitioning()) return nextFrame(sys::kFrameMs);
+        uint32_t start = hal::millis();
+        auto ms = static_cast<int32_t>(lastFrameMs_ == 0 ? 0 : start - lastFrameMs_);
+        lastFrameMs_ = start == 0 ? 1 : start;
+        bool ok = app->frame(screen_, ms, next_);
+        // A frame like the last draws nothing new: no present, and the panel may idle.
+        if (next_ != canvas_->drawing) {
+            std::swap(next_, canvas_->drawing);
+            canvas_->invalidate();
+            sys::keepActive();
+        }
+        if (!handle(ok) || s_->shown != this || frames_ != 0) return;
+        // On the beat the app asked for, counted from this frame's start.
+        uint32_t period = sys::kFrameMs * static_cast<uint32_t>(app->frameBeats());
+        uint32_t spent = hal::millis() - start;
+        nextFrame(spent < period ? period - spent : 0);
+    }
 
     void tellVisible(bool shown) {
         App* app = s_->app.get();

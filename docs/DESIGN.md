@@ -94,4 +94,6 @@ Interaction never waits for animation: a new touch during a transition retargets
 
 **Assistant.** A plate rises from the bottom with a live waveform and the transcript; the screen behind stays visible. It dismisses itself when the conversation ends.
 
+**Games (installed apps, level 3).** The game has the whole screen, without a status bar or navigation bar; the home indicator stays at the bottom, and the edge gestures go home and back as in any app. Leaving the game, or covering it with another screen, stops its frames; the status bar comes back on the next screen. Without a touch it locks after the auto-lock time, as any app does.
+
 **Setup.** First boot: "你好 / Hello", language, Wi-Fi, done.

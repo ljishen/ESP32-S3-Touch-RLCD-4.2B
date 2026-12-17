@@ -1,7 +1,8 @@
 /* rlcd.h: the system interface of an installed app, for C compiled to
  * WebAssembly. Build with tools/build_wasm.sh; the device side, with the
  * limits it enforces, is main/wasm/runtime.h. What API level 2 adds is marked
- * "level 2": an app that uses it says "api": 2 in its manifest.json.
+ * "level 2", and level 3 (a canvas, for games) "level 3": an app that uses
+ * them says "api": 2 or 3 in its manifest.json.
  *
  * An app defines two functions and the system calls them:
  *
@@ -61,6 +62,25 @@
 #define RLCD_TIMER_MIN_MS 1000
 #define RLCD_BANNER_INTERVAL_MS 10000
 #define RLCD_MAX_ROUTES 8
+
+/* Level 3 (games) adds two, on the same terms:
+ *
+ *   RLCD_MIN_FRAME_INSTRUCTIONS  instructions in one call of rlcd_frame or
+ *                                rlcd_touch
+ *   RLCD_MIN_DRAW_CALLS          drawing calls in one rlcd_frame
+ */
+#define RLCD_MIN_FRAME_INSTRUCTIONS 100000
+#define RLCD_MIN_DRAW_CALLS 512
+
+/* Level 3's fixed rules: the canvas covers the whole screen, frames come on
+ * the system's beat of RLCD_FRAME_MS (or every few beats, rlcd_frame_every),
+ * a disc or ring is at most RLCD_MAX_RADIUS, and rlcd_save in rlcd_frame or rlcd_touch keeps one save at most every
+ * RLCD_FRAME_SAVE_INTERVAL_MS (it returns 0 for the others). */
+#define RLCD_CANVAS_WIDTH 400
+#define RLCD_CANVAS_HEIGHT 300
+#define RLCD_FRAME_MS 31
+#define RLCD_FRAME_SAVE_INTERVAL_MS 5000
+#define RLCD_MAX_RADIUS 4096
 
 #endif
 
@@ -202,6 +222,49 @@ int rlcd_banner_n(const char* title, int title_len, const char* message, int mes
  * And in manifest.json, "routes": {"name": screen, ...} names up to RLCD_MAX_ROUTES screens
  * the assistant can open: the system pushes that screen over the root. */
 
+/* Level 3, rlcd_ui_v3: a canvas (games).
+ *
+ * In rlcd_build, rlcd_canvas makes the screen a canvas of RLCD_CANVAS_WIDTH x
+ * RLCD_CANVAS_HEIGHT pixels, the whole screen: the status bar goes, and the
+ * system draws only the home indicator over it. Title, sections and rows are
+ * not drawn on a canvas. While the canvas is on display the system calls
+ *
+ *   RLCD_EXPORT("rlcd_frame") void rlcd_frame(int screen, int ms)
+ *
+ * once a frame, `ms` the time since the last call (0 for the first after the
+ * screen came on display). The app draws the whole frame each time, with the
+ * calls below, only inside rlcd_frame: the system keeps them in a list and
+ * draws them once the call returns, in order, onto a canvas cleared to paper.
+ * Coordinates are pixels from the top-left; what falls outside is clipped. A
+ * disc or ring of radius over RLCD_MAX_RADIUS stops the app. A module that imports
+ * rlcd_canvas must export rlcd_frame. The touches come as
+ *
+ *   RLCD_EXPORT("rlcd_touch") void rlcd_touch(int screen, int phase, int x, int y)
+ *
+ * (optional) before the next frame, phase one of RLCD_TOUCH_*. A pull from the
+ * bottom edge (Home) or the left (Back) is the system's. rlcd_frame and
+ * rlcd_touch may navigate and ask questions as rlcd_event does. The screen
+ * locks after the auto-lock time without a touch, as in any app. `flags` is 0. */
+enum { RLCD_TOUCH_DOWN = 0, RLCD_TOUCH_MOVE = 1, RLCD_TOUCH_UP = 2, RLCD_TOUCH_CANCEL = 3 };
+enum { RLCD_PAPER = 0, RLCD_INK = 1 };                                  /* colours */
+enum { RLCD_TEXT_SMALL = 0, RLCD_TEXT_BODY = 1, RLCD_TEXT_TITLE = 2 };  /* 12, 16 and 20 px */
+RLCD_IMPORT("rlcd_ui_v3", "canvas") void rlcd_canvas(int flags);
+/* Frames every `beats` beats of RLCD_FRAME_MS, 1 to 32 (default 1): a slow game
+ * draws fewer and spends less battery. */
+RLCD_IMPORT("rlcd_ui_v3", "frame_every") void rlcd_frame_every(int beats);
+RLCD_IMPORT("rlcd_ui_v3", "fill") void rlcd_fill(int x, int y, int w, int h, int color);
+RLCD_IMPORT("rlcd_ui_v3", "frame_rect") void rlcd_frame_rect(int x, int y, int w, int h, int color);
+RLCD_IMPORT("rlcd_ui_v3", "line") void rlcd_line(int x0, int y0, int x1, int y1, int color);
+RLCD_IMPORT("rlcd_ui_v3", "disc") void rlcd_disc(int cx, int cy, int r, int color);
+RLCD_IMPORT("rlcd_ui_v3", "ring") void rlcd_ring(int cx, int cy, int r, int color);
+/* (x, y) is the top-left of the line; RLCD_MIN_TEXT_BYTES at most. */
+RLCD_IMPORT("rlcd_ui_v3", "text") void rlcd_text_n(int x, int y, const char* text, int len, int size, int color);
+
+/* Level 3, rlcd_sys_v3: milliseconds since the device started (wraps after
+ * about 24 days), and 32 random bits. */
+RLCD_IMPORT("rlcd_sys_v3", "millis") int rlcd_millis(void);
+RLCD_IMPORT("rlcd_sys_v3", "random") int rlcd_random(void);
+
 static inline int rlcd_strlen(const char* s) {
     int n = 0;
     while (s[n] != '\0') ++n;
@@ -234,6 +297,9 @@ static inline int rlcd_input(int tag, const char* title, const char* text, int m
 }
 static inline int rlcd_banner(const char* title, const char* message) {
     return rlcd_banner_n(title, rlcd_strlen(title), message, rlcd_strlen(message));
+}
+static inline void rlcd_text(int x, int y, const char* text, int size, int color) {
+    rlcd_text_n(x, y, text, rlcd_strlen(text), size, color);
 }
 
 /* Chinese or English by the system language. The language can change while

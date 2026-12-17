@@ -14,7 +14,7 @@ class Json;
 
 // The API level this firmware offers installed apps (wasm/package.h). A level
 // adds imports and never changes or removes one.
-inline constexpr int kAppApiLevel = 2;
+inline constexpr int kAppApiLevel = 3;
 // Where installed apps live, one directory each (wasm/package.h).
 inline constexpr const char* kAppsDir = "/data/apps";
 inline constexpr size_t kMaxAppIdLength = 32;

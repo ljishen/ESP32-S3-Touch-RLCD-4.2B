@@ -33,6 +33,15 @@
 //     timer(ms)                                        one rlcd_timer after ms (at least
 //                                                      kMinTimerMs), while the app is shown; 0 cancels
 //     banner(title, len, message, len) -> 1 | 0        0 within kBannerIntervalMs of the last
+//   module rlcd_ui_v3 (API level 3, games)
+//     canvas(flags)                                    in rlcd_build: the screen is a canvas
+//     frame_every(beats)                               rlcd_frame every 1 to kMaxFrameBeats beats
+//     fill(x, y, w, h, color) | frame_rect(...)        in rlcd_frame only, at most kMaxDrawCalls:
+//     line(x0, y0, x1, y1, color)                      kept as DrawOps and drawn after it returns
+//     disc(cx, cy, r, color) | ring(cx, cy, r, color)
+//     text(x, y, text, len, size, color)
+//   module rlcd_sys_v3 (API level 3)
+//     millis() -> ms since boot | random() -> 32 bits
 //   exports
 //     rlcd_build(screen)                               screen 0 is the app's root
 //     rlcd_event(screen, row id, value)                a tap (value 0) or a switch (0 or 1)
@@ -42,6 +51,8 @@
 //     rlcd_timer()                                     needed by an app that imports timer
 //     rlcd_visible(screen, shown)                      optional: the screen came on display (1)
 //                                                      or left it (0); no navigation or question
+//     rlcd_frame(screen, ms)                           needed by an app that imports canvas: draw
+//     rlcd_touch(screen, phase, x, y)                  optional: a touch on a canvas
 //
 // An app that does something it may not (exceeds a limit below, runs past its
 // instruction budget, reads outside its memory, adds a row outside rlcd_build,
@@ -94,7 +105,19 @@ inline constexpr size_t kMaxMenuOptions = 4;   // with a title, the most ui::Act
 inline constexpr uint32_t kMinTimerMs = RLCD_TIMER_MIN_MS;
 inline constexpr uint32_t kBannerIntervalMs = RLCD_BANNER_INTERVAL_MS;
 inline constexpr int32_t kIcons = 16;                // row2 icons 1 to kIcons (screen.cpp); 0 is none
+// Level 3. A frame's budget: about 17 ms of the 31 ms beat at the rate above,
+// which leaves the beat the drawing, the present and the network their time.
+inline constexpr int kFrameBudget = 100'000;
+inline constexpr size_t kMaxDrawCalls = 512;  // per frame
+inline constexpr int32_t kMaxFrameBeats = 32;
+inline constexpr int32_t kTextSizes = 3;      // RLCD_TEXT_SMALL to RLCD_TEXT_TITLE
+// rlcd_save in rlcd_frame or rlcd_touch, which come at the frame rate: a game
+// that saved each one would keep a worker and the flash writing without end.
+inline constexpr uint32_t kFrameSaveIntervalMs = RLCD_FRAME_SAVE_INTERVAL_MS;
+inline constexpr int32_t kMaxRadius = RLCD_MAX_RADIUS;  // keeps a disc's float arithmetic exact (screen.cpp)
 static_assert(kCallBudget >= RLCD_MIN_INSTRUCTIONS);
+static_assert(kFrameBudget >= RLCD_MIN_FRAME_INSTRUCTIONS);
+static_assert(kMaxDrawCalls >= RLCD_MIN_DRAW_CALLS);
 static_assert(kMaxMemoryPages >= RLCD_MIN_MEMORY_PAGES);
 static_assert(kMaxTextBytes >= RLCD_MIN_TEXT_BYTES);
 static_assert(kMaxSections >= RLCD_MIN_SECTIONS);
@@ -126,6 +149,31 @@ struct SectionSpec {
 struct Page {
     std::string title;
     std::vector<SectionSpec> sections;
+    bool canvas = false;  // rlcd_canvas: a game's screen, drawn each frame
+};
+
+// Level 3's numbers, as sdk/rlcd.h gives them to apps: they never change.
+inline constexpr int32_t kPaper = 0, kInk = 1;  // RLCD_PAPER, RLCD_INK
+enum class TouchPhase : int32_t { Down = 0, Move = 1, Up = 2, Cancel = 3 };  // RLCD_TOUCH_*
+
+// One drawing call of a frame, as the app made it (level 3).
+struct DrawOp {
+    enum class Kind : uint8_t { Fill, FrameRect, Line, Disc, Ring, Text };
+    Kind kind = Kind::Fill;
+    bool ink = true;
+    uint8_t size = 0;  // Text: RLCD_TEXT_*
+    int32_t a = 0, b = 0, c = 0, d = 0;  // x, y, w, h | x0, y0, x1, y1 | cx, cy, r | x, y
+    uint32_t textAt = 0, textLen = 0;   // Text: its bytes in Drawing::text
+    bool operator==(const DrawOp&) const = default;
+};
+
+// A frame's drawing. The texts are kept end to end in one string, so a frame
+// of many short texts makes one allocation that grows into PSRAM, not one each
+// under CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (2048), which would take internal RAM.
+struct Drawing {
+    std::vector<DrawOp> ops;
+    std::string text;
+    bool operator==(const Drawing&) const = default;
 };
 
 struct Request {
@@ -181,12 +229,18 @@ public:
     bool timer();
     // A screen came on display or left it; nothing for an app without rlcd_visible.
     bool visible(int32_t screen, bool shown);
+    // Level 3: a canvas's frame, its drawing into `out`; a touch on it (nothing
+    // for an app without rlcd_touch). False when the app has stopped.
+    bool frame(int32_t screen, int32_t ms, Drawing& out);
+    bool touch(int32_t screen, int32_t phase, int32_t x, int32_t y);
+    // rlcd_frame_every: frames come every this many beats.
+    int32_t frameBeats() const { return frameBeats_; }
     // The navigation the app asked for during the last call, in order.
     std::vector<Request> takeRequests();
     // The question it asked during the last call, if any.
     std::optional<Question> takeQuestion();
     void setServices(Services services) { services_ = std::move(services); }
-    // The highest API level whose imports the module uses (1 or 2).
+    // The highest API level whose imports the module uses (1 to 3).
     int importLevel() const { return importLevel_; }
 
     // Stops the app for something the system found wrong (it pushed too deep).
@@ -197,8 +251,8 @@ public:
 private:
     App() = default;
     // Which export is running: what the imports may do depends on it.
-    enum class In : uint8_t { None, Build, Event, Answer, Timer, Visible };
-    bool call(In in, const char* name, uint32_t argc, uint32_t* argv);
+    enum class In : uint8_t { None, Build, Event, Answer, Timer, Visible, Frame, Touch };
+    bool call(In in, const char* name, uint32_t argc, uint32_t* argv, int budget = kCallBudget);
 
     std::vector<uint8_t> bytes_;  // WAMR keeps pointers into the module's bytes
     WASMModuleCommon* module_ = nullptr;
@@ -220,7 +274,12 @@ private:
     bool asking_ = false;               // a question waits for its answer
     std::string answerText_;            // during rlcd_answer to an input
     bool hasVisible_ = false;
+    bool hasTouch_ = false;
     int importLevel_ = 1;
+    Drawing* draws_ = nullptr;  // set during rlcd_frame only
+    uint32_t lastFrameSaveMs_ = 0;  // the last save kept in rlcd_frame or rlcd_touch
+    bool frameSaved_ = false;
+    int32_t frameBeats_ = 1;
     uint32_t lastBannerMs_ = 0;
     bool bannered_ = false;
 };

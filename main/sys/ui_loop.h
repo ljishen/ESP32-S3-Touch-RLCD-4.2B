@@ -10,6 +10,12 @@
 
 namespace sys {
 
+// The beat frames are drawn on: about one frame per refresh of the panel in its
+// Active mode (32 Hz, display.cpp), a little faster so that it rarely shows the
+// same frame twice (nothing syncs the two): frames drawn at 50 Hz were partly
+// never seen, and motion stepped by 20 or 40 ms in turn.
+inline constexpr uint32_t kFrameMs = 31;
+
 // The view tree that is drawn and receives touches. Not owned. Null shows nothing.
 void setRoot(ui::View* root);
 
@@ -26,6 +32,11 @@ bool runFrame();
 // True while frames are needed without further input: an animation is running, a
 // finger is down, or something is invalid.
 bool uiActive();
+
+// For what moves by itself on a timer (a game's frames): this frame keeps the
+// panel in its Active mode, as input does. Otherwise the panel goes to Idle
+// once input has stopped, and shows such motion about once a second.
+void keepActive();
 
 // Dark appearance: the same frame presented inverted.
 void setDarkMode(bool dark);

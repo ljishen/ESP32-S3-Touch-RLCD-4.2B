@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 #include "sys/runtime.h"
 #include "ui/animation.h"
@@ -12,11 +13,6 @@ namespace sys {
 
 namespace {
 
-// About one frame per refresh of the panel in its Active mode (32 Hz,
-// display.cpp), a little faster so that it rarely shows the same frame twice
-// (nothing syncs the two): frames drawn at 50 Hz were partly never seen, and
-// motion stepped by 20 or 40 ms in turn.
-constexpr uint32_t kFrameMs = 31;
 // The panel stays in its fast refresh mode this long after the last activity, so
 // a burst of taps does not flip modes between each.
 constexpr uint32_t kIdleHysteresisMs = 400;
@@ -31,6 +27,7 @@ struct Loop {
     bool dark = false;
     bool fast = false;  // the panel is in its Active mode
     uint32_t lastActive = 0;
+    bool keepActive = false;  // keepActive() since the last frame
     FrameStats stats;
 };
 
@@ -94,6 +91,10 @@ bool touching() {
     return loop().dispatcher.touching();
 }
 
+void keepActive() {
+    loop().keepActive = true;
+}
+
 bool uiActive() {
     return ui::animator::active() || loop().dispatcher.touching() || ui::screenInvalid();
 }
@@ -127,7 +128,8 @@ bool runFrame() {
     ui::animator::step(now);
     if (l.root != nullptr) l.root->tickTree(now);
     // Not a redraw alone: the minute changing on StandBy may show a little late.
-    if (input || ui::animator::active() || l.dispatcher.touching()) markActive(l, now);
+    bool keep = std::exchange(l.keepActive, false);
+    if (input || ui::animator::active() || l.dispatcher.touching() || keep) markActive(l, now);
 
     if (!ui::screenInvalid()) return false;
     gfx::Canvas& canvas = screenCanvas();
@@ -167,6 +169,14 @@ void run() {
         uint32_t frameStart = hal::millis();
         runFrame();
         uint32_t now = hal::millis();
+        // A pass as long as a beat (a game whose frames and touches overrun it)
+        // would find its next timer due and never block, also not in waitForUi
+        // with a wake pending: the idle task would not run, and the task
+        // watchdog resets the device. A tick's sleep lets it.
+        if (now - frameStart >= kFrameMs) {
+            hal::sleep(1);
+            now = hal::millis();
+        }
         if (uiActive()) {
             markActive(l, now);
             // Frames on a steady beat: a wake from a service, the microphone

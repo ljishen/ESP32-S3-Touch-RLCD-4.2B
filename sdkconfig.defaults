@@ -41,7 +41,7 @@ CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 # Power: run at 240 MHz when there is work, drop to 40 MHz and enter light
 # sleep from the idle task otherwise (the limits are set by esp_pm_configure in
 # platform.cpp). The tick is 1 ms so that the 10 ms touch period (touch.cpp)
-# and the 31 ms frame period (kFrameMs, sys/ui_loop.cpp) are exact; tickless
+# and the 31 ms frame period (kFrameMs, sys/ui_loop.h) are exact; tickless
 # idle removes the cost of the faster tick while asleep. Sleep is entered after
 # 3 idle ticks. The sleep callbacks count sleeps so the debug console can
 # report whether the device really sleeps.

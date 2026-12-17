@@ -114,6 +114,9 @@ ui::ModalHost& modals();
 // Hides the status bar and home indicator over the current app (a photo shown full
 // screen). Reset when the app leaves the foreground.
 void setChromeHidden(bool hidden);
+// Hides the status bar only, over the current app (a game's canvas); the home
+// indicator stays. Reset when the app leaves the foreground.
+void setStatusBarHidden(bool hidden);
 
 // Counts as a touch for auto-lock: call while something the user is watching would
 // be cut off by StandBy (a slideshow). Playback of audio does not need it.

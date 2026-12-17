@@ -407,7 +407,7 @@ TEST(wasm_package_is_read_and_checked) {
     CHECK_EQ(package.version, std::string("2.10.0"));
     CHECK(manifest("\"version\": \"1.0.0\", \"api\": 1, \"permissions\": []"));
     // api is the lowest level the app needs: one this host does not reach is refused.
-    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": 3"));
+    CHECK(!manifest("\"version\": \"1.0.0\", \"api\": " + std::to_string(wasm::kApiLevel + 1)));
     CHECK_EQ(error, "manifest api must be 1 to " + std::to_string(wasm::kApiLevel));
     // Routes (level 2): names to the screens the assistant can open.
     CHECK(manifest("\"version\": \"1.0.0\", \"api\": 2, \"routes\": {\"history\": 3, \"new_item\": 1}"));
