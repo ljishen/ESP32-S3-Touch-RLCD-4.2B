@@ -1,0 +1,5 @@
+{"subtitle": {"zh": "躲开落下的方块", "en": "Dodge the falling blocks"}, "category": "games",
+ "description": {"zh": "手指左右移动小飞船，躲开越落越快的方块，每躲过一块得一分，最高分会保存下来。接口级别 3 的示例：全屏画布、精灵、触摸和每帧绘制。",
+                 "en": "Move the ship with your finger and dodge the blocks, which fall faster as you go. Each block passed scores one, and the best score is kept. The example of API level 3: a full-screen canvas, sprites, touches and drawing each frame."},
+ "whats_new": {"zh": "第一个版本。", "en": "The first version."},
+ "screenshots": ["shot-1.png", "shot-2.png"]}

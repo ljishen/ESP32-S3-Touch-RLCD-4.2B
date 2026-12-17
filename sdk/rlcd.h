@@ -260,7 +260,10 @@ int rlcd_banner_n(const char* title, int title_len, const char* message, int mes
 enum { RLCD_CANVAS_GUARD_EXIT = 1 };
 enum { RLCD_TOUCH_DOWN = 0, RLCD_TOUCH_MOVE = 1, RLCD_TOUCH_UP = 2, RLCD_TOUCH_CANCEL = 3 };
 enum { RLCD_PAPER = 0, RLCD_INK = 1 };                                  /* colours */
-enum { RLCD_TEXT_SMALL = 0, RLCD_TEXT_BODY = 1, RLCD_TEXT_TITLE = 2 };  /* 12, 16 and 20 px */
+/* 12, 16 and 20 px. RLCD_TEXT_SMALL has only the Chinese characters the
+ * system's own text uses; BODY and TITLE have all of GB 2312's
+ * Chinese characters. */
+enum { RLCD_TEXT_SMALL = 0, RLCD_TEXT_BODY = 1, RLCD_TEXT_TITLE = 2 };
 RLCD_IMPORT("rlcd_ui_v3", "canvas") void rlcd_canvas(int flags);
 /* Frames every `beats` beats of RLCD_FRAME_MS, 1 to 32 (default 1): a slow game
  * draws fewer and spends less battery. */
