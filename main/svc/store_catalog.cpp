@@ -84,6 +84,10 @@ bool readListing(const core::Json& app, Listing& out, std::string& error) {
         error = out.id + ": subtitle is not valid";
         return false;
     }
+    const std::string& category = app["category"].asString();
+    for (size_t i = 0; i < kCategories.size(); ++i) {
+        if (category == kCategories[i]) out.category = static_cast<int>(i);
+    }
     const core::Json& extras = app["extras"];
     if (!extras.isNull() && !extras.isObject()) {
         error = out.id + ": extras must be an object";

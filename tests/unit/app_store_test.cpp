@@ -453,6 +453,92 @@ TEST(store_icons_drop_an_icons_bin_of_a_catalog_gone) {
     CHECK(icons.find(catalog.apps[0]) != nullptr && icons.find(catalog.apps[1]) != nullptr);
 }
 
+// The segment at `index` of the categories under the search field, of `count`.
+core::Point segment(Rig& rig, int index, int count) {
+    core::Rect top = rig.page()->list().header()->screenFrame();
+    int width = top.w - 2 * ui::metrics::kScreenMargin;
+    return {top.x + ui::metrics::kScreenMargin + width * (2 * index + 1) / (2 * count),
+            top.y + 4 + ui::metrics::kTextFieldHeight + 8 + ui::metrics::kSegmentedHeight / 2};
+}
+
+// Types `keys` (lower-case letters) into the text entry the search field
+// raises, and returns.
+void search(Rig& rig, const std::string& keys) {
+    core::Rect top = rig.page()->list().header()->screenFrame();
+    rig.stage.tap({top.midX(), top.y + 4 + ui::metrics::kTextFieldHeight / 2});
+    rig.run(600);
+    CHECK_EQ(rig.modals.count(), size_t{1});
+    for (char key : keys) {
+        // The keyboard's rows of letters (as app_weather_test taps them).
+        static const std::string kRows[] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+        for (int row = 0; row < 3; ++row) {
+            size_t at = kRows[row].find(key);
+            if (at != std::string::npos) rig.stage.tap({20 + 20 * row + 40 * static_cast<int>(at), 138 + 44 * row});
+        }
+    }
+    rig.stage.tap({350, 270});  // return
+    rig.run(600);
+    CHECK_EQ(rig.modals.count(), size_t{0});
+}
+
+// The categories the catalog uses are segments under the search field: one
+// shows its apps alone, All every app.
+TEST(store_app_shows_a_category_at_a_time) {
+    Rig rig;
+    rig.release = "categories";
+    rig.open();
+    CHECK(rig.has("Counter") && rig.has("Notes"));
+    ui::View* top = rig.page()->list().header();
+    CHECK(top != nullptr);
+    if (top == nullptr) return;
+    const int withSegments = top->frame.h;
+    rig.stage.tap(segment(rig, 2, 3));  // All, Tools, Work
+    rig.run(600);
+    CHECK(rig.has("Notes") && !rig.has("Counter"));
+    rig.stage.tap(segment(rig, 1, 3));
+    rig.run(600);
+    CHECK(rig.has("Counter") && !rig.has("Notes"));
+    rig.stage.tap(segment(rig, 0, 3));
+    rig.run(600);
+    CHECK(rig.has("Counter") && rig.has("Notes"));
+
+    // A newer catalog with other categories (notes is a game in
+    // tests/fixtures/store/categories/games): the segments follow, at the
+    // same height.
+    rig.release = "categories/games";
+    CHECK(rig.tap("Check Again"));
+    rig.run(1000);
+    CHECK_EQ(st::snapshot().catalog.serial, int64_t{6001});
+    CHECK_EQ(top->frame.h, withSegments);
+    rig.stage.tap(segment(rig, 2, 3));  // All, Tools, Games
+    rig.run(600);
+    CHECK(rig.has("Notes") && !rig.has("Counter"));
+
+    // A catalog without categories has no segments.
+    Rig plain;
+    plain.open();
+    CHECK(plain.page()->list().header() != nullptr);
+    CHECK_EQ(plain.page()->list().header()->frame.h + 8 + ui::metrics::kSegmentedHeight, withSegments);
+}
+
+// The search field finds apps by either name, letters in either case, within
+// the category shown; none found says so.
+TEST(store_app_searches_the_catalog_by_name) {
+    Rig rig;
+    rig.release = "categories";
+    rig.open();
+    search(rig, "no");
+    CHECK(rig.has("Notes") && !rig.has("Counter"));
+    rig.stage.tap(segment(rig, 1, 3));  // Tools
+    rig.run(600);
+    CHECK(rig.has("No Apps Found") && !rig.has("Notes"));
+    rig.stage.tap(segment(rig, 0, 3));
+    rig.run(600);
+    CHECK(rig.has("Notes"));
+    search(rig, "unt");  // the field starts with "no": "nount"
+    CHECK(rig.has("No Apps Found") && !rig.has("Counter"));
+}
+
 // With a catalog that gives them, a row's second line is the subtitle, and the
 // app's page shows its facts and, fetched as the page opens, what is new and
 // the description. They are fetched again each time it opens.

@@ -11,7 +11,10 @@ the Store shows of the app beyond its package: texts by language tag with
 beside store.json, in order:
 
     {"subtitle": {...}, "description": {...}, "whats_new": {...},
-     "screenshots": ["shot-1.png", ...]}                            all optional
+     "category": "tools", "screenshots": ["shot-1.png", ...]}       all optional
+
+The category is one of kCategories (main/svc/store_catalog.h); like the
+subtitle it goes into the catalog.
 
 A screenshot is the whole screen, kScreenshotWidth x kScreenshotHeight: a
 binary PBM, or the 1-bit PNG that the `shot` command of tools/board.py or the
@@ -103,6 +106,15 @@ def cpp_constant(header, name):
     return int(match.group(1)) * int(match.group(2) or 1)
 
 
+def cpp_strings(header, name):
+    """The strings of `inline constexpr std::array<std::string_view, N> <name> = {"a", ...};` in a header."""
+    with open(os.path.join(ROOT, header)) as f:
+        match = re.search(rf"\b{name} = \{{([^}}]*)\}};", f.read())
+    if match is None:
+        sys.exit(f"store_publish: {name} not found in {header}")
+    return re.findall(r'"([^"]*)"', match.group(1))
+
+
 MANIFEST = "main/core/app_manifest.h"
 CATALOG = "main/svc/store_catalog.h"
 # The files of a package and the most bytes a device takes of each (kPackageFiles).
@@ -115,6 +127,7 @@ SHOTS = {"most": cpp_constant(CATALOG, "kMaxScreenshots"),
          "width": cpp_constant(CATALOG, "kScreenshotWidth"),
          "height": cpp_constant(CATALOG, "kScreenshotHeight"),
          "bytes": cpp_constant(CATALOG, "kMaxScreenshotBytes")}
+CATEGORIES = cpp_strings(CATALOG, "kCategories")
 SHOT_NAME = re.compile(r".*-shot-[1-9][0-9]*\.pbm")  # <id>-<version>-shot-<n>.pbm
 # What store.json may hold: where each text goes, and its limit in bytes.
 STORE_TEXTS = {"subtitle": cpp_constant(CATALOG, "kMaxSubtitleBytes"),
@@ -222,16 +235,21 @@ def screenshot(path):
 
 
 def store_extras(directory):
-    """From the package's store.json: the subtitle (or None), the bytes of
-    details.json (or None) and the screenshots' PBMs, in order."""
+    """From the package's store.json: the members it adds to the listing
+    (subtitle, category), the bytes of details.json (or None) and the
+    screenshots' PBMs, in order."""
     path = os.path.join(directory, "store.json")
     if not os.path.exists(path):
-        return None, None, []
+        return {}, None, []
     with open(path, "rb") as f:
         texts = json.loads(f.read())
-    check(isinstance(texts, dict) and set(texts) <= {*STORE_TEXTS, "screenshots"},
-          f"{path}: an object of {', '.join(STORE_TEXTS)} and screenshots only")
+    check(isinstance(texts, dict) and set(texts) <= {*STORE_TEXTS, "category", "screenshots"},
+          f"{path}: an object of {', '.join(STORE_TEXTS)}, category and screenshots only")
     shots = texts.pop("screenshots", [])
+    listed = {}
+    if "category" in texts:
+        listed["category"] = texts.pop("category")
+        check(listed["category"] in CATEGORIES, f"{path}: category must be one of {', '.join(CATEGORIES)} (kCategories)")
     check(isinstance(shots, list) and len(shots) <= SHOTS["most"] and all(isinstance(s, str) for s in shots),
           f"{path}: screenshots must list at most {SHOTS['most']} paths (kMaxScreenshots)")
     for key, value in texts.items():
@@ -240,12 +258,14 @@ def store_extras(directory):
     details = {key: texts[key] for key in ("description", "whats_new") if key in texts}
     if shots:
         details["screenshots"] = [ref(s) for s in shots]
+    if "subtitle" in texts:
+        listed = {"subtitle": texts["subtitle"], **listed}
     if not details:
-        return texts.get("subtitle"), None, []
+        return listed, None, []
     data = json.dumps(details, ensure_ascii=False, separators=(",", ":")).encode()
     most = cpp_constant(CATALOG, "kMaxDetailsBytes")
     check(len(data) <= most, f"{path}: {DETAILS} would be {len(data)} bytes, over kMaxDetailsBytes ({most})")
-    return texts.get("subtitle"), data, shots
+    return listed, data, shots
 
 
 def uleb(data, at):
@@ -322,9 +342,8 @@ def package(directory):
                                      and 1 <= screen <= cpp_constant(MANIFEST, "kMaxAppRouteScreen")
                                      for r, screen in routes.items())),
           f"{directory}: routes need api 2 and must map up to {route_max} names to screens (core::readAppRoutes)")
-    subtitle, details, shots = store_extras(directory)
-    if subtitle is not None:
-        entry["subtitle"] = subtitle
+    listed, details, shots = store_extras(directory)
+    entry.update(listed)
     entry["files"] = {n: ref(data) for n, data in files.items()}
     # Never under "files": firmware before extras refuses a listing without exactly three.
     # The screenshots are named in details.json alone, which the catalog's hash covers.

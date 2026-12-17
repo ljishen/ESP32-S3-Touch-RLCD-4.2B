@@ -4,13 +4,13 @@
 //   catalog.json  {"format": 1, "serial": N, "revoked": [{"id", "version"}],
 //                  "icons": {"size", "sha256"},
 //                  "apps": [{"id", "version", "api", "name": {...},
-//                            "subtitle": {...},
+//                            "subtitle": {...}, "category": "tools",
 //                            "files": {"manifest.json": {"size", "sha256"},
 //                                      "app.wasm": {...}, "icon.pbm": {...}},
 //                            "extras": {"details.json": {"size", "sha256"}}}]}
 //   catalog.sig   ECDSA P-256 over the exact bytes of catalog.json, r then s
 //
-// icons, subtitle and extras are optional, and the format stays 1: firmware from
+// icons, subtitle, category and extras are optional, and the format stays 1: firmware from
 // before them reads the keys it knows and passes over the rest. A file that is
 // not part of the package goes under extras, never under files, which that
 // firmware refuses unless it has exactly the three of kPackageFiles, and with
@@ -33,6 +33,9 @@
 //                  size, or "icons" is out of shape, it is passed over and
 //                  each icon fetched on its own. Each piece is checked against
 //                  its listing's SHA-256 as well.
+//
+// category is one of kCategories. One this firmware does not know (a
+// category added later) is passed over as none, so the app is still listed.
 //
 // The screenshots are listed in details.json, not in the catalog: the catalog
 // is fetched whole on every check, and the details' SHA-256 in it covers them
@@ -63,17 +66,19 @@ namespace svc::store {
 // made smaller either: older firmware reads each of its files' SHA-256 as hex,
 // and four of them with their keys are about 380 bytes of each. So the count
 // of apps is what 64 KB holds, with 4 KB for the revoked list, of listings
-// whose id, zh and en names and subtitles are all at their limits, about 770
-// bytes each. Texts in more languages can still overrun it; the publisher
+// whose id, zh and en names and subtitles are all at their limits, with a
+// category, about 790 bytes each. Texts in more languages can still overrun it; the publisher
 // refuses the catalog by its bytes then. Firmware from before this allowed
-// 128 and takes any catalog this allows; this refuses one of 80 to 128 short
+// 128 and takes any catalog this allows; this refuses one of 78 to 128 short
 // listings that an older publisher could have signed.
 inline constexpr size_t kMaxCatalogBytes = 64 * 1024;
-inline constexpr size_t kMaxCatalogApps = 79;
+inline constexpr size_t kMaxCatalogApps = 77;
 inline constexpr size_t kMaxRevoked = 256;
 inline constexpr int kMaxApi = 1000;  // the highest API level a listing may need
 // One line under the name in the Store's rows: about 20 CJK characters.
 inline constexpr size_t kMaxSubtitleBytes = 60;
+// The Store's categories, in the order of its segments; the Store names them.
+inline constexpr std::array<std::string_view, 4> kCategories = {"tools", "work", "games", "life"};
 inline constexpr size_t kMaxDetailsBytes = 4 * 1024;
 inline constexpr size_t kMaxDescriptionBytes = 1200;  // each language
 inline constexpr size_t kMaxWhatsNewBytes = 400;      // each language
@@ -113,6 +118,7 @@ struct Listing {
     std::string nameEn;
     std::string subtitleZh;  // both empty when the catalog gives none
     std::string subtitleEn;
+    int category = -1;  // in kCategories; -1 for none
     std::array<FileRef, kPackageFiles.size()> files;  // as kPackageFiles
     FileRef details;                                    // size 0 when there is none
     uint32_t iconAt = 0;                                // where its icon.pbm starts in icons.bin

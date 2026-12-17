@@ -1,5 +1,6 @@
 #include "apps/store/store_app.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -20,9 +21,13 @@
 #include "sys/app.h"
 #include "sys/ui_loop.h"
 #include "ui/controls/alert.h"
+#include "ui/controls/control_metrics.h"
 #include "ui/controls/draw_util.h"
 #include "ui/controls/list_screen.h"
 #include "ui/controls/progress.h"
+#include "ui/controls/search_field.h"
+#include "ui/controls/segmented_control.h"
+#include "ui/controls/text_entry.h"
 #include "ui/metrics.h"
 #include "ui/nav_stack.h"
 #include "ui/scroll_view.h"
@@ -85,6 +90,82 @@ void checkingRows(ui::ListBuilder& b) {
     b.row({.title = L("正在检查…", "Checking…"), .accessory = ui::Accessory::spinner()});
     b.row(action(L("取消", "Cancel"), [] { st::cancel(); }));
 }
+
+// The names of st::kCategories, in its order: a segment each.
+const char* categoryName(size_t category) {
+    static constexpr std::array<std::pair<const char*, const char*>, 4> kNames = {
+        {{"工具", "Tools"}, {"办公", "Work"}, {"游戏", "Games"}, {"生活", "Life"}}};
+    static_assert(kNames.size() == st::kCategories.size(), "a name for each of svc::store::kCategories");
+    return L(kNames[category].first, kNames[category].second);
+}
+
+// Whether `name` holds `query`, letters in either case.
+bool holds(std::string_view name, std::string_view query) {
+    auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return std::search(name.begin(), name.end(), query.begin(), query.end(),
+                       [&](char a, char b) { return lower(a) == lower(b); }) != name.end();
+}
+
+// Whether an app named `zh` and `en` is found by `query` (all are when it is
+// empty): by either name, whatever the language shown.
+bool found(std::string_view zh, std::string_view en, std::string_view query) {
+    return query.empty() || holds(zh, query) || holds(en, query);
+}
+
+// The top of the Store's list: the search field, and under it the segments
+// of the categories the catalog uses (none when it uses none).
+class Filter : public ui::View {
+public:
+    ui::SearchField search;
+    std::function<void(int category)> onCategory;  // in st::kCategories; -1 for All
+
+    Filter() {
+        search.placeholder = L("应用名称", "App Name");
+        add(&search);
+    }
+
+    // The categories to offer, in st::kCategories; the shown one stays
+    // selected while it is among them.
+    void offer(std::vector<int> categories, int shown) {
+        if (categories == categories_ && (segments_ != nullptr) == !categories.empty()) return;
+        categories_ = std::move(categories);
+        if (segments_ != nullptr) remove(segments_.get());
+        segments_.reset();
+        // The new segments need a frame even when the header keeps its height.
+        setNeedsLayout();
+        if (categories_.empty()) return;
+        std::vector<std::string> names{L("全部", "All")};
+        for (int category : categories_) names.push_back(categoryName(static_cast<size_t>(category)));
+        segments_ = std::make_unique<ui::SegmentedControl>(std::move(names));
+        auto at = std::find(categories_.begin(), categories_.end(), shown);
+        segments_->select(at == categories_.end() ? 0 : static_cast<int>(at - categories_.begin()) + 1);
+        segments_->onChange = [this](int index) {
+            if (onCategory) onCategory(index == 0 ? -1 : categories_[static_cast<size_t>(index - 1)]);
+        };
+        add(segments_.get());
+    }
+    ui::SegmentedControl* segments() const { return segments_.get(); }
+
+    int heightFor(int) const {
+        int h = kTop + ui::metrics::kTextFieldHeight;
+        if (segments_ != nullptr) h += kGap + ui::metrics::kSegmentedHeight;
+        return h + ui::metrics::kListTopPadding;
+    }
+
+    void layout() override {
+        int w = frame.w - 2 * ui::metrics::kScreenMargin;
+        search.frame = {ui::metrics::kScreenMargin, kTop, w, ui::metrics::kTextFieldHeight};
+        if (segments_ != nullptr) {
+            segments_->frame = {ui::metrics::kScreenMargin, search.frame.bottom() + kGap, w, ui::metrics::kSegmentedHeight};
+        }
+    }
+
+private:
+    static constexpr int kTop = 4;
+    static constexpr int kGap = 8;
+    std::vector<int> categories_;
+    std::unique_ptr<ui::SegmentedControl> segments_;
+};
 
 // A list that follows the store: rebuilt whenever its state moves.
 class StoreScreen : public ui::ListScreen {
@@ -500,7 +581,15 @@ private:
 // the app's page.
 class RootPage : public StoreScreen {
 public:
-    RootPage() : StoreScreen(L("商店", "Store"), true) {}
+    RootPage() : StoreScreen(L("商店", "Store"), true) {
+        filter_.search.onTap = [this] { edit(); };
+        filter_.onCategory = [this](int category) {
+            category_ = category;
+            reload();
+        };
+        list().setHeader(&filter_, [this](int width) { return filter_.heightFor(width); });
+    }
+    ~RootPage() override { *alive_ = false; }
 
     void onAppear() override {
         // Opening the store asks for the catalog until it has one; "Check Again" asks again.
@@ -536,6 +625,8 @@ public:
         idle_ = s.phase == st::Phase::Idle;
         if (!s.haveCatalog) {
             catalog_ = {};
+            category_ = -1;
+            filter_.offer({}, -1);
             // Installed apps can still be opened and removed without one.
             b.section({}, failureFor(s, {}));
             if (checking) {
@@ -543,19 +634,34 @@ public:
             } else {
                 b.row(action(L("重试", "Try Again"), [] { st::refresh(); }));
             }
-            for (size_t i = 0; i < s.installed.size(); ++i) {
-                if (i == 0) b.section(L("已安装", "Installed"));
-                b.row(unlisted(s, s.installed[i]));
+            bool header = false;
+            for (const st::Installed& app : s.installed) {
+                std::string name = titleOf(s, app.id);
+                if (!found(name, name, query_)) continue;
+                if (!header) b.section(L("已安装", "Installed"));
+                header = true;
+                b.row(unlisted(s, app));
             }
             return;
         }
         // This build's rows point at no other icons; the rows before it are
         // replaced before the next draw.
         if (s.catalog.serial != catalog_.serial || catalog_.apps.empty()) icons().keepOnly(s.catalog);
+        std::vector<int> used;
+        for (const st::Listing& listing : s.catalog.apps) {
+            if (listing.category >= 0 && std::find(used.begin(), used.end(), listing.category) == used.end()) {
+                used.push_back(listing.category);
+            }
+        }
+        std::sort(used.begin(), used.end());
+        if (std::find(used.begin(), used.end(), category_) == used.end()) category_ = -1;
+        filter_.offer(std::move(used), category_);
         b.section(L("应用", "Apps"));
         size_t row = 0;
         for (size_t i = 0; i < s.catalog.apps.size(); ++i) {
             const st::Listing& listing = s.catalog.apps[i];
+            if (category_ >= 0 && listing.category != category_) continue;
+            if (!found(listing.nameZh, listing.nameEn, query_)) continue;
             listed_.emplace_back(row++, i);
             std::string detail = listing.api > core::kAppApiLevel ? needsUpdate()
                                  : !listing.subtitleEn.empty()     ? L(listing.subtitleZh.c_str(), listing.subtitleEn.c_str())
@@ -563,9 +669,13 @@ public:
             b.row(appRow(listing.id, nameOf(listing), std::move(detail), icons().find(listing),
                          actionFor(s, listing.id, &listing, false)));
         }
+        if (row == 0) b.row({.title = L("没有找到应用", "No Apps Found")});
         bool header = false;
+        // They have no category: under All alone, found by the name shown.
         for (const st::Installed& app : s.installed) {
-            if (s.catalog.find(app.id) != nullptr) continue;
+            if (s.catalog.find(app.id) != nullptr || category_ >= 0) continue;
+            std::string name = titleOf(s, app.id);
+            if (!found(name, name, query_)) continue;
             if (!header) b.section(L("不在商店中", "No Longer in the Store"));
             header = true;
             b.row(unlisted(s, app));
@@ -583,6 +693,11 @@ public:
     }
 
 private:
+    Filter filter_;
+    // The text entry answers later, perhaps after this screen has gone.
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+    std::string query_;  // what the search field holds
+    int category_ = -1;  // the segment shown, in st::kCategories; -1 for All
     st::Catalog catalog_;                             // as the rows show it
     std::vector<std::pair<size_t, size_t>> listed_;  // row, its listing in catalog_
     uint32_t appsSeen_ = 0;
@@ -597,6 +712,23 @@ private:
                 .subtitle = std::move(detail),
                 .accessory = std::move(accessory),
                 .onTap = [this, id] { nav()->push(std::make_unique<AppPage>(id)); }};
+    }
+
+    void edit() {
+        ui::TextEntryOptions options;
+        options.title = L("搜索应用", "Search Apps");
+        options.placeholder = filter_.search.placeholder;
+        options.text = query_;
+        options.returnLabel = L("搜索", "Search");
+        options.maxLength = core::kMaxAppNameBytes;
+        // Return with the field emptied shows every app again.
+        ui::presentTextEntry(std::move(options), [this, alive = alive_](const std::string& text) {
+            if (!*alive) return;
+            query_ = filter_.search.text = text;
+            filter_.search.invalidate();
+            reload();
+            scroll().scrollTo(0);
+        });
     }
 
     // An installed app the catalog does not list (or no catalog yet), with

@@ -299,6 +299,13 @@ const store::Installed* storeInstalled(const store::Snapshot& s, const std::stri
     return it == s.installed.end() ? nullptr : &*it;
 }
 
+// store::kCategories, as a tool description names them.
+std::string storeCategories() {
+    std::string names;
+    for (std::string_view name : store::kCategories) names += (names.empty() ? "" : ", ") + std::string(name);
+    return names;
+}
+
 // A reply bounded however large the catalog (kMaxCatalogApps).
 constexpr size_t kStoreListPage = 20;
 
@@ -327,6 +334,7 @@ Result storeList(const Json& args) {
         app.set("id", listing.id).set("name_zh", listing.nameZh).set("name_en", listing.nameEn)
             .set("version", listing.version).set("installed_version", have != nullptr ? Json(have->version) : Json());
         if (!listing.subtitleEn.empty()) app.set("subtitle_zh", listing.subtitleZh).set("subtitle_en", listing.subtitleEn);
+        if (listing.category >= 0) app.set("category", std::string(store::kCategories[listing.category]));
         if (listing.api > core::kAppApiLevel) app.set("needs_newer_system", true);
         apps.push(app);
     }
@@ -494,7 +502,8 @@ void addDeviceTools() {
                  {"automatic", Json::object().set("type", "boolean")}}),
          weatherSetLocation});
     add({"self.store.list",
-         "List the apps in the app store (商店): each with its id, names, a one-line subtitle when it has one, "
+         "List the apps in the app store (商店): each with its id, names, a one-line subtitle and its category "
+         "(one of " + storeCategories() + ") when it has them, "
          "version and the installed version (null when not installed), then the apps installed from it that it no longer lists. It lists "
          "up to " + std::to_string(kStoreListPage) + " apps; when there are more, more_from is the from that lists the next ones.",
          schema({{"from", integer(0, static_cast<int>(store::kMaxCatalogApps))}}), storeList});

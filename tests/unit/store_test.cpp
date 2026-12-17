@@ -7,6 +7,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/app_manifest.h"
@@ -134,8 +135,9 @@ TEST(store_catalog_bounds_its_lists) {
     CHECK(!store::parseCatalog(catalogWith("{\"id\":\"example.old\",\"version\":\"1.0.0\"}", revoked), catalog, error));
 
     // kMaxCatalogApps listings as the counter's with its subtitle and details,
-    // with the id, the zh and en names and subtitles at their limits, fit in
-    // kMaxCatalogBytes with 4 KB for a revoked list; one more is refused.
+    // with the id, the zh and en names and subtitles at their limits and a
+    // category, in a catalog with icons, fit in kMaxCatalogBytes with 4 KB for
+    // a revoked list; one more is refused.
     const std::string text = fixture("details/catalog.json");
     const size_t start = text.find("{\"id\":\"example.counter\"");
     const size_t end = text.rfind("]}");
@@ -154,6 +156,7 @@ TEST(store_catalog_bounds_its_lists) {
                                                     std::string(core::kMaxAppNameBytes, 'C') + "\"");
     replace("\"zh\":\"点一下加一\",\"en\":\"Tap to count\"", "\"zh\":\"" + repeat("点", store::kMaxSubtitleBytes / 3) +
                                                       "\",\"en\":\"" + std::string(store::kMaxSubtitleBytes, 'T') + "\"");
+    replace("\"files\":", "\"category\":\"games\",\"files\":");
     const std::string prefix(core::kMaxAppIdLength - 4, 'x');  // and four digits
     auto withId = [&](const std::string& id) {
         std::string one = listing;
@@ -164,13 +167,16 @@ TEST(store_catalog_bounds_its_lists) {
     for (size_t i = 0; i < store::kMaxCatalogApps; ++i) {
         apps += (i == 0 ? "" : ",") + withId("example." + prefix.substr(8) + std::to_string(1000 + i));
     }
-    const std::string full = text.substr(0, start) + apps + "]}";
+    // With icons.bin's size and SHA-256, as the publisher adds them.
+    const std::string head = text.substr(0, start - std::string("\"apps\":[").size()) +
+                             "\"icons\":{\"size\":10000,\"sha256\":\"" + std::string(64, 'a') + "\"},\"apps\":[";
+    const std::string full = head + apps + "]}";
     CHECK(full.size() + 4 * 1024 <= store::kMaxCatalogBytes);
     CHECK(store::parseCatalog(full, catalog, error));
     CHECK_EQ(catalog.apps.size(), store::kMaxCatalogApps);
     CHECK_EQ(catalog.apps[0].id.size(), core::kMaxAppIdLength);
     CHECK_EQ(catalog.apps[0].subtitleEn.size(), store::kMaxSubtitleBytes);
-    CHECK(!store::parseCatalog(text.substr(0, start) + apps + "," + withId("example.one-more") + "]}", catalog, error));
+    CHECK(!store::parseCatalog(head + apps + "," + withId("example.one-more") + "]}", catalog, error));
 }
 
 // tests/fixtures/store/icons: sdk/examples/counter and a notes package with
@@ -208,6 +214,32 @@ TEST(store_catalog_reads_where_each_icon_is_in_icons_bin) {
     // A catalog without it gives none.
     CHECK(store::parseCatalog(fixture("catalog.json"), catalog, error));
     CHECK_EQ(catalog.icons.size, uint32_t{0});
+}
+
+// tests/fixtures/store/categories: sdk/examples/counter (tools) and notes
+// (work) with their store.json (serial 6000).
+TEST(store_catalog_reads_the_category) {
+    store::Catalog catalog;
+    std::string error;
+    const std::string text = fixture("categories/catalog.json");
+    CHECK(store::verifySignature(text, fixture("categories/catalog.sig")));
+    CHECK(store::parseCatalog(text, catalog, error));
+    const store::Listing* counter = catalog.find("example.counter");
+    const store::Listing* notes = catalog.find("example.notes");
+    CHECK(counter != nullptr && notes != nullptr);
+    if (counter == nullptr || notes == nullptr) return;
+    CHECK_EQ(store::kCategories[static_cast<size_t>(counter->category)], std::string_view("tools"));
+    CHECK_EQ(store::kCategories[static_cast<size_t>(notes->category)], std::string_view("work"));
+
+    // One this firmware does not know, or not a string, is none: the app is still listed.
+    for (const char* other : {"\"music\"", "7"}) {
+        std::string changed = text;
+        changed.replace(changed.find("\"tools\""), 7, other);
+        CHECK(store::parseCatalog(changed, catalog, error));
+        CHECK(catalog.find("example.counter") != nullptr && catalog.find("example.counter")->category == -1);
+    }
+    CHECK(store::parseCatalog(fixture("catalog.json"), catalog, error));
+    CHECK_EQ(catalog.apps[0].category, -1);
 }
 
 // tests/fixtures/store/details: the same package published with the

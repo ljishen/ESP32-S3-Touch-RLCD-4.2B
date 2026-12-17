@@ -8,14 +8,12 @@
 #include "apps/weather/weather_model.h"
 #include "core/l10n.h"
 #include "core/utf8.h"
-#include "gfx/icons.h"
 #include "gfx/typography.h"
 #include "svc/settings.h"
 #include "sys/console.h"
-#include "ui/controls/control.h"
 #include "ui/controls/control_metrics.h"
-#include "ui/controls/draw_util.h"
 #include "ui/controls/list_view.h"
+#include "ui/controls/search_field.h"
 #include "ui/controls/text_entry.h"
 #include "ui/nav_stack.h"
 #include "ui/scroll_view.h"
@@ -27,28 +25,6 @@ namespace {
 namespace m = ui::metrics;
 namespace type = gfx::type;
 namespace key = svc::settings::key;
-
-// Looks like a text field; tapping it raises the keyboard over the whole screen,
-// which has no room for results beside it.
-class SearchField : public ui::Control {
-public:
-    std::string text;
-
-    void draw(gfx::Canvas& c) override {
-        core::Rect r = bounds();
-        c.strokeRoundRect(r, m::kTextFieldRadius);
-        const gfx::Bitmap& glyph = gfx::icon::search_16;
-        c.drawBitmap(glyph, m::kTextFieldInset, (r.h - glyph.height) / 2);
-        core::Rect area{m::kTextFieldInset + glyph.width + 8, 0, r.w - 2 * m::kTextFieldInset - glyph.width - 8, r.h};
-        if (text.empty()) {
-            // As in TextField: the placeholder is a size smaller rather than grey.
-            ui::draw::text(c, area, wx::searchHint(), type::footnote);
-        } else {
-            ui::draw::text(c, area, text, type::body);
-        }
-        if (pressed()) c.fillRoundRect(r.inset(1), m::innerRadius(m::kTextFieldRadius, 1), gfx::Paint::invert());
-    }
-};
 
 // Whether the face can draw all of `text`. The faces carry GB 2312; a province in
 // traditional characters would come out as boxes.
@@ -70,6 +46,7 @@ public:
         add(&scroll_);
         list_.attach(scroll_);
         list_.builder = [this](ui::ListBuilder& b) { build(b); };
+        field_.placeholder = wx::searchHint();
         field_.onTap = [this] { edit(); };
         gCities = this;
     }
@@ -105,7 +82,7 @@ public:
 private:
     enum class Search : uint8_t { Idle, Searching, Results, Empty, Failed };
 
-    SearchField field_;
+    ui::SearchField field_;
     ui::ScrollView scroll_;
     ui::ListView list_;
     std::string query_;
