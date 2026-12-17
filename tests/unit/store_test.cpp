@@ -103,7 +103,7 @@ TEST(store_catalog_refuses_what_is_out_of_shape) {
         {"\"name\":{\"zh\":\"计数器\",\"en\":\"Counter\"}", "\"name\":{\"zh\":\"计数器\"}"},
         {"\"size\":102", "\"size\":0"},
         {"\"size\":102", "\"size\":4097"},   // manifest.json over core::kMaxAppManifestBytes
-        {"\"size\":1990", "\"size\":65537"},  // app.wasm over core::kMaxAppModuleBytes
+        {"\"size\":1990", "\"size\":262145"},  // app.wasm over core::kMaxAppModuleBytes
         {"\"size\":129", "\"size\":1025"},    // icon.pbm over core::kMaxAppIconBytes
         {"a758a99ee7676db6d654a06ee9829c4e373035e773aa484035cf3038ce85cf3b", "a758"},
         {"a758a99ee7676db6d654a06ee9829c4e373035e773aa484035cf3038ce85cf3b",

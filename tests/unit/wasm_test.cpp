@@ -308,7 +308,7 @@ TEST(wasm_two_largest_apps_fit_at_once) {
     // Opening another app launches it before the old launch is gone.
     // Code, not data, is what the loader keeps in the pool: a module of
     // kMaxModuleBytes as a few long functions, and as many short ones.
-    for (Shape largest : {Shape{.functions = 250, .loadsPerFunction = 25}, Shape{.functions = 1450, .loadsPerFunction = 4}}) {
+    for (Shape largest : {Shape{.functions = 1000, .loadsPerFunction = 25}, Shape{.functions = 4000, .loadsPerFunction = 6}}) {
         size_t size = module(largest).size();
         CHECK(size <= wasm::kMaxModuleBytes && size > wasm::kMaxModuleBytes * 9 / 10);
         std::string error;
@@ -352,7 +352,7 @@ TEST(wasm_loading_row_waits_for_a_slow_compile) {
         for (size_t i = 0; i < list.rowCount(); ++i) text += list.row(i).title + "|";
         return text;
     };
-    host::holdWorkers(true);  // the compile waits, as behind a busy compute task
+    host::holdWorkers(true);  // the read and the compile wait, as behind busy tasks
     auto root = wasm::makeRoot(std::make_shared<const wasm::Package>(package));
     root->frame = {0, 0, 400, 300};
     for (int i = 0; i < 3; ++i) root->layoutIfNeeded();  // a list arranges rows once it has a width
@@ -363,8 +363,11 @@ TEST(wasm_loading_row_waits_for_a_slow_compile) {
     host::advance(100);
     sys::runPending();
     CHECK_EQ(titles(*root), std::string("正在载入…|"));
-    while (host::heldWorkers() > 0) host::runHeldWorker();
-    sys::runPending();
+    // The read, then the compile it starts, and appdata::open's own job.
+    while (host::heldWorkers() > 0) {
+        host::runHeldWorker();
+        sys::runPending();
+    }
     CHECK_EQ(titles(*root).rfind("计数|", 0), size_t{0});
     host::holdWorkers(false);
 }

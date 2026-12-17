@@ -25,23 +25,28 @@ namespace {
 // another installed app launches it while the old launch lives on until the
 // shell's next tick (on the simulator, where sys::compute runs inline, the new
 // one is loaded by then). A change of language keeps the app and its launch.
-// On the board one launch of the largest module measured 337 KB (1450
-// functions); switching between two such apps peaked at 338 KB in one run,
+// On the board one launch of a 64 KiB module of 1450 functions measured
+// 337 KB, and switching between two such apps peaked at 338 KB in one run,
 // but nothing bounds the overlap except when the next tick comes. The host,
-// with 64-bit pointers, needs about 1.5 times as much.
+// with 64-bit pointers, needs about 1.5 times as much, so its pool is larger.
 // Compiles run on hal::compute's task, one at a time unless it fell back to the
 // workers, and one a newer launch made stale is skipped. Measured on the host
-// (wasm_test): a launch takes about 4 times its code plus about 180 bytes a
-// function, so a module of kMaxModuleBytes takes 270 KB as 250 functions and
-// 500 KB as 1500; two of those fit. Past about 1700 functions a second launch no longer fits (opening
-// it straight from another such app can then fail), and past about 4500 one
-// does not load at all.
-constexpr size_t kPoolBytes = 1024 * 1024;
+// (wasm_test), a module of kMaxModuleBytes takes 1.0 MB to launch as 1000
+// functions and 1.55 MB as 4000 (1.87 MB as 5800: about 180 bytes more a
+// function), and by the ratio above about two thirds of that on the board.
+// Two launches of either of the first two fit. On the board one launch of such a module of 4000 functions took
+// 1,089,808 bytes, and six switches between two of them peaked at that. The
+// pool is taken at boot (startRuntime) and kept, so PSRAM's floor of 4 MiB
+// (4,194,304 bytes, tests/board) holds with it: over those switches the least
+// free was 4,257,408 bytes at this size, and 4,188,324 at 2.25 MiB.
+constexpr size_t kPoolBytes = (sizeof(void*) == 8 ? 3 : 2) * 1120 * 1024;
 constexpr int kMaxLogLines = 16;  // per call: the log goes to a serial port on the board
 
 bool initRuntime();
 
 }  // namespace
+
+bool startRuntime() { return initRuntime(); }
 
 // The imports. Each finds its App through the instance's custom data. WAMR has
 // already checked that every pointer and length ('*~' in the signature) lies in
@@ -539,9 +544,14 @@ std::unique_ptr<App> App::compile(std::vector<uint8_t> bytes, std::string& error
     }
     if (!checkSections(bytes, error)) return nullptr;
     std::unique_ptr<App> app(new App());
-    app->bytes_ = std::move(bytes);
     char why[128] = "";
-    app->module_ = wasm_runtime_load(app->bytes_.data(), static_cast<uint32_t>(app->bytes_.size()), why, sizeof why);
+    // Freeable: WAMR copies what it would point to (data segments, names) into
+    // the pool, and the file's bytes go when this returns. A module of
+    // kMaxModuleBytes kept them in PSRAM while it ran, two of them while apps
+    // switched: the least free PSRAM fell to 3.93 MB on the board.
+    LoadArgs args{};
+    args.wasm_binary_freeable = true;
+    app->module_ = wasm_runtime_load_ex(bytes.data(), static_cast<uint32_t>(bytes.size()), &args, why, sizeof why);
     if (app->module_ == nullptr) {
         error = why;
         return nullptr;

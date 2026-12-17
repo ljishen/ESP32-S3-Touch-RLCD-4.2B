@@ -22,7 +22,7 @@ inline constexpr size_t kMaxAppNameBytes = 48;  // a label under a 92 px wide gr
 // The largest file of each kind in a package (wasm reads them, the store downloads them).
 inline constexpr size_t kMaxAppManifestBytes = 4096;
 inline constexpr size_t kMaxAppIconBytes = 1024;
-inline constexpr size_t kMaxAppModuleBytes = 64 * 1024;
+inline constexpr size_t kMaxAppModuleBytes = 256 * 1024;
 // icon.pbm is the glyph drawn in paper on the ink squircle, the size of the
 // built-in ones: a binary PBM (P4) of kAppIconSize square.
 inline constexpr int kAppIconSize = 30;

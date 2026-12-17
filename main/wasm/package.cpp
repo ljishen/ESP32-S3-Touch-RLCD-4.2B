@@ -15,6 +15,7 @@
 #include "sys/app.h"
 #include "sys/console.h"
 #include "sys/runtime.h"
+#include "wasm/runtime.h"
 #include "wasm/screen.h"
 
 namespace wasm {
@@ -229,6 +230,7 @@ void registerOnce() {
 
 bool installApps() {
     registerOnce();
+    startRuntime();
     svc::store::prepare();
     svc::store::onInstalledChanged(rescanApps);
     Scan scan = scanApps();

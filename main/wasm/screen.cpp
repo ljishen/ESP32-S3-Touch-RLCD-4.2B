@@ -669,50 +669,60 @@ std::unique_ptr<ui::Screen> makeRoot(std::shared_ptr<const Package> package) {
     auto root = std::make_unique<AppScreen>(session, 0);
     session->root = root.get();
     gCurrent = session;
-    // The file is read here: /data is flash, and the compile runs on a task
-    // whose stack is in PSRAM. Compiling is the slow part; until it is done the
-    // root shows the app's name, and a "Loading…" row once it takes a while.
+    // The file is read on a worker, then compiled on hal::compute's task, whose
+    // stack is in PSRAM and so must not touch the flash. A module of
+    // kMaxModuleBytes took 90 ms to read on the board, a stall of the opening
+    // zoom on the UI thread. Until both are done the root shows the app's name,
+    // and a "Loading…" row once that takes a while.
     struct Compiled {
         std::vector<uint8_t> bytes;
         std::unique_ptr<App> app;
         std::string error;
     };
     auto compiled = std::make_shared<Compiled>();
-    if (!svc::files::read(package->dir + "/app.wasm", kMaxModuleBytes, compiled->bytes)) {
-        compiled->error = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
-    }
     sys::after(kLoadingRowDelayMs, [weak = std::weak_ptr<Session>(session)] {
         std::shared_ptr<Session> s = weak.lock();
         if (s == nullptr || s->app != nullptr || !s->loadError.empty() || s->root == nullptr) return;
         s->slow = true;
         s->root->reload();
     });
-    sys::compute(
-        [compiled, launch = ++gLaunches] {
-            if (!compiled->error.empty() || gLaunches != launch) return;
-            compiled->app = App::compile(std::move(compiled->bytes), compiled->error);
+    uint32_t launch = ++gLaunches;
+    auto compile = [session, compiled, launch, dataEpoch = svc::appdata::open(package->id)] {
+        sys::compute(
+            [compiled, launch] {
+                if (!compiled->error.empty() || gLaunches != launch) return;
+                compiled->app = App::compile(std::move(compiled->bytes), compiled->error);
+            },
+            [session, compiled, dataEpoch] {
+                // Destroyed here, on the UI thread, if the user has left meanwhile.
+                std::unique_ptr<App> app = std::move(compiled->app);
+                if (session->root == nullptr || gCurrent.lock() != session) return;
+                // An app's level-2 imports are missing from a level-1 firmware: its
+                // manifest must say so, or the store would offer it there.
+                if (app != nullptr && app->importLevel() > session->package->api) {
+                    compiled->error = "imports API level " + std::to_string(app->importLevel()) +
+                                      " but its manifest says api " + std::to_string(session->package->api);
+                    app.reset();
+                }
+                if (app == nullptr || !app->instantiate(compiled->error)) {
+                    session->loadError = compiled->error;
+                    return quit(*session);
+                }
+                session->app = std::move(app);
+                session->app->setServices(servicesFor(session, dataEpoch));
+                // A route may have pushed a screen over the root meanwhile.
+                if (session->shown != nullptr) session->shown->loaded();
+                if (session->root != nullptr && session->root != session->shown) session->root->reload();
+            });
+    };
+    sys::async(
+        [compiled, launch, path = package->dir + "/app.wasm"] {
+            if (gLaunches != launch) return;  // another app opened meanwhile
+            if (!svc::files::read(path, kMaxModuleBytes, compiled->bytes)) {
+                compiled->error = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
+            }
         },
-        [session, compiled, dataEpoch = svc::appdata::open(package->id)] {
-            // Destroyed here, on the UI thread, if the user has left meanwhile.
-            std::unique_ptr<App> app = std::move(compiled->app);
-            if (session->root == nullptr || gCurrent.lock() != session) return;
-            // An app's level-2 imports are missing from a level-1 firmware: its
-            // manifest must say so, or the store would offer it there.
-            if (app != nullptr && app->importLevel() > session->package->api) {
-                compiled->error = "imports API level " + std::to_string(app->importLevel()) + " but its manifest says api " +
-                                  std::to_string(session->package->api);
-                app.reset();
-            }
-            if (app == nullptr || !app->instantiate(compiled->error)) {
-                session->loadError = compiled->error;
-                return quit(*session);
-            }
-            session->app = std::move(app);
-            session->app->setServices(servicesFor(session, dataEpoch));
-            // A route may have pushed a screen over the root meanwhile.
-            if (session->shown != nullptr) session->shown->loaded();
-            if (session->root != nullptr && session->root != session->shown) session->root->reload();
-        });
+        std::move(compile));
     return root;
 }
 

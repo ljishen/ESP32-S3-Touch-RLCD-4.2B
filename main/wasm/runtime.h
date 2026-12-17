@@ -225,6 +225,11 @@ struct Services {
     std::function<void(std::string title, std::string message)> banner;
 };
 
+// Takes the runtime's pool (kPoolBytes in one block of PSRAM) and starts the
+// runtime. At boot: hours later, photos and downloads may have left no free
+// block that large. A launch tries again if this failed.
+bool startRuntime();
+
 class App {
 public:
     // Checks and compiles a module, the slow part of a launch. Any thread: the
@@ -281,7 +286,6 @@ private:
     enum class In : uint8_t { None, Build, Event, Answer, Timer, Visible, Frame, Touch };
     bool call(In in, const char* name, uint32_t argc, uint32_t* argv, int budget = kCallBudget);
 
-    std::vector<uint8_t> bytes_;  // WAMR keeps pointers into the module's bytes
     WASMModuleCommon* module_ = nullptr;
     WASMModuleInstanceCommon* instance_ = nullptr;
     WASMExecEnv* env_ = nullptr;
