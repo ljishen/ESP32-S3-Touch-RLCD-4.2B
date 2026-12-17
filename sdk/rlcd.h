@@ -187,7 +187,9 @@ RLCD_IMPORT("rlcd_sys_v2", "load") int rlcd_load(void* out, int capacity);
  * comes when it is back. A new call replaces the timer; 0 cancels it. An app
  * that imports it must export rlcd_timer. */
 RLCD_IMPORT("rlcd_sys_v2", "timer") void rlcd_set_timer(int ms);
-/* A banner over whatever is on screen; 0, and none shown, within RLCD_BANNER_INTERVAL_MS of the last. */
+/* A banner over whatever is on screen: the app's name and the title on its
+ * first line (the name alone without a title), the message on its second. 0,
+ * and none shown, within RLCD_BANNER_INTERVAL_MS of the last. */
 RLCD_IMPORT("rlcd_sys_v2", "banner")
 int rlcd_banner_n(const char* title, int title_len, const char* message, int message_len);
 

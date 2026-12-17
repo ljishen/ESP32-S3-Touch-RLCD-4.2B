@@ -15,6 +15,7 @@
 #include "hal/storage.h"
 #include "platform/host/host.h"
 #include "svc/appdata.h"
+#include "svc/notify.h"
 #include "svc/settings.h"
 #include "sys/app.h"
 #include "sys/runtime.h"
@@ -202,6 +203,21 @@ TEST(wasm_level2_notes_asks_saves_and_answers) {
     rig.tapModal(alert->buttonRect(1));
     CHECK(rig.row("qwe") == nullptr);
     CHECK(svc::appdata::load("example.notes", saved) && saved.size() == 1 && saved[0] == 0);
+}
+
+TEST(wasm_level2_banner_names_the_app) {
+    const auto bannerOf = [](const std::string& module) {
+        Rig rig(module);
+        svc::notify::begin();
+        rig.open();
+        CHECK(rig.tap("New Note"));
+        rig.type({0});
+        svc::notify::Banner banner;
+        CHECK(svc::notify::popBanner(banner));
+        return banner.title;
+    };
+    CHECK_EQ(bannerOf(""), std::string("Notes"));  // the app's own title is its name: once is enough
+    CHECK_EQ(bannerOf("../../../sdk/examples/notes/app.wasm"), std::string("Fixture · Notes"));
 }
 
 TEST(wasm_level2_leaving_answers_cancel) {

@@ -350,9 +350,10 @@ Services servicesFor(const std::shared_ptr<Session>& session, uint32_t dataEpoch
     services.banner = [weak](std::string title, std::string message) {
         std::shared_ptr<Session> s = weak.lock();
         if (s == nullptr) return;
-        svc::notify::post({.icon = "bell_fill",
-                           .title = title.empty() ? L(s->package->nameZh.c_str(), s->package->nameEn.c_str()) : title,
-                           .message = std::move(message)});
+        // Always names the app, so that none can pass its banner off as the system's.
+        std::string name = L(s->package->nameZh.c_str(), s->package->nameEn.c_str());
+        if (!title.empty() && title != name) name += " · " + title;
+        svc::notify::post({.icon = "bell_fill", .title = std::move(name), .message = std::move(message)});
     };
     return services;
 }
