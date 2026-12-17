@@ -390,6 +390,64 @@ TEST(assistant_refreshes_the_token_after_a_refused_upgrade) {
     CHECK_EQ(stored("ws_url"), std::string(""));
 }
 
+// A firmware download keeps the transfers waiting for minutes: neither a refused upgrade nor a
+// search may wait there on the worker that runs the conversation.
+TEST(assistant_goes_on_while_another_transfer_runs) {
+    boot(boundReply("token-1"));
+    converse();
+    host::holdWorkers(true);
+    sys::transfer([] {});  // the download: its worker does not come back yet
+    host::holdWorkers(false);
+    host::pushIncoming({false, R"({"session_id":"sess-1","type":"mcp","payload":{"jsonrpc":"2.0","id":2,"method":"tools/call",
+                                   "params":{"name":"self.weather.set_location","arguments":{"place":"Oslo"}}}})"});
+    run(40);
+    CHECK(service.texts("mcp").empty());
+    pushStt("你好");  // still heard while the search waits
+    run(40);
+    CHECK(assistant::snapshot().state == State::Thinking);
+    host::runHeldWorker();
+    run(40);
+    const std::vector<Json> replies = service.texts("mcp");
+    CHECK_EQ(replies.size(), 1u);
+    CHECK_EQ(replies[0]["payload"]["id"].asInt(), 2);
+    CHECK(!replies[0]["payload"]["result"]["content"][0]["text"].asString().empty());
+    assistant::dismiss();
+    run(40);
+
+    // The token was rotated: asking for the new one waits, but not for ever.
+    service.acceptToken = "token-2";
+    service.activationReply = boundReply("token-2");
+    host::holdWorkers(true);
+    sys::transfer([] {});
+    host::holdWorkers(false);
+    assistant::summon();
+    run(23000);
+    CHECK(assistant::snapshot().state == State::Connecting);
+    run(1100);
+    CHECK(assistant::snapshot().state == State::Error);
+    host::runHeldWorker();
+    CHECK_EQ(stored("ws_token"), std::string("token-2"));
+    converse();
+    CHECK(assistant::snapshot().state == State::Listening);
+}
+
+TEST(assistant_summoned_while_a_conversation_fails_starts_the_next) {
+    boot(boundReply("token-1"));
+    int upgrades = 0;
+    host::setWsPeer({.onConnect = [&](const std::string&, const hal::http::Headers&) {
+                         // Refused, and refused again with the fresh binding, as the user presses.
+                         if (++upgrades == 2) assistant::summon();
+                         return upgrades > 2;
+                     },
+                     .onSend = {}});
+    assistant::summon();
+    run(100);
+    CHECK_EQ(upgrades, 3);
+    pushHello();
+    run(40);
+    CHECK(assistant::snapshot().state == State::Listening);
+}
+
 TEST(assistant_full_conversation_in_each_protocol_version) {
     for (int version = 1; version <= 3; ++version) {
         boot(boundReply("token-1", version));

@@ -16,6 +16,8 @@ struct Result {
     // The tool lined up something the conversation would hold back (music): the
     // assistant ends the conversation once the reply has been spoken.
     bool endsConversation = false;
+    // When set, the call needs an HTTP transfer, which this makes: its result is the answer.
+    std::function<Result()> transfer{};
 };
 
 struct Tool {
@@ -49,6 +51,10 @@ void addScreenTool(std::vector<App> apps, size_t unlisted,
 // Handles one JSON-RPC request. Returns the response, or Null when none is due
 // (notifications and requests without an id). `endsConversation`, when given, is
 // set when the call asks for the conversation to end after the reply.
-core::Json handle(const core::Json& request, bool* endsConversation = nullptr);
+// A call that needs an HTTP transfer returns Null too: it runs through sys::transfer,
+// behind those before it, and `later` gets the response, on a worker. Without `later`
+// the call waits for it.
+core::Json handle(const core::Json& request, bool* endsConversation = nullptr,
+                  std::function<void(core::Json)> later = {});
 
 }  // namespace svc::mcp

@@ -77,7 +77,13 @@ std::string check(const Json& schema, const Json& arguments) {
     return "";
 }
 
-Json callTool(const Json& id, const Json& params, bool* endsConversation) {
+Json answer(const Json& id, const Result& result) {
+    Json content = Json::array();
+    content.push(Json::object().set("type", "text").set("text", result.text));
+    return reply(id, "result", Json::object().set("content", content).set("isError", result.isError));
+}
+
+Json callTool(const Json& id, const Json& params, bool* endsConversation, std::function<void(Json)> later) {
     if (!params["name"].isString()) return failure(id, kInvalidParams, "Missing tool name");
     Tool tool;
     {
@@ -96,9 +102,10 @@ Json callTool(const Json& id, const Json& params, bool* endsConversation) {
 
     const Result result = tool.handler(arguments);
     if (endsConversation != nullptr) *endsConversation = result.endsConversation;
-    Json content = Json::array();
-    content.push(Json::object().set("type", "text").set("text", result.text));
-    return reply(id, "result", Json::object().set("content", content).set("isError", result.isError));
+    if (!result.transfer) return answer(id, result);
+    if (!later) return answer(id, result.transfer());
+    sys::transfer([id, run = result.transfer, later = std::move(later)] { later(answer(id, run())); });
+    return {};
 }
 
 // ---- Schemas ---------------------------------------------------------------
@@ -262,26 +269,13 @@ Result weatherGet(const Json&) {
     return {text};
 }
 
-// Searches as Settings > Weather does, here on the assistant's worker, and uses
-// the result the model picked (the first by default).
-Result weatherSetLocation(const Json& args) {
-    if (args["automatic"].asBool()) {
-        sys::post([] { weather::useAutomatic(); });
-        return {"The weather now follows the device's network location"};
-    }
-    const std::string& query = args["place"].asString();
-    if (query.empty()) return {"Give place, or automatic true", true};
-    // One transfer at a time: behind a software download the search would hold the
-    // conversation for minutes.
-    if (update::snapshot().state == update::State::Downloading) {
-        return {"A software update is downloading: try again once it has finished", true};
-    }
+// Searches as Settings > Weather does, and uses the result the model picked.
+Result searchAndChoose(const std::string& query, size_t choice) {
     std::vector<weather::Place> places;
     if (!weather::findPlaces(query, places)) return {std::string("The search failed: ") + weather::searchFailureHint(), true};
     if (places.empty()) {
         return {"No place found for " + query + ". Try a shorter or more general name: the district or the city.", true};
     }
-    const size_t choice = static_cast<size_t>(args["choice"].asInt(1));
     if (choice > places.size()) return {"There are only " + std::to_string(places.size()) + " results", true};
     const weather::Place place = places[choice - 1];
     sys::post([place] { weather::choose(place); });
@@ -292,6 +286,21 @@ Result weatherSetLocation(const Json& args) {
                         .set("region", places[i].admin1));
     }
     return {Json::object().set("place", place.name).set("region", place.admin1).set("other_results", others).dump()};
+}
+
+Result weatherSetLocation(const Json& args) {
+    if (args["automatic"].asBool()) {
+        sys::post([] { weather::useAutomatic(); });
+        return {"The weather now follows the device's network location"};
+    }
+    const std::string& query = args["place"].asString();
+    if (query.empty()) return {"Give place, or automatic true", true};
+    // One transfer at a time: behind a software download the answer would come minutes later.
+    if (update::snapshot().state == update::State::Downloading) {
+        return {"A software update is downloading: try again once it has finished", true};
+    }
+    const size_t choice = static_cast<size_t>(args["choice"].asInt(1));
+    return {.text = "", .transfer = [query, choice] { return searchAndChoose(query, choice); }};
 }
 
 // The Store app's three actions. An operation runs on a worker after the
@@ -520,7 +529,7 @@ void addDeviceTools() {
          schema({{"id", Json::object().set("type", "string")}}, {"id"}), storeRemove});
 }
 
-Json handle(const Json& request, bool* endsConversation) {
+Json handle(const Json& request, bool* endsConversation, std::function<void(Json)> later) {
     if (endsConversation != nullptr) *endsConversation = false;
     const Json& id = request["id"];
     const std::string& method = request["method"].asString();
@@ -544,7 +553,7 @@ Json handle(const Json& request, bool* endsConversation) {
         }
         return reply(id, "result", Json::object().set("tools", tools));
     }
-    if (method == "tools/call") return callTool(id, request["params"], endsConversation);
+    if (method == "tools/call") return callTool(id, request["params"], endsConversation, std::move(later));
     return failure(id, kNotFound, "Method not implemented");
 }
 

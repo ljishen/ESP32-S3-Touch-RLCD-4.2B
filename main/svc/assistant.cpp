@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 #include "core/l10n.h"
 #include "hal/audio.h"
@@ -30,6 +31,7 @@ using protocol::Activation;
 
 constexpr const char* kStore = "xiaozhi";  // same keys as earlier firmware, so a bound device stays bound
 constexpr uint32_t kNetTimeoutMs = 12000;
+constexpr uint32_t kActivationMs = 2 * kNetTimeoutMs;  // the request, and one ordinary transfer ahead of it
 constexpr uint32_t kStepMs = 20;
 constexpr uint32_t kReceiveMs = 10;
 constexpr uint32_t kHousekeepingMs = 1000;
@@ -61,16 +63,19 @@ struct Shared {
     bool conversing = false;
     bool dismissed = false;
     bool bargeIn = false;  // summoned during the conversation: cut the reply short and listen
-    bool activating = false;
+    bool activating = false;  // asking the service, or waiting behind another transfer to ask
+    Activation::Kind answer = Activation::Kind::Malformed;  // the service's last
     bool wantActivation = true;  // until the service has confirmed the binding this boot
     uint32_t activationAt = 0;   // not before this time
+    std::vector<std::pair<std::string, core::Json>> replies;  // session id, and what a tool answered late
     State published = State::Off;
     uint32_t version = 0;
 };
 
 // Owned by the conversation: only step() touches it, one call at a time.
 struct Session {
-    enum class Phase : uint8_t { Connect, Hello, Talk } phase = Phase::Connect;
+    enum class Phase : uint8_t { Connect, Activate, Hello, Talk } phase = Phase::Connect;
+    bool refused = false;      // the service refused the binding, and was asked for a new one
     std::unique_ptr<hal::ws::Socket> socket;
     std::string id;
     int version = 1;
@@ -81,7 +86,7 @@ struct Session {
     bool exiting = false;      // the user said goodbye: leave once the farewell is spoken
     bool endAfterReply = false;  // music lined up: leave once the reply is spoken
     bool aborted = false;      // the reply was cut short: drop what is left of it until the user is heard
-    uint32_t since = 0;        // start of the Hello wait, or of listening
+    uint32_t since = 0;        // start of the wait in Activate or Hello, or of listening
     uint32_t stopAt = 0, audioAt = 0, receivedAt = 0, exitAt = 0;
     std::deque<std::string> backlog;  // audio the playback queue had no room for yet
 };
@@ -139,7 +144,7 @@ void forgetBindingLocked() {
 }
 
 // Blocking. Asks the service for this device's status and records the answer.
-Activation activate() {
+void activate() {
     std::string clientId;
     {
         std::lock_guard lock(gMutex);
@@ -160,6 +165,7 @@ Activation activate() {
 
     std::lock_guard lock(gMutex);
     g.activating = false;
+    g.answer = a.kind;
     g.activationAt = hal::millis() + (a.kind == Activation::Kind::NeedsBinding ? kBindingPollMs : kRetryMs);
     switch (a.kind) {
     case Activation::Kind::Bound:
@@ -188,7 +194,6 @@ Activation activate() {
         break;
     }
     bumpLocked();
-    return a;
 }
 
 // ---- Conversation --------------------------------------------------------
@@ -203,8 +208,10 @@ void finish(const std::string& error) {
     }
     s = Session{};
     hal::voice::takeWakeEvent();  // heard during the conversation: it does not start the next one
+    bool again = false;
     {
         std::lock_guard lock(gMutex);
+        again = std::exchange(g.bargeIn, false);  // summoned since this step began: wanted, and not heard by this one
         g.conversing = false;
         g.talk.level = 0;
         g.error = error;
@@ -215,6 +222,7 @@ void finish(const std::string& error) {
     audio::endInterruption();
     hal::sys::holdAwake(false);
     sys::post(applyWakeWord);
+    if (again) sys::post(summon);
 }
 
 void setCapturing(bool capturing) {
@@ -253,20 +261,43 @@ std::unique_ptr<hal::ws::Socket> openSocket() {
                             kNetTimeoutMs);
 }
 
+std::string unreachable() { return L("无法连接助理服务", "Cannot reach the assistant service"); }
+
 void connect() {
     s.socket = openSocket();
-    if (!s.socket) {
+    if (!s.socket && !std::exchange(s.refused, true)) {
         // A refused upgrade usually means the token was rotated or the device was
         // unbound: ask the service again and try once more with what it returns.
-        const Activation a = activate();
-        if (a.kind == Activation::Kind::NeedsBinding) return finish("");
-        if (a.kind == Activation::Kind::Bound) s.socket = openSocket();
+        // Not here: behind a firmware download the request waits for minutes, and
+        // would hold the second worker.
+        s.phase = Session::Phase::Activate;
+        s.since = hal::millis();
+        bool asked = false;
+        {
+            std::lock_guard lock(gMutex);
+            asked = std::exchange(g.activating, true);
+        }
+        if (!asked) sys::transfer(activate);
+        return;
     }
-    if (!s.socket || !s.socket->sendText(protocol::clientHello(s.version))) {
-        return finish(L("无法连接助理服务", "Cannot reach the assistant service"));
-    }
+    if (!s.socket || !s.socket->sendText(protocol::clientHello(s.version))) return finish(unreachable());
     s.phase = Session::Phase::Hello;
     s.since = s.receivedAt = hal::millis();
+}
+
+// Waits for the answer connect() asked for.
+void awaitActivation() {
+    Activation::Kind answer;
+    {
+        std::lock_guard lock(gMutex);
+        if (g.activating && !reached(s.since, kActivationMs)) return;
+        answer = g.activating ? Activation::Kind::Malformed : g.answer;
+    }
+    switch (answer) {
+    case Activation::Kind::Bound: return connect();
+    case Activation::Kind::NeedsBinding: return finish("");
+    case Activation::Kind::Malformed: return finish(unreachable());
+    }
 }
 
 void onHello(const core::Json& message) {
@@ -290,7 +321,10 @@ void onText(const std::string& text) {
     }
     if (type == "mcp") {
         bool leave = false;
-        const core::Json reply = mcp::handle(m["payload"], &leave);
+        const core::Json reply = mcp::handle(m["payload"], &leave, [id = s.id](core::Json late) {
+            std::lock_guard lock(gMutex);
+            g.replies.emplace_back(id, std::move(late));
+        });
         // Music waits for the conversation: end it once the reply has been spoken.
         if (leave) s.endAfterReply = true;
         if (!reply.isNull()) s.socket->sendText(protocol::mcpReply(s.id, reply));
@@ -443,18 +477,24 @@ void bargeIn() {
 // One non-blocking slice of the conversation; the only waits are the socket's.
 void step() {
     bool dismissed = false, interrupted = false;
+    std::vector<std::pair<std::string, core::Json>> replies;
     {
         std::lock_guard lock(gMutex);
         if (!g.conversing) return;
         dismissed = std::exchange(g.dismissed, false);
         interrupted = std::exchange(g.bargeIn, false);
+        replies.swap(g.replies);
     }
     if (dismissed) return finish("");
     if (interrupted) bargeIn();
     if (s.phase == Session::Phase::Connect) return connect();
+    if (s.phase == Session::Phase::Activate) return awaitActivation();
+    for (const auto& [session, reply] : replies) {
+        if (s.socket && session == s.id) s.socket->sendText(protocol::mcpReply(s.id, reply));
+    }
     if (!receive()) return;
     if (s.phase == Session::Phase::Talk) return talk();
-    if (reached(s.since, kNetTimeoutMs)) finish(L("无法连接助理服务", "Cannot reach the assistant service"));
+    if (reached(s.since, kNetTimeoutMs)) finish(unreachable());
 }
 
 // Runs step() on the worker and comes back for the next one, so the same code is
@@ -503,7 +543,7 @@ void housekeeping() {
             g.activating = startActivation = true;
         }
     }
-    if (startActivation) sys::transfer([] { activate(); });
+    if (startActivation) sys::transfer(activate);
 }
 
 }  // namespace
