@@ -34,6 +34,13 @@ TimePicker::TimePicker(bool is24Hour) : is24Hour_(is24Hour) {
         add(w);
     }
     hours_.wraps = minutes_.wraps = true;
+    hours_.onChange = [this](int) {
+        // Past 12 the other half of the day begins, as on iOS.
+        const long turns = hours_.turns();
+        if (!is24Hour_ && (turns - hourTurns_) % 2 != 0) period_.select(1 - period_.selected(), true);
+        hourTurns_ = turns;
+        changed();
+    };
     if (is24Hour) {
         hours_.setRange(24, twoDigits);
     } else {
@@ -56,6 +63,7 @@ void TimePicker::setTime(int hour, int minute, bool animated) {
     hours_.select(is24Hour_ ? hour : hour % 12, animated);
     minutes_.select(minute, animated);
     period_.select(hour / 12, animated);
+    hourTurns_ = hours_.turns();
 }
 
 void TimePicker::changed() {

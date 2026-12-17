@@ -305,7 +305,9 @@ def test_alarm_list_follows_the_service(sim):
     expect(sim, clock_draft="23:11,1,0,1,")
     shot(sim, "17_edit_sheet_12h")
     turn(sim, HOUR_12, 1)
-    expect(sim, clock_draft="12:11,1,0,1,")  # the hour wheel alone: 11 PM to 12 PM
+    expect(sim, clock_draft="00:11,1,0,1,")  # past 11 PM comes 12 AM
+    turn(sim, PERIOD_12, 1)
+    expect(sim, clock_draft="12:11,1,0,1,")
     turn(sim, PERIOD_12, -1)
     expect(sim, clock_draft="00:11,1,0,1,")
     turn(sim, MINUTE_12, -1)

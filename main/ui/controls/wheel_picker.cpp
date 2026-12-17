@@ -50,6 +50,10 @@ int WheelPicker::selected() const {
     return count_ > 0 ? static_cast<int>(floorMod(target_, count_)) : 0;
 }
 
+long WheelPicker::turns() const {
+    return count_ > 0 ? (target_ - floorMod(target_, count_)) / count_ : 0;
+}
+
 void WheelPicker::settleOn(long item, bool animated, float velocity) {
     target_ = item;
     float to = static_cast<float>(item * kRow);
@@ -87,9 +91,9 @@ void WheelPicker::select(int index, bool animated) {
 
 void WheelPicker::released(long item, float velocity) {
     if (!wraps) item = std::clamp<long>(item, 0, count_ - 1);
-    int before = selected();
+    long before = target_;
     settleOn(item, true, velocity);
-    if (selected() == before) return;
+    if (target_ == before) return;
     if (auto changed = onChange) changed(selected());
 }
 

@@ -32,6 +32,7 @@ private:
     WheelPicker minutes_;
     WheelPicker period_;
     core::Rect band_;
+    long hourTurns_ = 0;  // of the hour wheel, when the period was last set
 
     void changed();
 };

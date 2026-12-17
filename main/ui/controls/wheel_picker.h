@@ -31,8 +31,11 @@ public:
     // The item the wheel rests on, or is on its way to.
     int selected() const;
     void select(int index, bool animated = false);  // does not call onChange
+    // Times round a wrapping wheel, counted with selected(): one more each time it passes
+    // from the last item to the first, one less the other way.
+    long turns() const;
     // Called when the user's gesture settles on a different item (at release, with
-    // the item the wheel will come to rest on).
+    // the item the wheel will come to rest on), or on the same one after a whole turn.
     std::function<void(int)> onChange;
 
     bool wantsTouch() const override { return true; }

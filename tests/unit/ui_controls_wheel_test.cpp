@@ -208,6 +208,30 @@ TEST(ui_controls_time_picker_24_and_12_hour) {
     half.setTime(13, 5);
     CHECK_EQ(half.hourWheel().selected(), 1);
     CHECK_EQ(half.periodWheel().selected(), 1);
+
+    // Turning the hour past 12 goes on into the other half of the day, either way.
+    int hour = -1;
+    half.onChange = [&](int h, int) { hour = h; };
+    s.layout();
+    const int x = half.hourWheel().frame.midX();
+    auto turn = [&](int rows) {
+        s.drag(x, 125, 0, -rows * kRow);
+        s.settle();
+        return hour;
+    };
+    half.setTime(11, 5);
+    CHECK_EQ(turn(1), 12);  // 11 AM, then 12 PM
+    CHECK_EQ(turn(1), 13);
+    CHECK_EQ(turn(-2), 11);
+    CHECK_EQ(turn(-2), 9);  // not past 12
+    half.setTime(23, 5);
+    CHECK_EQ(turn(1), 0);  // 11 PM, then 12 AM
+    CHECK_EQ(turn(-1), 23);
+    // The wheel may rest on any copy of the hour when code sets it.
+    half.setTime(1, 5);
+    CHECK_EQ(turn(-2), 23);
+    for (int i = 0; i < 6; ++i) turn(2);  // a whole turn in steps
+    CHECK_EQ(hour, 11);
 }
 
 TEST(ui_controls_duration_picker_totals_its_wheels) {
