@@ -132,6 +132,45 @@ TEST(store_catalog_bounds_its_lists) {
         revoked += std::string(i == 0 ? "" : ",") + "{\"id\":\"example.old\",\"version\":\"1.0." + std::to_string(i) + "\"}";
     }
     CHECK(!store::parseCatalog(catalogWith("{\"id\":\"example.old\",\"version\":\"1.0.0\"}", revoked), catalog, error));
+
+    // kMaxCatalogApps listings as the counter's with its subtitle and details,
+    // with the id, the zh and en names and subtitles at their limits, fit in
+    // kMaxCatalogBytes with 4 KB for a revoked list; one more is refused.
+    const std::string text = fixture("details/catalog.json");
+    const size_t start = text.find("{\"id\":\"example.counter\"");
+    const size_t end = text.rfind("]}");
+    std::string listing = text.substr(start, end - start);
+    auto replace = [&](const std::string& from, const std::string& to) {
+        size_t at = listing.find(from);
+        CHECK(at != std::string::npos);
+        if (at != std::string::npos) listing.replace(at, from.size(), to);
+    };
+    auto repeat = [](const std::string& part, size_t times) {
+        std::string out;
+        for (size_t i = 0; i < times; ++i) out += part;
+        return out;
+    };
+    replace("\"zh\":\"计数器\",\"en\":\"Counter\"", "\"zh\":\"" + repeat("计", core::kMaxAppNameBytes / 3) + "\",\"en\":\"" +
+                                                    std::string(core::kMaxAppNameBytes, 'C') + "\"");
+    replace("\"zh\":\"点一下加一\",\"en\":\"Tap to count\"", "\"zh\":\"" + repeat("点", store::kMaxSubtitleBytes / 3) +
+                                                      "\",\"en\":\"" + std::string(store::kMaxSubtitleBytes, 'T') + "\"");
+    const std::string prefix(core::kMaxAppIdLength - 4, 'x');  // and four digits
+    auto withId = [&](const std::string& id) {
+        std::string one = listing;
+        one.replace(one.find("example.counter"), 15, id);
+        return one;
+    };
+    std::string apps;
+    for (size_t i = 0; i < store::kMaxCatalogApps; ++i) {
+        apps += (i == 0 ? "" : ",") + withId("example." + prefix.substr(8) + std::to_string(1000 + i));
+    }
+    const std::string full = text.substr(0, start) + apps + "]}";
+    CHECK(full.size() + 4 * 1024 <= store::kMaxCatalogBytes);
+    CHECK(store::parseCatalog(full, catalog, error));
+    CHECK_EQ(catalog.apps.size(), store::kMaxCatalogApps);
+    CHECK_EQ(catalog.apps[0].id.size(), core::kMaxAppIdLength);
+    CHECK_EQ(catalog.apps[0].subtitleEn.size(), store::kMaxSubtitleBytes);
+    CHECK(!store::parseCatalog(text.substr(0, start) + apps + "," + withId("example.one-more") + "]}", catalog, error));
 }
 
 // tests/fixtures/store/details: the same package published with the

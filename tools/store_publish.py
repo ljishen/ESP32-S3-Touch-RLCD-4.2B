@@ -348,7 +348,8 @@ def main():
     apps = [entry for entry, _ in packages]
     ids = [a["id"] for a in apps]
     check(len(ids) == len(set(ids)), "an id is given twice")
-    check(len(apps) <= cpp_constant(CATALOG, "kMaxCatalogApps"), "too many apps")
+    most_apps = cpp_constant(CATALOG, "kMaxCatalogApps")
+    check(len(apps) <= most_apps, f"{len(apps)} apps, over kMaxCatalogApps ({most_apps})")
     revoked = []
     for item in args.revoke:
         app_id, _, version = item.partition("@")
@@ -360,7 +361,8 @@ def main():
     check(0 < serial < 2**53, "the serial must be positive and below 2^53 (a JSON number the device reads exactly)")
     catalog = {"format": 1, "serial": serial, "revoked": revoked, "apps": apps}
     text = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode()
-    check(len(text) <= cpp_constant(CATALOG, "kMaxCatalogBytes"), f"the catalog is {len(text)} bytes, over kMaxCatalogBytes")
+    most_bytes = cpp_constant(CATALOG, "kMaxCatalogBytes")
+    check(len(text) <= most_bytes, f"the catalog is {len(text)} bytes, over kMaxCatalogBytes ({most_bytes})")
     signature = sign(args.key, text)  # before anything is written: no catalog.json goes out unsigned
 
     os.makedirs(args.out, exist_ok=True)
@@ -377,7 +379,8 @@ def main():
         f.write(signature)
     with open(os.path.join(args.out, "catalog.json"), "wb") as f:
         f.write(text)
-    print(f"store_publish: serial {serial}, {len(apps)} apps, {len(revoked)} revoked, in {args.out}")
+    print(f"store_publish: serial {serial}, {len(apps)} apps, {len(revoked)} revoked, "
+          f"{len(text)} of {most_bytes} catalog bytes, in {args.out}")
 
 
 if __name__ == "__main__":

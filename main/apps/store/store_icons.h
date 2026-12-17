@@ -45,7 +45,7 @@ private:
         uint8_t bits[core::kAppIconBitsBytes]{};
         gfx::Bitmap bitmap{bits, core::kAppIconSize, core::kAppIconSize};
     };
-    // All slots in one allocation of about 23 KB, which goes to PSRAM. An
+    // All slots in one allocation of about 13 KB, which goes to PSRAM. An
     // allocation under CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (2048) goes to
     // internal RAM, which is what runs out first: one per icon would take
     // about as much of it.

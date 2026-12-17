@@ -48,8 +48,19 @@
 
 namespace svc::store {
 
+// Every firmware in the field refuses a catalog over 64 KB, so the publisher
+// keeps to it however much a newer firmware would take: raising it would let
+// through catalogs that the older devices refuse whole. A listing cannot be
+// made smaller either: older firmware reads each of its files' SHA-256 as hex,
+// and four of them with their keys are about 380 bytes of each. So the count
+// of apps is what 64 KB holds, with 4 KB for the revoked list, of listings
+// whose id, zh and en names and subtitles are all at their limits, about 770
+// bytes each. Texts in more languages can still overrun it; the publisher
+// refuses the catalog by its bytes then. Firmware from before this allowed
+// 128 and takes any catalog this allows; this refuses one of 80 to 128 short
+// listings that an older publisher could have signed.
 inline constexpr size_t kMaxCatalogBytes = 64 * 1024;
-inline constexpr size_t kMaxCatalogApps = 128;
+inline constexpr size_t kMaxCatalogApps = 79;
 inline constexpr size_t kMaxRevoked = 256;
 inline constexpr int kMaxApi = 1000;  // the highest API level a listing may need
 // One line under the name in the Store's rows: about 20 CJK characters.
