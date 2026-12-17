@@ -565,7 +565,7 @@ TEST(assistant_store_list_has_the_subtitle) {
 }
 
 // A page closed while its details are on the way leaves that one fetch; the
-// page opened again asks once it has ended, not alongside it.
+// page opened again takes what it brings and queues none of its own.
 TEST(store_app_page_fetches_one_details_file_at_a_time) {
     Rig rig;
     rig.release = "details";
@@ -581,14 +581,31 @@ TEST(store_app_page_fetches_one_details_file_at_a_time) {
     host::runHeldWorker();
     rig.run(200);
     CHECK_EQ(rig.fetched(kCounterDetails), 1);
-    host::runHeldWorker();  // the open page's own, asked for once the first ended
+    CHECK(rig.header() != nullptr && rig.header()->content().status.empty());  // the open page took that one
+    rig.run(600);
+    CHECK_EQ(host::heldWorkers(), size_t{0});  // nothing queued for the closed pages, or again for the open one
+    CHECK_EQ(rig.fetched(kCounterDetails), 1);
+}
+
+// When that fetch of a closed page fails, the page open now asks for its own.
+TEST(store_app_page_fetches_its_own_details_when_an_earlier_fetch_failed) {
+    Rig rig;
+    rig.release = "details";
+    rig.open();
+    host::holdWorkers(true);
+    CHECK(rig.tap("Counter"));
+    rig.nav.pop(false);
+    rig.run(100);
+    CHECK(rig.tap("Counter"));
+    rig.replaced[kCounterDetails] = "";  // 404
+    host::runHeldWorker();
+    rig.run(200);
+    CHECK_EQ(host::heldWorkers(), size_t{1});
+    rig.replaced.erase(kCounterDetails);
+    host::runHeldWorker();
     rig.run(600);
     CHECK_EQ(rig.fetched(kCounterDetails), 2);
-    host::runHeldWorker();  // nothing else was queued for the pages closed before
-    rig.run(200);
-    CHECK_EQ(rig.fetched(kCounterDetails), 2);
-    host::holdWorkers(false);
-    CHECK(rig.header() != nullptr && rig.header()->content().status.empty());
+    CHECK(rig.header() != nullptr && rig.header()->content().description.starts_with("The smallest example app"));
 }
 
 // A press on the page's action that becomes another action before release

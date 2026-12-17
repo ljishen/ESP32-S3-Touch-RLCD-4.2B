@@ -141,10 +141,12 @@ std::string needsUpdate() { return L("需要更新系统软件", "Needs a newer 
 
 class AppPage;
 AppPage* gAppPage = nullptr;  // the one on screen, for route() and the details that come
-// A details fetch is on its way. It goes on after its page closes, so this
-// outlives the pages: opening one again and again queues no more than one
-// job behind a stalled transfer.
-bool gDetailsFetching = false;
+// Held by a details fetch on its way. It goes on after its page closes, so
+// this outlives the pages: opening one again and again queues no more than one
+// job behind a stalled transfer. The fetch's closures own the token, so it
+// also ends when they are dropped unrun, as host::reset() drops them between
+// tests.
+std::weak_ptr<void> gDetailsFetch;
 
 // One app, as the App Store shows one: the header (AppHeader) with what the
 // app is and its main action, then the installed version when it differs,
@@ -168,11 +170,13 @@ public:
         if (openable() != openable_ || sys::appsVersion() != appsSeen_ || icons().version() != iconsSeen_) reload();
         if (!listing_ || !canFetch(idle_)) return;
         icons().want(*listing_);
-        if (details_.state == Details::State::Wanted && !gDetailsFetching) {
+        if (details_.state == Details::State::Wanted && gDetailsFetch.expired()) {
             details_.state = Details::State::Fetching;
-            gDetailsFetching = true;
-            st::fetchDetails(*listing_, [id = id_, sha256 = details_.sha256](std::shared_ptr<const st::Details> details) {
-                gDetailsFetching = false;
+            auto token = std::make_shared<char>();
+            gDetailsFetch = token;
+            st::fetchDetails(*listing_, [id = id_, sha256 = details_.sha256, token = std::move(token)](
+                                            std::shared_ptr<const st::Details> details) mutable {
+                token.reset();  // before arrived(), so a page it leaves Wanted can ask
                 if (gAppPage != nullptr && gAppPage->id() == id) gAppPage->arrived(sha256, std::move(details));
             });
         }
@@ -263,8 +267,13 @@ private:
         }
     }
 
+    // The fetch may be one a page opened before this one asked for: a page
+    // still Wanted takes what it brought, unless it failed, and then asks
+    // for its own.
     void arrived(const std::array<uint8_t, 32>& sha256, std::shared_ptr<const st::Details> details) {
-        if (details_.state != Details::State::Fetching || details_.sha256 != sha256) return;
+        bool takes = details_.state == Details::State::Fetching ||
+                     (details_.state == Details::State::Wanted && details != nullptr);
+        if (!takes || details_.sha256 != sha256) return;
         details_.state = details != nullptr ? Details::State::Ready : Details::State::Failed;
         details_.data = std::move(details);
         reload();
