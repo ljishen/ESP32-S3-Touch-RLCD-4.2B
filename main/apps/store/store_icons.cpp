@@ -29,18 +29,61 @@ const gfx::Bitmap* StoreIcons::find(const svc::store::Listing& listing) const {
     return slot != nullptr && slot->state == State::Ready ? &slot->bitmap : nullptr;
 }
 
+StoreIcons::Slot* StoreIcons::freeSlot() {
+    if (slots_ == nullptr) slots_ = std::make_unique<std::array<Slot, kSlots>>();
+    // keepOnly() leaves the current catalog's icons and one on its way.
+    for (Slot& slot : *slots_) {
+        if (slot.state == State::Empty) return &slot;
+    }
+    return nullptr;
+}
+
 void StoreIcons::want(const svc::store::Listing& listing) {
     if (fetching_ || slotOf(iconHash(listing)) != nullptr) return;
-    if (slots_ == nullptr) slots_ = std::make_unique<std::array<Slot, kSlots>>();
-    for (Slot& slot : *slots_) {
-        if (slot.state != State::Empty) continue;
-        // keepOnly() leaves the current catalog's icons and one on its way.
-        slot.sha256 = iconHash(listing);
-        slot.state = State::Fetching;
-        fetching_ = true;
-        svc::store::fetchIcon(listing, [sha256 = slot.sha256](std::string file) { icons().arrived(sha256, file); });
-        return;
+    Slot* slot = freeSlot();
+    if (slot == nullptr) return;
+    slot->sha256 = iconHash(listing);
+    slot->state = State::Fetching;
+    fetching_ = true;
+    svc::store::fetchIcon(listing, [sha256 = slot->sha256](std::string file) { icons().arrived(sha256, file); });
+}
+
+void StoreIcons::wantAll(const svc::store::Catalog& catalog) {
+    if (fetching_ || catalog.icons.size == 0) return;
+    if (bundleSha256_ == catalog.icons.sha256 && bundle_ != State::Empty) return;
+    std::vector<svc::store::IconPiece> pieces;
+    pieces.reserve(catalog.apps.size());
+    for (const svc::store::Listing& listing : catalog.apps) {
+        pieces.push_back({listing.iconAt, listing.files[svc::store::kIconFile]});
     }
+    bundleSha256_ = catalog.icons.sha256;
+    bundle_ = State::Fetching;
+    fetching_ = true;
+    svc::store::fetchIcons(catalog.icons, std::move(pieces),
+                           [sha256 = bundleSha256_](std::string file, std::vector<svc::store::IconPiece> good) {
+                               icons().arrivedAll(sha256, file, good);
+                           });
+}
+
+void StoreIcons::arrivedAll(const std::array<uint8_t, 32>& sha256, const std::string& file,
+                            const std::vector<svc::store::IconPiece>& pieces) {
+    fetching_ = false;
+    if (bundleSha256_ != sha256 || bundle_ != State::Fetching) return;
+    // A failed download leaves every icon to want(), on its own.
+    bundle_ = file.empty() ? State::Failed : State::Ready;
+    bool any = false;
+    for (const svc::store::IconPiece& piece : pieces) {
+        Slot* slot = slotOf(piece.file.sha256);
+        if (slot != nullptr && slot->state != State::Failed) continue;  // here, or on its way on its own
+        if (slot == nullptr) slot = freeSlot();
+        if (slot == nullptr) break;
+        std::string_view bits = core::appIconBits(std::string_view(file).substr(piece.at, piece.file.size));
+        slot->sha256 = piece.file.sha256;
+        std::memcpy(slot->bits, bits.data(), bits.size());
+        slot->state = State::Ready;
+        any = true;
+    }
+    if (any) ++version_;
 }
 
 void StoreIcons::arrived(const std::array<uint8_t, 32>& sha256, const std::string& file) {
@@ -60,6 +103,7 @@ void StoreIcons::arrived(const std::array<uint8_t, 32>& sha256, const std::strin
 }
 
 void StoreIcons::retry() {
+    if (bundle_ == State::Failed) bundle_ = State::Empty;
     if (slots_ == nullptr) return;
     for (Slot& slot : *slots_) {
         if (slot.state == State::Failed) slot.state = State::Empty;
@@ -67,6 +111,9 @@ void StoreIcons::retry() {
 }
 
 void StoreIcons::keepOnly(const svc::store::Catalog& catalog) {
+    // An icons.bin of another catalog, on its way too: arrivedAll() then
+    // drops it, since its icons would take the slots of this catalog's.
+    if (bundleSha256_ != catalog.icons.sha256) bundle_ = State::Empty;
     if (slots_ == nullptr) return;
     for (Slot& slot : *slots_) {
         // One on its way stays until it comes, so that arrived() finds it.

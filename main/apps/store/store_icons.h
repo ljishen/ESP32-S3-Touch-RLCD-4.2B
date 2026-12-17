@@ -1,16 +1,19 @@
-// The icons of the catalog's apps, for the Store's rows: fetched as the rows
-// come on screen, by the SHA-256 the signed catalog gives icon.pbm, and kept
-// until the store has a catalog without them. UI thread only.
+// The icons of the catalog's apps, for the Store's rows: all at once from the
+// catalog's icons.bin when it has one, else each as its row comes on screen
+// (and each that icons.bin did not give), by the SHA-256 the signed catalog
+// gives icon.pbm, and kept until the store has a catalog without them. UI
+// thread only.
 #pragma once
 
 #include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "core/app_manifest.h"
 #include "gfx/canvas.h"
-#include "svc/store_catalog.h"
+#include "svc/store.h"
 
 namespace app::store {
 
@@ -26,7 +29,12 @@ public:
     // Fetches it unless it is here, on its way or failed since retry(). One
     // fetch at a time: the rest wait for a later call.
     void want(const svc::store::Listing& listing);
-    // The icons that failed are fetched again when next wanted.
+    // Fetches the catalog's icons.bin unless it has none, or it is here, on
+    // its way or failed since retry(). It takes the place of the one fetch
+    // at a time: want() waits for it, and fetches on their own the icons it
+    // did not give once it has come or failed.
+    void wantAll(const svc::store::Catalog& catalog);
+    // The icons that failed, icons.bin included, are fetched again when next wanted.
     void retry();
     // Frees the slots of icons no listing of `catalog` has. Call it after
     // the rows were built from that catalog: no row points at them then.
@@ -52,9 +60,15 @@ private:
     std::unique_ptr<std::array<Slot, kSlots>> slots_;
     bool fetching_ = false;
     uint32_t version_ = 0;
+    // The last icons.bin wanted, by its SHA-256: Empty, Fetching, Ready or Failed.
+    std::array<uint8_t, 32> bundleSha256_{};
+    State bundle_ = State::Empty;
 
     Slot* slotOf(const std::array<uint8_t, 32>& sha256) const;
+    Slot* freeSlot();
     void arrived(const std::array<uint8_t, 32>& sha256, const std::string& file);
+    void arrivedAll(const std::array<uint8_t, 32>& sha256, const std::string& file,
+                    const std::vector<svc::store::IconPiece>& pieces);
 };
 
 // The one the Store's screens share. It outlives them, as a fetch may end

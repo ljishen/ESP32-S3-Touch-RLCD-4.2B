@@ -2,6 +2,7 @@
 // writes it). Parsing and checking only; the store fetches it.
 //
 //   catalog.json  {"format": 1, "serial": N, "revoked": [{"id", "version"}],
+//                  "icons": {"size", "sha256"},
 //                  "apps": [{"id", "version", "api", "name": {...},
 //                            "subtitle": {...},
 //                            "files": {"manifest.json": {"size", "sha256"},
@@ -9,7 +10,7 @@
 //                            "extras": {"details.json": {"size", "sha256"}}}]}
 //   catalog.sig   ECDSA P-256 over the exact bytes of catalog.json, r then s
 //
-// subtitle and extras are optional, and the format stays 1: firmware from
+// icons, subtitle and extras are optional, and the format stays 1: firmware from
 // before them reads the keys it knows and passes over the rest. A file that is
 // not part of the package goes under extras, never under files, which that
 // firmware refuses unless it has exactly the three of kPackageFiles, and with
@@ -24,6 +25,14 @@
 //   <id>-<version>-shot-<n>.pbm  screenshot n (from 1): a binary PBM (P4) of
 //                  kScreenshotWidth x kScreenshotHeight, the panel's size;
 //                  fetched only while the page's preview shows
+//
+//   icons.bin     the apps' icon.pbm files end to end, in the order of
+//                  "apps" in catalog.json: the Store's list fetches it once in
+//                  place of every icon on its own. The listings' icon.pbm sizes
+//                  give where each starts; when they do not add up to its
+//                  size, or "icons" is out of shape, it is passed over and
+//                  each icon fetched on its own. Each piece is checked against
+//                  its listing's SHA-256 as well.
 //
 // The screenshots are listed in details.json, not in the catalog: the catalog
 // is fetched whole on every check, and the details' SHA-256 in it covers them
@@ -86,7 +95,9 @@ inline constexpr std::array<PackageFile, 3> kPackageFiles = {{
     {"icon.pbm", core::kMaxAppIconBytes},
     {"app.wasm", core::kMaxAppModuleBytes},
 }};
-inline constexpr size_t kIconFile = 1;  // the Store's rows fetch it alone
+inline constexpr size_t kIconFile = 1;  // the Store's rows fetch it alone, or in icons.bin
+inline constexpr char kIconsFile[] = "icons.bin";
+inline constexpr size_t kMaxIconsBytes = kMaxCatalogApps * core::kMaxAppIconBytes;
 static_assert(std::string_view(kPackageFiles[kIconFile].name) == "icon.pbm");
 
 struct FileRef {
@@ -104,11 +115,13 @@ struct Listing {
     std::string subtitleEn;
     std::array<FileRef, kPackageFiles.size()> files;  // as kPackageFiles
     FileRef details;                                    // size 0 when there is none
+    uint32_t iconAt = 0;                                // where its icon.pbm starts in icons.bin
     uint32_t bytes() const;                             // all its package files
 };
 
 struct Catalog {
     int64_t serial = 0;
+    FileRef icons;              // icons.bin; size 0 when there is none
     std::vector<Listing> apps;  // by id
     std::vector<std::pair<std::string, std::string>> revoked;  // id, version
 

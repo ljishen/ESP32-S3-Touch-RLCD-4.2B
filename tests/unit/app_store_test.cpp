@@ -378,6 +378,81 @@ TEST(store_icons_fetch_one_at_a_time_and_stay_in_place) {
     CHECK_EQ(rig.requests.size(), size_t{2});
 }
 
+// With icons.bin in the catalog the list fetches it once, and each row takes
+// its own icon from it; no icon is fetched on its own.
+TEST(store_app_rows_take_their_icons_from_icons_bin) {
+    Rig rig;
+    rig.release = "icons";
+    rig.open();
+    const std::string notesIcon = "example.notes-1.0.0-icon.pbm";
+    for (const auto& [title, file] : {std::pair<std::string, std::string>{"Counter", "files/" + std::string(kCounterIcon)},
+                                      {"Notes", "icons/" + notesIcon}}) {
+        const ui::Row* row = rig.row(title);
+        CHECK(row != nullptr && row->icon != nullptr);
+        if (row == nullptr || row->icon == nullptr) continue;
+        std::string pbm = fixture(file);
+        std::string_view bits = core::appIconBits(pbm);
+        bool same = std::memcmp(row->icon->data, bits.data(), bits.size()) == 0;
+        CHECK(same);
+    }
+    CHECK(rig.row("Counter") != nullptr && rig.row("Notes") != nullptr &&
+          rig.row("Counter")->icon != rig.row("Notes")->icon);
+    CHECK_EQ(rig.fetched("icons.bin"), 1);
+    CHECK_EQ(rig.fetched(kCounterIcon), 0);
+    CHECK_EQ(rig.fetched(notesIcon), 0);
+
+    // Opened again, the list has them all and fetches nothing.
+    CHECK(rig.tap("Counter"));
+    rig.nav.pop(false);
+    rig.run(1000);
+    CHECK_EQ(rig.fetched("icons.bin"), 1);
+}
+
+// An icons.bin that does not match the catalog gives no icon: each row
+// fetches its own, as with a catalog without icons.bin.
+TEST(store_app_rows_fetch_each_icon_when_icons_bin_fails) {
+    Rig rig;
+    rig.release = "icons";
+    std::string bundle = fixture("icons/icons.bin");
+    bundle[bundle.size() / 2] ^= 1;
+    rig.replaced["icons.bin"] = bundle;
+    rig.open();
+    rig.run(1000);
+    CHECK_EQ(rig.fetched("icons.bin"), 1);
+    CHECK_EQ(rig.fetched(kCounterIcon), 1);
+    CHECK_EQ(rig.fetched("example.notes-1.0.0-icon.pbm"), 1);
+    CHECK(rig.row("Counter") != nullptr && rig.row("Counter")->icon != nullptr);
+    CHECK(rig.row("Notes") != nullptr && rig.row("Notes")->icon != nullptr);
+}
+
+// An icons.bin that comes after the store has moved to another catalog gives
+// no icon, since they would take the slots of the new catalog's; the next
+// wantAll() fetches it again.
+TEST(store_icons_drop_an_icons_bin_of_a_catalog_gone) {
+    Rig rig;
+    rig.release = "icons";
+    rig.run(2000);  // joined
+    st::Catalog catalog;
+    std::string error;
+    CHECK(st::parseCatalog(fixture("icons/catalog.json"), catalog, error));
+    if (catalog.apps.empty()) return;
+    app::store::StoreIcons& icons = app::store::icons();
+    host::holdWorkers(true);
+    icons.wantAll(catalog);
+    icons.keepOnly({});
+    host::runHeldWorker();
+    host::holdWorkers(false);
+    rig.run(100);
+    CHECK_EQ(rig.fetched("icons.bin"), 1);
+    CHECK(icons.find(catalog.apps[0]) == nullptr);
+
+    icons.keepOnly(catalog);
+    icons.wantAll(catalog);
+    rig.run(100);
+    CHECK_EQ(rig.fetched("icons.bin"), 2);
+    CHECK(icons.find(catalog.apps[0]) != nullptr && icons.find(catalog.apps[1]) != nullptr);
+}
+
 // With a catalog that gives them, a row's second line is the subtitle, and the
 // app's page shows its facts and, fetched as the page opens, what is new and
 // the description. They are fetched again each time it opens.

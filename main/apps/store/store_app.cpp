@@ -514,8 +514,10 @@ public:
         StoreScreen::tick(nowMs);
         // A local glyph is the app table's, freed when the table is rebuilt.
         if (sys::appsVersion() != appsSeen_ || icons().version() != iconsSeen_) reload();
-        // Only the rows on screen fetch their icons, and only when canFetch().
+        // The catalog's icons.bin first; then only the rows on screen fetch
+        // their icons that it did not give, and only when canFetch().
         if (!canFetch(idle_)) return;
+        icons().wantAll(catalog_);
         int top = scroll().toScreen({0, 0}).y, bottom = top + scroll().frame.h;
         for (const auto& [row, listing] : listed_) {
             if (row >= list().rowCount()) continue;

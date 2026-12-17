@@ -173,6 +173,43 @@ TEST(store_catalog_bounds_its_lists) {
     CHECK(!store::parseCatalog(text.substr(0, start) + apps + "," + withId("example.one-more") + "]}", catalog, error));
 }
 
+// tests/fixtures/store/icons: sdk/examples/counter and a notes package with
+// an icon of its own (serial 5000), with icons.bin: the catalog says where
+// each icon starts in it, in the order of its "apps".
+TEST(store_catalog_reads_where_each_icon_is_in_icons_bin) {
+    store::Catalog catalog;
+    std::string error;
+    const std::string text = fixture("icons/catalog.json");
+    CHECK(store::verifySignature(text, fixture("icons/catalog.sig")));
+    CHECK(store::parseCatalog(text, catalog, error));
+    const std::string bundle = fixture("icons/icons.bin");
+    CHECK_EQ(catalog.icons.size, static_cast<uint32_t>(bundle.size()));
+    const store::Listing* counter = catalog.find("example.counter");
+    const store::Listing* notes = catalog.find("example.notes");
+    CHECK(counter != nullptr && notes != nullptr);
+    if (counter == nullptr || notes == nullptr) return;
+    CHECK_EQ(counter->iconAt, uint32_t{0});
+    CHECK_EQ(notes->iconAt, counter->files[store::kIconFile].size);
+    CHECK(bundle.substr(notes->iconAt) == fixture("icons/example.notes-1.0.0-icon.pbm"));
+
+    // An icons.bin whose size is not the icons', or out of shape, is passed
+    // over: the catalog stands, without it.
+    std::string wrong = text;
+    wrong.replace(wrong.find("\"size\":258"), 10, "\"size\":257");
+    CHECK(store::parseCatalog(wrong, catalog, error));
+    CHECK_EQ(catalog.apps.size(), size_t{2});
+    CHECK_EQ(catalog.icons.size, uint32_t{0});
+    wrong = text;
+    size_t at = wrong.find("\"icons\":{");
+    wrong.replace(wrong.find("\"sha256\":\"", at) + 10, 4, "zzzz");
+    CHECK(store::parseCatalog(wrong, catalog, error));
+    CHECK_EQ(catalog.apps.size(), size_t{2});
+    CHECK_EQ(catalog.icons.size, uint32_t{0});
+    // A catalog without it gives none.
+    CHECK(store::parseCatalog(fixture("catalog.json"), catalog, error));
+    CHECK_EQ(catalog.icons.size, uint32_t{0});
+}
+
 // tests/fixtures/store/details: the same package published with the
 // sdk/examples/counter/store.json beside it (serial 3000): a subtitle in the
 // listing and details.json under its extras.

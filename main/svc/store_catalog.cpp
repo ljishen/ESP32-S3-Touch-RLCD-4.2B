@@ -155,15 +155,22 @@ bool parseCatalog(std::string_view text, Catalog& out, std::string& error) {
         }
         out.revoked.emplace_back(id, version);
     }
+    // Only a shortcut for the icons: one out of shape is passed over, and the
+    // list fetches each on its own, rather than the whole catalog refused.
+    if (!readFile(catalog["icons"], kMaxIconsBytes, out.icons)) out.icons = {};
+    uint32_t iconAt = 0;  // in the order of "apps", before they are sorted
     for (const core::Json& item : apps.items()) {
         Listing listing;
         if (!readListing(item, listing, error)) return false;
+        listing.iconAt = iconAt;
+        iconAt += listing.files[kIconFile].size;
         if (out.find(listing.id) != nullptr) {
             error = listing.id + " is listed twice";
             return false;
         }
         out.apps.push_back(std::move(listing));
     }
+    if (out.icons.size != iconAt) out.icons = {};
     std::sort(out.apps.begin(), out.apps.end(), [](const Listing& a, const Listing& b) { return a.id < b.id; });
     return true;
 }

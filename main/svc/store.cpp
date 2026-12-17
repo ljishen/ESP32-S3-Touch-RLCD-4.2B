@@ -385,19 +385,24 @@ Failure runRemove(const std::string& id) {
 // set after a cancelled one until the next starts.
 const std::atomic<bool> kNoCancel{false};
 
-// A file the catalog lists for `listing`, in one attempt: a Store row shows an
+// A release asset the catalog lists as `file`, in one attempt: a Store row shows an
 // outline until its icon comes, and asks again when the Store is opened again;
 // an app's page asks for its details each time it opens. Empty when it failed
 // or is not the catalog's. `reserve` bytes are taken up front, so that a block
 // that must go to PSRAM is never first a smaller one in internal RAM.
-std::string runFile(const Listing& listing, const char* name, const FileRef& file, size_t reserve = 0) {
-    std::string url = std::string(kReleaseUrl) + listing.id + "-" + listing.version + "-" + name;
+std::string runAsset(const std::string& asset, const FileRef& file, size_t reserve = 0) {
+    std::string url = kReleaseUrl + asset;
     std::string body;
     body.reserve(reserve);
     if (fetch(url, file.size, file.size, body, {}, 0, kNoCancel) != Failure::None) return {};
     core::Sha256 sha;
     sha.update(body.data(), body.size());
     return sha.finish() == file.sha256 ? std::move(body) : std::string{};
+}
+
+// One of the files published for `listing`, as runAsset fetches it.
+std::string runFile(const Listing& listing, const char* name, const FileRef& file, size_t reserve = 0) {
+    return runAsset(listing.id + "-" + listing.version + "-" + name, file, reserve);
 }
 
 bool start(Phase phase, std::string id, std::function<Failure()> work) {
@@ -498,6 +503,23 @@ void fetchIcon(const Listing& listing, std::function<void(std::string)> done) {
     hal::worker([listing, done = std::move(done)]() mutable {
         std::string file = runFile(listing, kPackageFiles[kIconFile].name, listing.files[kIconFile]);
         sys::post([file = std::move(file), done = std::move(done)] { done(file); });
+    });
+}
+
+void fetchIcons(const FileRef& file, std::vector<IconPiece> pieces,
+                std::function<void(std::string, std::vector<IconPiece>)> done) {
+    hal::worker([file, pieces = std::move(pieces), done = std::move(done)]() mutable {
+        std::string bundle = runAsset(kIconsFile, file);
+        std::erase_if(pieces, [&](const IconPiece& piece) {
+            if (piece.at > bundle.size() || bundle.size() - piece.at < piece.file.size) return true;
+            std::string_view icon = std::string_view(bundle).substr(piece.at, piece.file.size);
+            core::Sha256 sha;
+            sha.update(icon.data(), icon.size());
+            return sha.finish() != piece.file.sha256 || core::appIconBits(icon).empty();
+        });
+        sys::post([bundle = std::move(bundle), pieces = std::move(pieces), done = std::move(done)]() mutable {
+            done(std::move(bundle), std::move(pieces));
+        });
     });
 }
 

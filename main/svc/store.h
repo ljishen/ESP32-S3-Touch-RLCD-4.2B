@@ -95,6 +95,18 @@ bool remove(const std::string& id);   // and what it saved (svc/appdata.h)
 // included) and then for at most a connection's timeout. It is no operation:
 // one running neither waits for it nor cancels it.
 void fetchIcon(const Listing& listing, std::function<void(std::string)> done);
+// An icon in icons.bin: where it starts (Listing::iconAt) and its icon.pbm.
+struct IconPiece {
+    uint32_t at = 0;
+    FileRef file;
+};
+// The catalog's icons.bin, `file` as the catalog gives it, fetched and
+// checked as fetchIcon fetches an icon. `done` gets the file (empty when that
+// failed) and those of `pieces` whose bytes in it are their size and SHA-256
+// and a 30 x 30 PBM: checked on the worker, as hashing every icon took about
+// 24 ms of the UI thread's 31 ms frame for 79 of them on the board.
+void fetchIcons(const FileRef& file, std::vector<IconPiece> pieces,
+                std::function<void(std::string, std::vector<IconPiece>)> done);
 // The listing's details.json, fetched, checked and parsed as fetchIcon fetches
 // an icon; null when that failed or the listing has none.
 void fetchDetails(const Listing& listing, std::function<void(std::shared_ptr<const Details>)> done);

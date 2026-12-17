@@ -22,6 +22,10 @@ The output directory gets:
     catalog.json                  what the store offers; an app's subtitle is in it
     catalog.sig                   ECDSA P-256 over the exact bytes of catalog.json:
                                   r then s, 32 bytes each (not DER)
+    icons.bin                     every app's icon.pbm end to end, in the order of
+                                  the catalog's apps, which the Store's list fetches
+                                  at once; the catalog gives its size and SHA-256
+                                  as "icons"
     <id>-<version>-<file>         each package file, named so all fit in one flat
                                   release (GitHub release assets have no folders)
     <id>-<version>-details.json   the description, what is new and the screenshots'
@@ -106,6 +110,7 @@ FILES = {"manifest.json": cpp_constant(MANIFEST, "kMaxAppManifestBytes"),
          "app.wasm": cpp_constant(MANIFEST, "kMaxAppModuleBytes"),
          "icon.pbm": cpp_constant(MANIFEST, "kMaxAppIconBytes")}
 DETAILS = "details.json"  # kDetailsFile
+ICONS = "icons.bin"  # kIconsFile
 SHOTS = {"most": cpp_constant(CATALOG, "kMaxScreenshots"),
          "width": cpp_constant(CATALOG, "kScreenshotWidth"),
          "height": cpp_constant(CATALOG, "kScreenshotHeight"),
@@ -331,7 +336,7 @@ def package(directory):
 
 def output_name(name):
     """Whether `name` is a file this script writes."""
-    return (name in ("catalog.json", "catalog.sig") or any(name.endswith("-" + f) for f in [*FILES, DETAILS])
+    return (name in ("catalog.json", "catalog.sig", ICONS) or any(name.endswith("-" + f) for f in [*FILES, DETAILS])
             or SHOT_NAME.fullmatch(name) is not None)
 
 
@@ -360,6 +365,10 @@ def main():
     serial = int(time.time()) if args.serial is None else args.serial
     check(0 < serial < 2**53, "the serial must be positive and below 2^53 (a JSON number the device reads exactly)")
     catalog = {"format": 1, "serial": serial, "revoked": revoked, "apps": apps}
+    # The firmware finds each icon by the sizes of the ones before it in "apps".
+    icons = b"".join(files["icon.pbm"] for _, files in packages)
+    if icons:
+        catalog["icons"] = ref(icons)
     text = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode()
     most_bytes = cpp_constant(CATALOG, "kMaxCatalogBytes")
     check(len(text) <= most_bytes, f"the catalog is {len(text)} bytes, over kMaxCatalogBytes ({most_bytes})")
@@ -375,6 +384,9 @@ def main():
         for name, data in files.items():
             with open(os.path.join(args.out, f"{entry['id']}-{entry['version']}-{name}"), "wb") as f:
                 f.write(data)
+    if icons:
+        with open(os.path.join(args.out, ICONS), "wb") as f:
+            f.write(icons)
     with open(os.path.join(args.out, "catalog.sig"), "wb") as f:
         f.write(signature)
     with open(os.path.join(args.out, "catalog.json"), "wb") as f:
