@@ -1,8 +1,10 @@
 // Home: pages of grid icons, the page dots under them and the dock.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <mutex>
 
+#include "core/collation.h"
 #include "gfx/typography.h"
 #include "hal/storage.h"
 #include "svc/clock.h"
@@ -191,14 +193,81 @@ void HomeIcons::touch(const ui::TouchEvent& e) {
     invalidate();
 }
 
+// --- All Apps ------------------------------------------------------------------------
+
+struct HomeAllApps::List {
+    ui::ScrollView scroll;
+    ui::ListView list;
+    Title title;
+};
+
+HomeAllApps::HomeAllApps() = default;
+HomeAllApps::~HomeAllApps() = default;
+
+void HomeAllApps::setLive(bool live) {
+    if (live == (list_ != nullptr)) return;
+    if (!live) {
+        list_.reset();
+        return;
+    }
+    list_ = std::make_unique<List>();
+    add(&list_->scroll);
+    ui::ListView& list = list_->list;
+    list.attach(list_->scroll);
+    // Clear of the home indicator at the end of the list.
+    list.setBottomPadding(m::kListBottomPadding + kAppInsetBottom);
+    list.setHeader(&list_->title, [](int) { return m::kLargeTitleHeight; });
+    list.builder = [](ui::ListBuilder& b) {
+        struct Named {
+            const AppInfo* app;
+            std::vector<uint32_t> key;
+        };
+        std::vector<Named> named;
+        for (const AppInfo& app : apps()) named.push_back({&app, core::collation::key(app.name())});
+        // Two apps of one name keep the table's order.
+        std::stable_sort(named.begin(), named.end(), [](const Named& a, const Named& b) { return a.key < b.key; });
+        b.section();
+        for (const Named& n : named) {
+            b.row({.icon = n.app->glyph,
+                   .appIcon = true,
+                   .title = n.app->name(),
+                   // Copied: opening the app may rebuild the list.
+                   .onTap = [id = std::string(n.app->id)] { openApp(id.c_str()); }});
+        }
+    };
+    setNeedsLayout();
+}
+
+void HomeAllApps::Title::draw(gfx::Canvas& c) {
+    c.drawTextBox({m::kLargeTitleX, m::kLargeTitleTop, frame.w - 2 * m::kLargeTitleX, gfx::type::largeTitle.lineHeight},
+                  L("全部应用", "All Apps"), gfx::type::largeTitle);
+}
+
+void HomeAllApps::reload() {
+    if (list_ != nullptr) list_->list.reload();
+}
+
+void HomeAllApps::layout() {
+    if (list_ != nullptr) list_->scroll.frame = {0, m::kStatusBarHeight, frame.w, frame.h - m::kStatusBarHeight};
+}
+
+void HomeAllApps::tick(uint32_t) {
+    if (core::Language language = core::language(); language != language_) {
+        language_ = language;
+        reload();
+    }
+}
+
 // --- Home ----------------------------------------------------------------------------
 
 HomeView::HomeView() : ui::View({0, 0, m::kScreenWidth, m::kScreenHeight}) {
-    // Down to the dock, under the dots: a second-row label's touch target reaches past them.
-    pager_.frame = {0, 0, m::kScreenWidth, m::kDockY};
+    // The full height, for All Apps; the grid pages end at the dock, which is above them.
+    pager_.frame = bounds();
     pager_.paging = true;
     pager_.showsIndicator = false;
     pager_.onPageChanged = [this](int page) { dots_.setCurrent(page); };
+    pager_.onScroll = [this](int offset) { slide(offset); };
+    pager_.content().add(&allApps_);
     dots_.frame = {0, m::kHomeDotsY, m::kScreenWidth, m::kPageDot + 4};
     dock_.frame = {0, m::kDockY, m::kScreenWidth, m::kDockHeight};
     dock_.showsLabels(false);
@@ -210,6 +279,8 @@ HomeView::HomeView() : ui::View({0, 0, m::kScreenWidth, m::kScreenHeight}) {
 }
 
 void HomeView::reload() {
+    bool onAllApps = !pages_.empty() && showsAllApps();
+    int shown = pager_.page();
     if (layout_.reconcile(apps())) saveLayout(layout_.json());
     int count = std::max(1, layout_.pageCount());
     while (static_cast<int>(pages_.size()) < count) {
@@ -231,16 +302,24 @@ void HomeView::reload() {
         pages_[p]->frame = {p * m::kScreenWidth, 0, m::kScreenWidth, m::kDockY};
         pages_[p]->set(std::move(icons));
     }
+    allApps_.frame = {count * m::kScreenWidth, 0, m::kScreenWidth, m::kScreenHeight};
+    allApps_.reload();
     std::vector<HomeIcons::Placed> docked;
     for (const AppInfo& app : apps()) {
         if (app.dock) docked.push_back({&app, dockSlotRect(static_cast<int>(docked.size()))});
     }
     dock_.set(std::move(docked));
-    pager_.setContentLength(count * m::kScreenWidth);
-    dots_.setCount(count);
-    dots_.hidden = count < 2;
-    if (pager_.page() >= count) pager_.setPage(count - 1, false);
+    pager_.setContentLength((count + 1) * m::kScreenWidth);
+    dots_.setCount(count + 1);
+    // All Apps stays the last page when grid pages come or go; from a grid page
+    // that went, Home shows the last one left.
+    if (onAllApps) {
+        pager_.setPage(count, false);
+    } else if (shown >= count) {
+        pager_.setPage(count - 1, false);
+    }
     dots_.setCurrent(pager_.page());
+    slide(pager_.offset());
     invalidate();
 }
 
@@ -249,11 +328,30 @@ int HomeView::page() const {
 }
 
 int HomeView::pageCount() const {
-    return pager_.pageCount();
+    return static_cast<int>(pages_.size());
+}
+
+// From the last grid page to All Apps, the dock and the dots go down off the screen
+// with the page.
+void HomeView::slide(int offset) {
+    int from = (pageCount() - 1) * m::kScreenWidth;
+    float t = std::clamp(static_cast<float>(offset - from) / m::kScreenWidth, 0.0f, 1.0f);
+    allApps_.setLive(t > 0 && !hidden);
+    slide_ = static_cast<int>(std::lround(t * (m::kScreenHeight - m::kHomeDotsY)));
+    dots_.frame.y = m::kHomeDotsY + slide_;
+    dock_.frame.y = m::kDockY + slide_;
+    invalidate();
+}
+
+void HomeView::setHidden(bool hide) {
+    if (hide == hidden) return;
+    hidden = hide;
+    slide(pager_.offset());
 }
 
 core::Rect HomeView::iconRect(const AppInfo& app) const {
-    if (app.dock) {
+    // On All Apps the dock has slid away: the zoom comes from the middle, as below.
+    if (app.dock && !showsAllApps()) {
         int slot = 0;
         for (const AppInfo& other : apps()) {
             if (&other == &app) break;
@@ -277,7 +375,7 @@ void HomeView::tick(uint32_t) {
 }
 
 void HomeView::draw(gfx::Canvas& c) {
-    c.strokeRoundRect(dockRect(), m::kDockRadius);
+    c.strokeRoundRect(dockRect().offset(0, slide_), m::kDockRadius);
 }
 
 }  // namespace sys::shell

@@ -217,7 +217,7 @@ void Shell::syncScene() {
     bool lifted = lift_.value() != 0 || lifting_;  // off the screen by some way, either way
     bool covered = setup_ != nullptr || (locked_ && !lifted);
     bool appShows = front_ == Front::App && nav_ != nullptr;
-    home_.hidden = covered || (appShows && !zooming_);
+    home_.setHidden(covered || (appShows && !zooming_));
     // While the app is the scene, Home is only a backdrop under its card: a tap must not reach its icons.
     home_.enabled = !appShows;
     appLayer_.hidden = covered || nav_ == nullptr || (!appShows && !zooming_);
@@ -776,7 +776,8 @@ void Shell::describe(console::Fields& f) {
     f.flag("standbyDots", standby_.dotsVisible());
     f.flag("standbyShown", !standby_.hidden);
     f.number("homePage", home_.page());
-    f.number("homePages", home_.pageCount());
+    f.number("homePages", home_.pageCount());  // grid pages; All Apps comes after them
+    f.flag("homeAllApps", home_.showsAllApps());
     f.number("standbyTop", standby_.frame.y);  // 0 covering, below 0 lifted away, above 0 rising from below
     f.text("standbyStatus", standby_.model().statusIcon);
     f.flag("statusBar", !statusBar_.hidden);

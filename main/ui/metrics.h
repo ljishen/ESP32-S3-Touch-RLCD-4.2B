@@ -27,6 +27,7 @@ inline constexpr int kNavItemGap = 6;          // between right bar items
 inline constexpr int kLargeTitleX = 14;
 // Height the large title occupies at the top of the scroll content.
 inline constexpr int kLargeTitleHeight = 40;
+inline constexpr int kLargeTitleTop = 3;  // its line box, down from the top of that space
 
 inline constexpr int kRowHeight = 40;
 inline constexpr int kRowInset = 14;

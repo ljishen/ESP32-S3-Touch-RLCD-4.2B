@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/l10n.h"
 #include "gfx/canvas.h"
 #include "svc/alarms.h"
 #include "svc/assistant.h"
@@ -19,6 +20,7 @@
 #include "sys/shell/shell.h"
 #include "ui/animation.h"
 #include "ui/controls/button.h"
+#include "ui/controls/list_view.h"
 #include "ui/controls/progress.h"
 #include "ui/controls/slider.h"
 #include "ui/nav_stack.h"
@@ -119,8 +121,33 @@ private:
     ui::PressHighlight press_;
 };
 
+// Home's last page: every app, built-in and installed, dock included, in a list
+// by name (core/collation.h) under a large title. A tap opens the app.
+class HomeAllApps : public ui::View {
+public:
+    HomeAllApps();
+    ~HomeAllApps() override;
+    // The list exists only while the page is on screen, not under an app: its rows
+    // are small blocks, which go to internal RAM, one per app.
+    void setLive(bool live);
+    // After the app table or the language changed.
+    void reload();
+    void layout() override;
+    void tick(uint32_t nowMs) override;
+
+private:
+    class Title : public ui::View {
+    public:
+        void draw(gfx::Canvas& c) override;
+    };
+    struct List;
+    std::unique_ptr<List> list_;
+    core::Language language_ = core::language();
+};
+
 // Pages of 4 x 2 grid icons, laid out by app id (HomeLayout, kept in /data/home.json),
-// the page dots under them and the fixed dock.
+// then All Apps; the page dots under them and the fixed dock, which slide down out
+// of the way as All Apps comes in.
 class HomeView : public ui::View {
 public:
     HomeView();
@@ -131,17 +158,24 @@ public:
     // icon when it is in the dock or on the page showing, else the middle of the screen.
     core::Rect iconRect(const AppInfo& app) const;
     int page() const;
-    int pageCount() const;
+    int pageCount() const;  // grid pages, All Apps not counted
+    bool showsAllApps() const { return page() == pageCount(); }
+    // Set instead of `hidden`: All Apps lets its list go while Home is hidden.
+    void setHidden(bool hide);
     void tick(uint32_t nowMs) override;
     void draw(gfx::Canvas& c) override;
 
 private:
     ui::ScrollView pager_{ui::ScrollView::Axis::Horizontal};
     std::vector<std::unique_ptr<HomeIcons>> pages_;
+    HomeAllApps allApps_;
     ui::PageDots dots_;
     HomeIcons dock_;
     HomeLayout layout_;
+    int slide_ = 0;  // how far the dock and the dots have slid down for All Apps
     uint32_t minute_ = 0;
+
+    void slide(int offset);
 };
 
 // --- StandBy ----------------------------------------------------------------------

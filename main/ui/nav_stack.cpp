@@ -15,7 +15,6 @@ namespace {
 constexpr int kCollapseOffset = 28;
 constexpr uint32_t kBarTitleMs = 160;
 constexpr int kBarTitleRise = 12;      // px the bar title travels as it appears
-constexpr int kLargeTitleTop = 3;      // large title line box below the bar
 constexpr int kTextItemPadding = 6;    // around a text bar item
 
 }  // namespace
@@ -326,7 +325,7 @@ void NavStack::drawChrome(gfx::Canvas& c, Screen& s, core::Rect visible) {
         c.save();
         c.clip(content);
         int x = metrics::kLargeTitleX;
-        c.drawTextBox({x, content.y + kLargeTitleTop - s.scrollOffset(), frame.w - 2 * x,
+        c.drawTextBox({x, content.y + metrics::kLargeTitleTop - s.scrollOffset(), frame.w - 2 * x,
                        gfx::type::largeTitle.lineHeight},
                       s.title, gfx::type::largeTitle);
         c.restore();

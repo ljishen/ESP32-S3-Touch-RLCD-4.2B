@@ -133,6 +133,30 @@ def test_home(sim):
     shot(sim, "02_counter")
 
 
+def test_all_apps(sim):
+    # Installed apps are in All Apps too, by name: 计数器 (ji shu qi) comes first,
+    # before 计算器 (ji suan qi). All Apps is the page after the two grid pages.
+    sim.request("home")
+    sim.advance(600)
+    for _ in range(2):
+        sim.swipe(320, 120, 80, 120, 200)
+        sim.advance(600)
+    expect(sim, homeAllApps=True, homePage=2)
+    shot(sim, "03_all_apps")
+    sim.tap(200, 20 + 40 + 8 + 28)
+    sim.advance(600)
+    expect(sim, scene="app", app=COUNTER_ID)
+    # The scenarios after this one tap the first page's icons.
+    sim.request("home")
+    sim.advance(600)
+    for _ in range(2):
+        sim.swipe(80, 120, 320, 120, 200)
+        sim.advance(600)
+    expect(sim, homePage=0)
+    sim.tap(*COUNTER_ICON)
+    sim.advance(600)
+
+
 def test_count(sim):
     assert rows(sim) == {"计数": "0", "加一": "", "清零": "", "加倍": "[off]", "详情": ""}, rows(sim)
     for _ in range(3):
@@ -283,6 +307,17 @@ def test_rescan(sim, storage):
     sim.request("rescan")
     expect(sim, homePages=2)
     assert home_json(storage)["pages"][1] == ["test.zz2"], home_json(storage)
+    # The page showing goes: Home shows the last grid page left, not All Apps after it.
+    sim.swipe(320, 120, 80, 120, 200)
+    sim.advance(600)
+    expect(sim, homePage=1, homeAllApps=False)
+    shutil.rmtree(os.path.join(storage, "data", "apps", "test.zz2"))
+    sim.request("rescan")
+    sim.advance(600)
+    expect(sim, homePages=1, homePage=0, homeAllApps=False)
+    add_copy(storage, "test.zz2", {"en": "Two"})
+    sim.request("rescan")
+    expect(sim, homePages=2)
     assert opens(sim, "test.zz2")
     sim.advance(600)
     # Updated while open to another module: it goes on running the old version,
@@ -359,7 +394,7 @@ def main():
         os.remove(old)
     os.makedirs(SHOTS, exist_ok=True)
     storage = tempfile.mkdtemp(prefix="installed-ui-")
-    tests = [test_second_page, test_home, test_count, test_idle_draws_nothing, test_push_and_pop, test_survives_leaving,
+    tests = [test_second_page, test_home, test_all_apps, test_count, test_idle_draws_nothing, test_push_and_pop, test_survives_leaving,
              test_english_and_dark, test_app_that_hangs_is_quit, test_app_that_pushes_too_deep_is_quit,
              test_broken_package_is_left_out, test_rescan, test_replaced_package_is_freed]
     try:

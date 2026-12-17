@@ -24,6 +24,9 @@ SHOTS = os.path.join(ROOT, "build", "host", "shots", "shell")
 GRID = {"calendar": (62, 61), "photos": (154, 61), "home": (246, 61), "calculator": (338, 61)}
 DOCK = {"clock": (62, 248), "weather": (154, 248), "music": (246, 248), "settings": (338, 248)}
 ICONS = {**GRID, **DOCK}
+# All Apps: the centre of its list's row `i` (56 px rows under a 40 px title, from y = 20).
+def all_apps_row(i):
+    return (200, 20 + 40 + 8 + 28 + 56 * i)
 # StandBy, widgets page.
 WEATHER_WIDGET = (344, 94)
 INDOOR_WIDGET = (344, 222)
@@ -257,6 +260,60 @@ def test_home_and_apps(sim):
         sim.key("home")
         sim.tap(*point)
         expect(sim, scene="app", app=name)
+
+
+def test_home_all_apps(sim):
+    sim.request("set autolock 0")
+    sim.request("home")
+    sim.advance(600)
+    expect(sim, homePages=1, homePage=0, homeAllApps=False)
+    # The page after the last grid page; the dock and the dots slide away with it.
+    sim.swipe(320, 120, 80, 120, 200)
+    sim.advance(600)
+    expect(sim, homePage=1, homeAllApps=True)
+    shot(sim, "all_apps")
+    # By pinyin: 计算器 (ji suan), 家居 (jia ju), 日历 (ri li), 商店 ...; the dock's apps too.
+    sim.tap(*all_apps_row(2))
+    sim.advance(600)
+    expect(sim, scene="app", app="calendar")
+    sim.key("home")
+    sim.advance(600)
+    expect(sim, scene="home", homeAllApps=True)
+    # Where Settings sits in the dock, All Apps has a row of its list: 商店.
+    sim.tap(*DOCK["settings"])
+    sim.advance(600)
+    expect(sim, scene="app", app="store")
+    sim.key("home")
+    sim.advance(600)
+    # A dock app opened from All Apps zooms from the middle, not from the dock gone below.
+    sim.drag(200, 250, 200, 194)  # one row up: 设置, below 商店, comes into view
+    sim.advance(600)
+    record(sim, "all_apps_open_dock_app", 300)
+    sim.tap(*all_apps_row(3))
+    sim.advance(600)
+    expect(sim, scene="app", app="settings")
+    sim.key("home")
+    sim.advance(600)
+    sim.swipe(200, 250, 200, 60, 120)  # to the end of the list
+    sim.advance(1500)
+    shot(sim, "all_apps_end")
+    assert_idle(sim, "All Apps")
+    # Back on the grid, the dock is back.
+    sim.swipe(80, 120, 320, 120, 200)
+    sim.advance(600)
+    expect(sim, homePage=0, homeAllApps=False)
+    sim.tap(*DOCK["settings"])
+    expect(sim, scene="app", app="settings")
+    # In English the list is by the English names: Calculator, Calendar, Clock, Home ...
+    sim.request("set language en")
+    sim.key("home")
+    sim.advance(600)
+    sim.swipe(320, 120, 80, 120, 200)
+    sim.advance(600)
+    shot(sim, "all_apps_en")
+    sim.tap(*all_apps_row(2))
+    sim.advance(600)
+    expect(sim, scene="app", app="clock")
 
 
 def test_home_gesture(sim):
@@ -1049,6 +1106,7 @@ TESTS = [
     (test_standby_status_line, ()),
     (test_standby_low_battery, ()),
     (test_home_and_apps, ()),
+    (test_home_all_apps, ()),
     (test_home_gesture, ()),
     (test_standby_caught, ()),
     (test_tap_while_opening, ()),
