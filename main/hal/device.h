@@ -42,6 +42,9 @@ Heap heap();
 // A large buffer that lives as long as the program: PSRAM on the board, so it
 // never takes internal RAM. Null when there is no room.
 void* allocLarge(size_t bytes);
+// A small buffer that a device's DMA reaches: internal RAM on the board, so for a short
+// time only. Null when there is no room; std::free gives it back.
+void* allocDma(size_t bytes);
 [[noreturn]] void reboot();
 const char* version();        // e.g. "v1.0.0"
 const char* buildDate();      // "YYYY-MM-DD"

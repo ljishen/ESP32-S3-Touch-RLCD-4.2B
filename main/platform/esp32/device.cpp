@@ -240,6 +240,8 @@ Heap heap() {
     return {heap_caps_get_free_size(MALLOC_CAP_INTERNAL)};
 }
 
+void* allocDma(size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL); }
+
 void* allocLarge(size_t bytes) {
     return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
 }

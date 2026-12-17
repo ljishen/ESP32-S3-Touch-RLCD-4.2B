@@ -281,6 +281,8 @@ Heap heap() {
     return {200 * 1024};
 }
 
+void* allocDma(size_t bytes) { return std::malloc(bytes); }
+
 void* allocLarge(size_t bytes) {
     return std::malloc(bytes);
 }
