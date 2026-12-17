@@ -62,6 +62,7 @@ public:
     const char* foreground() const { return !locked_ && front_ == Front::App && app_ != nullptr ? app_->id : ""; }
     ui::ModalHost& modals() { return modals_; }
     const shell::HomeLayout& homeLayout() const { return home_.layout(); }
+    void onHomeLayoutChanged(std::function<void()> changed) { home_.onLayoutChanged = std::move(changed); }
     void setChromeHidden(bool hidden);
     void noteActivity() { lastInput_ = hal::millis(); }
 
@@ -193,6 +194,7 @@ Shell::Shell() : ui::View(kScreen), language_(core::language()) {
         bannerDue_ = true;
         syncScene();
     };
+    home_.onEditingChanged = [this] { syncScene(); };
     edges_.canBegin = [this](Edge edge) { return canBegin(edge); };
     edges_.onPan = [this](const EdgePan& pan) { onPan(pan); };
     ui::setFeedbackHandler([](ui::Feedback kind) {
@@ -224,7 +226,7 @@ void Shell::syncScene() {
     appLayer_.stage.hidden = zooming_;
     bool chrome = !covered && !zooming_ && !(appShows && chromeHidden_);
     // A banner takes the status bar's place: half-covered indicators at its ends are noise.
-    statusBar_.hidden = !chrome || banner_.showing();
+    statusBar_.hidden = !chrome || banner_.showing() || (atHome() && home_.editing());
     indicator_.hidden = !chrome;
     modals_.hidden = covered;
     standby_.hidden = setup_ != nullptr || (!locked_ && std::fabs(lift_.value()) >= 1);
@@ -302,6 +304,7 @@ void Shell::startZoom(core::Rect from, core::Rect to, float speed) {
 bool Shell::open(const AppInfo& app, const char* route) {
     if (setup_ != nullptr) return false;
     cc_.close();
+    home_.endEditing();
     bool fromHome = atHome();
     core::Rect from = zooming_ ? cardRect() : home_.iconRect(app);
     if (app_ != &app) launch(app);
@@ -364,6 +367,7 @@ void Shell::lock(float speed) {
     if (locked_ || setup_ != nullptr) return;
     locked_ = true;
     lifting_ = false;
+    home_.endEditing();
     if (!raising_ && lift_.value() <= -1) lift_.set(1);
     raising_ = false;
     cc_.close();
@@ -491,6 +495,10 @@ bool Shell::canBegin(Edge edge) {
                 lifting_ = true;
                 lift_.stop();
                 liftBase_ = std::clamp(lift_.value(), 0.0f, 1.0f);
+            } else if (atHome() && home_.editing()) {
+                // The home gesture ends editing, and does no more.
+                home_.endEditing();
+                return false;
             } else if (atHome()) {
                 // Caught sinking, it goes on from where it is; still lifting away
                 // after an unlock, it is gone and a new one rises.
@@ -638,6 +646,8 @@ void Shell::onButton(const hal::buttons::Event& event) {
         assistant_.dismiss();
     } else if (cc_.isOpen()) {
         cc_.close();
+    } else if (atHome() && home_.editing()) {
+        home_.endEditing();
     } else if (atHome()) {
         lock();
     } else {
@@ -778,6 +788,7 @@ void Shell::describe(console::Fields& f) {
     f.number("homePage", home_.page());
     f.number("homePages", home_.pageCount());  // grid pages; All Apps comes after them
     f.flag("homeAllApps", home_.showsAllApps());
+    f.flag("homeEditing", home_.editing());
     f.number("standbyTop", standby_.frame.y);  // 0 covering, below 0 lifted away, above 0 rising from below
     f.text("standbyStatus", standby_.model().statusIcon);
     f.flag("statusBar", !statusBar_.hidden);
@@ -865,6 +876,8 @@ void create() {
     sys::setTouchFilter([](const hal::touch::Sample& sample) { return gShell->filterTouch(sample); });
     sys::setButtonHandler([](const hal::buttons::Event& event) { gShell->onButton(event); });
     offerScreens();
+    // The assistant lists installed apps in Home's order.
+    instance.onHomeLayoutChanged(offerScreens);
     sys::onAppsChanged([] {
         gShell->appsChanged();
         offerScreens();

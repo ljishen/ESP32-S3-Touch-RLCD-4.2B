@@ -65,6 +65,24 @@ bool HomeLayout::reconcile(const std::vector<AppInfo>& table) {
     return changed;
 }
 
+bool HomeLayout::move(std::string_view id, int page, int slot) {
+    int from = 0, at = 0;
+    if (!find(id, from, at)) return false;
+    std::string moved = std::move(pages_[from][at]);
+    pages_[from].erase(pages_[from].begin() + at);
+    page = std::clamp(page, 0, static_cast<int>(pages_.size()));
+    if (page == static_cast<int>(pages_.size())) pages_.emplace_back();
+    slot = std::clamp(slot, 0, static_cast<int>(pages_[page].size()));
+    pages_[page].insert(pages_[page].begin() + slot, std::move(moved));
+    for (size_t p = page; static_cast<int>(pages_[p].size()) > kSlots; ++p) {
+        if (p + 1 == pages_.size()) pages_.emplace_back();
+        pages_[p + 1].insert(pages_[p + 1].begin(), std::move(pages_[p].back()));
+        pages_[p].pop_back();
+    }
+    std::erase_if(pages_, [](const Page& p) { return p.empty(); });
+    return true;
+}
+
 bool HomeLayout::find(std::string_view id, int& page, int& slot) const {
     for (size_t p = 0; p < pages_.size(); ++p) {
         auto at = std::find(pages_[p].begin(), pages_[p].end(), id);

@@ -10,9 +10,11 @@ shell's fields in `state`, and writes captures to build/host/shots/shell/.
 
 The simulator boots at 21:41:00 local time and has run 3 s when a test starts.
 """
+import json
 import os
 import shutil
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -24,6 +26,12 @@ SHOTS = os.path.join(ROOT, "build", "host", "shots", "shell")
 GRID = {"calendar": (62, 61), "photos": (154, 61), "home": (246, 61), "calculator": (338, 61)}
 DOCK = {"clock": (62, 248), "weather": (154, 248), "music": (246, 248), "settings": (338, 248)}
 ICONS = {**GRID, **DOCK}
+# The grid's first place.
+SLOT0 = GRID["calendar"]
+# Editing Home: Done, in the status bar's place at the top right.
+DONE = (356, 18)
+# The editing test keeps /data here, to read home.json.
+EDIT_STORAGE = tempfile.mkdtemp(prefix="shell-edit-")
 # All Apps: the centre of its list's row `i` (56 px rows under a 40 px title, from y = 20).
 def all_apps_row(i):
     return (200, 20 + 40 + 8 + 28 + 56 * i)
@@ -314,6 +322,164 @@ def test_home_all_apps(sim):
     sim.tap(*all_apps_row(2))
     sim.advance(600)
     expect(sim, scene="app", app="clock")
+
+
+def home_json():
+    with open(os.path.join(EDIT_STORAGE, "data", "home.json")) as f:
+        return json.load(f)["pages"]
+
+
+def drag_icon(sim, start, points):
+    """Picks up the icon at `start` (Home editing) and drags it through `points`,
+    each a point and how long the finger rests there."""
+    sim.touch("down", *start)
+    sim.advance(60)
+    x, y = start
+    for (tx, ty), rest in points:
+        for i in range(1, 11):
+            sim.touch("move", x + (tx - x) * i // 10, y + (ty - y) * i // 10)
+            sim.advance(20)
+        x, y = tx, ty
+        sim.advance(rest)
+    sim.touch("up", x, y)
+    sim.advance(500)
+
+
+def test_home_edit(sim):
+    sim.request("set autolock 0")
+    sim.request("home")
+    sim.advance(600)
+    # A long press edits: the icons wobble, Done takes the status bar's place.
+    sim.hold(*GRID["calendar"], 700)
+    expect(sim, scene="home", homeEditing=True, statusBar=False)
+    shot(sim, "edit")
+    sim.perf(reset=True)
+    sim.advance(1000)
+    assert 6 <= frames(sim) <= 10, f"{frames(sim)} frames a second of wobble"
+    # A tap on an icon opens nothing while editing.
+    sim.tap(*GRID["home"])
+    expect(sim, scene="home", homeEditing=True)
+
+    # Dragged within the page, the others make room.
+    drag_icon(sim, GRID["calendar"], [(GRID["home"], 100)])
+    assert home_json() == [["photos", "home", "calendar", "calculator", "store"]], home_json()
+    # Held at the right side, the pages turn to the empty one editing adds:
+    # Photos, first now, goes there.
+    sim.touch("down", *SLOT0)
+    sim.advance(60)
+    for x in range(62, 396, 16):
+        sim.touch("move", x, 80)
+        sim.advance(20)
+    sim.advance(800)
+    expect(sim, homePage=1, homePages=1)
+    sim.touch("move", 200, 80)
+    sim.advance(100)
+    shot(sim, "edit_dragging")
+    sim.touch("up", 200, 80)
+    sim.advance(600)
+    expect(sim, homePage=1, homePages=2, homeEditing=True)
+    assert home_json() == [["home", "calendar", "calculator", "store"], ["photos"]], home_json()
+
+    # Alone on its page, dragged to the next (empty) one: its old page goes, and
+    # Home shows the page it is on, which the next drag aims at.
+    sim.touch("down", *SLOT0)
+    sim.advance(60)
+    for x in range(62, 396, 16):
+        sim.touch("move", x, 80)
+        sim.advance(20)
+    sim.advance(800)
+    expect(sim, homePage=2)
+    sim.touch("up", 395, 80)
+    sim.advance(600)
+    expect(sim, homePage=1, homePages=2)
+    # Held at the left side for one turn, it reaches the first page and goes in
+    # first there; then back, alone on the next page.
+    drag_icon(sim, SLOT0, [((10, 80), 800)])
+    assert home_json() == [["photos", "home", "calendar", "calculator", "store"]], home_json()
+    expect(sim, homePage=0, homePages=1)
+    drag_icon(sim, SLOT0, [((392, 80), 800)])
+    assert home_json() == [["home", "calendar", "calculator", "store"], ["photos"]], home_json()
+    expect(sim, homePage=1)
+    # The last icon of a page dragged to the front.
+    sim.swipe(80, 160, 320, 160, 200)
+    sim.advance(600)
+    expect(sim, homePage=0)
+    drag_icon(sim, (338, 61), [(SLOT0, 100)])
+    assert home_json() == [["store", "home", "calendar", "calculator"], ["photos"]], home_json()
+    drag_icon(sim, SLOT0, [((338, 61), 100)])
+    assert home_json() == [["home", "calendar", "calculator", "store"], ["photos"]], home_json()
+    # Done on the empty page editing added leaves Home on the last grid page.
+    sim.swipe(320, 160, 80, 160, 200)
+    sim.advance(600)
+    sim.swipe(320, 160, 80, 160, 200)
+    sim.advance(600)
+    expect(sim, homePage=2)
+    sim.tap(*DONE)
+    sim.advance(400)
+    expect(sim, homeEditing=False, homePage=1, homeAllApps=False)
+    sim.hold(*SLOT0, 700)
+
+    # Done ends editing; icons open their apps again.
+    sim.tap(*DONE)
+    expect(sim, homeEditing=False, statusBar=True, homePages=2)
+    sim.tap(*SLOT0)  # on the second page
+    expect(sim, scene="app", app="photos")
+    sim.key("home")
+    sim.advance(600)
+
+    # The dock's icons do not move, but a long press there edits too; the Home
+    # button ends it and stays at Home.
+    sim.hold(*DOCK["clock"], 700)
+    expect(sim, homeEditing=True)
+    sim.key("home")
+    expect(sim, scene="home", homeEditing=False)
+    # So does the home gesture, without raising StandBy.
+    sim.hold(*SLOT0, 700)
+    swipe_home(sim)
+    sim.advance(600)
+    expect(sim, scene="home", homeEditing=False, standbyTop=-300)
+    # And a tap off the icons.
+    sim.hold(*SLOT0, 700)
+    sim.tap(200, 160)
+    expect(sim, scene="home", homeEditing=False)
+    # The finger that started editing, still down when it ends, opens nothing.
+    sim.touch("down", *SLOT0)
+    sim.advance(700)
+    expect(sim, homeEditing=True)
+    sim.key("home")
+    sim.touch("up", *SLOT0)
+    sim.advance(400)
+    expect(sim, scene="home", homeEditing=False)
+    # A press not yet long when Home is covered (here, locked) starts nothing.
+    sim.touch("down", *SLOT0)
+    sim.advance(200)
+    sim.key("home")
+    sim.advance(700)
+    expect(sim, scene="standby", homeEditing=False)
+    sim.touch("up", *SLOT0)
+    sim.advance(400)
+    swipe_home(sim)
+    sim.advance(600)
+    expect(sim, scene="home", homeEditing=False)
+    # A tap on the empty page editing added ends editing; Home shows the last grid page.
+    sim.hold(*SLOT0, 700)
+    for _ in range(2):
+        sim.swipe(320, 160, 80, 160, 200)
+        sim.advance(600)
+    expect(sim, homePage=2, homeEditing=True)
+    sim.tap(200, 160)
+    sim.advance(400)
+    expect(sim, homeEditing=False, homePage=1, homePages=2)
+    # A drag that has not let go is put back when editing ends under it.
+    sim.hold(*SLOT0, 700)
+    sim.touch("down", *SLOT0)
+    sim.touch("move", 120, 120)
+    sim.advance(100)
+    sim.key("home")
+    sim.touch("up", 120, 120)
+    sim.advance(400)
+    expect(sim, homeEditing=False)
+    assert home_json() == [["home", "calendar", "calculator", "store"], ["photos"]], home_json()
 
 
 def test_home_gesture(sim):
@@ -1107,6 +1273,7 @@ TESTS = [
     (test_standby_low_battery, ()),
     (test_home_and_apps, ()),
     (test_home_all_apps, ()),
+    (test_home_edit, ("--storage", EDIT_STORAGE)),
     (test_home_gesture, ()),
     (test_standby_caught, ()),
     (test_tap_while_opening, ()),

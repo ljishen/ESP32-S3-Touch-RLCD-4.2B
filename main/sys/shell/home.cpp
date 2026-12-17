@@ -10,9 +10,11 @@
 #include "svc/clock.h"
 #include "sys/runtime.h"
 #include "sys/shell/parts.h"
+#include "sys/ui_loop.h"
 #include "ui/controls/control_metrics.h"
 #include "ui/controls/draw_util.h"
 #include "ui/metrics.h"
+#include "ui/motion.h"
 
 namespace sys {
 
@@ -44,6 +46,12 @@ constexpr const char* kLayoutNewFile = "/data/home.json.new";
 // 166 packages (a directory, manifest.json and icon.pbm each), and their ids (32
 // bytes at most) take under 6 KB in home.json.
 constexpr size_t kMaxLayoutBytes = 8 * 1024;
+
+// Editing.
+constexpr uint32_t kJiggleMs = 125;   // a step of the icons' wobble
+constexpr int kDoneY = 4;             // Done, in the status bar's place
+constexpr int kEdgeTurnPx = 24;       // a dragged icon this near a side turns the page
+constexpr uint32_t kEdgeTurnMs = 600; // after waiting there this long
 
 // A checker in the icon's shape: OR-ed over a pressed icon it greys the glyph and
 // leaves the paper around the squircle alone.
@@ -142,21 +150,66 @@ void saveLayout(std::string text) {
 
 // --- Icons ---------------------------------------------------------------------------
 
+HomeIcons::~HomeIcons() {
+    sys::cancel(hold_);
+}
+
 void HomeIcons::set(std::vector<Placed> icons) {
+    if (dragging_) {
+        // Home places the icons around the drag; the touch goes on.
+        icons_ = std::move(icons);
+        invalidate();
+        return;
+    }
+    const AppInfo* pressed = pressed_ >= 0 ? icons_[pressed_].app : nullptr;
     icons_ = std::move(icons);
+    invalidate();
+    if (held_) {
+        // Editing began under the touch, which goes on: it stays on its icon.
+        auto at = std::find_if(icons_.begin(), icons_.end(), [&](const Placed& p) { return p.app == pressed; });
+        pressed_ = at != icons_.end() ? static_cast<int>(at - icons_.begin()) : -1;
+        return;
+    }
     pressed_ = -1;
     press_.cancel();
+    cancelHold();
+}
+
+void HomeIcons::setEditing(bool editing) {
+    editing_ = editing;
+    press_.cancel();
+    if (!editing) forgetTouch();
     invalidate();
 }
 
+void HomeIcons::forgetTouch() {
+    held_ = dragging_ = false;
+    pressed_ = -1;
+    press_.cancel();
+    cancelHold();
+    invalidate();
+}
+
+void HomeIcons::cancelHold() {
+    sys::cancel(hold_);
+    hold_ = 0;
+}
+
 void HomeIcons::draw(gfx::Canvas& c) {
+    // A pixel's wobble, round a small square.
+    static constexpr core::Point kWobble[] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
     for (size_t i = 0; i < icons_.size(); ++i) {
         const Placed& icon = icons_[i];
-        drawAppIcon(c, icon.rect, *icon.app);
-        if (static_cast<int>(i) == pressed_ && press_.active()) c.drawBitmap(pressMask().asBitmap(), icon.rect.x, icon.rect.y);
+        core::Rect rect = icon.rect;
+        if (editing_ && movable_) {
+            core::Point d = kWobble[(static_cast<size_t>(jiggle_) + i) % 4];
+            rect = rect.offset(d.x, d.y);
+        }
+        drawAppIcon(c, rect, *icon.app);
+        if (static_cast<int>(i) == pressed_ && press_.active()) c.drawBitmap(pressMask().asBitmap(), rect.x, rect.y);
         if (!labels_) continue;
-        int slack = (m::kHomeColumnPitch - icon.rect.w) / 2;
-        c.drawTextBox({icon.rect.x - slack, icon.rect.bottom() + m::kAppLabelGap, m::kHomeColumnPitch,
+        int slack = (m::kHomeColumnPitch - rect.w) / 2;
+        c.drawTextBox({rect.x - slack, rect.bottom() + m::kAppLabelGap, m::kHomeColumnPitch,
                        gfx::type::caption.lineHeight},
                       icon.app->name(), gfx::type::caption, gfx::Align::Center);
     }
@@ -173,22 +226,74 @@ void HomeIcons::touch(const ui::TouchEvent& e) {
     using Phase = ui::TouchEvent::Phase;
     if (e.phase == Phase::Down) {
         pressed_ = -1;
+        held_ = dragging_ = false;
         for (size_t i = 0; i < icons_.size(); ++i) {
             if (target(i).contains(e.pos)) pressed_ = static_cast<int>(i);
         }
-        if (pressed_ >= 0) press_.press();
-    } else if (pressed_ < 0) {
+        emptyDown_ = editing_ && pressed_ < 0;
+        if (pressed_ >= 0 && !editing_) {
+            press_.press();
+            hold_ = sys::after(ui::motion::kLongPressMs, [this] {
+                hold_ = 0;
+                held_ = true;
+                press_.cancel();
+                invalidate();
+                owner_.held();  // editing from now on: setEditing has been called
+            });
+        }
+        invalidate();
         return;
-    } else if (e.phase == Phase::Cancel || !target(static_cast<size_t>(pressed_)).inset(-m::kPressSlop).contains(e.pos)) {
+    }
+    if (emptyDown_) {
+        // A tap off the icons ends editing; a slide there is the pager's.
+        if (e.phase == Phase::Up && std::abs(e.delta().x) < ui::motion::kTouchSlop &&
+            std::abs(e.delta().y) < ui::motion::kTouchSlop) {
+            emptyDown_ = false;
+            owner_.tappedEmpty();  // may delete this page (the one editing added)
+            return;
+        }
+        if (e.phase != Phase::Move) emptyDown_ = false;
+        return;
+    }
+    if (dragging_) {
+        if (e.phase != Phase::Move) {
+            dragging_ = held_ = false;
+            pressed_ = -1;
+        }
+        owner_.drag(e.phase, *dragged_, {}, toScreen(e.pos));
+        return;
+    }
+    if (pressed_ < 0) return;
+    if (editing_) {
+        bool moved = std::abs(e.delta().x) >= ui::motion::kTouchSlop || std::abs(e.delta().y) >= ui::motion::kTouchSlop;
+        if (e.phase == Phase::Move && moved && movable_) {
+            dragging_ = true;
+            dragged_ = icons_[pressed_].app;
+            core::Rect rect = icons_[pressed_].rect;
+            core::Point origin = toScreen({rect.x, rect.y});
+            owner_.drag(Phase::Down, *dragged_, {origin.x, origin.y, rect.w, rect.h}, toScreen(e.start));
+            owner_.drag(Phase::Move, *dragged_, {}, toScreen(e.pos));
+        } else if (e.phase != Phase::Move) {
+            pressed_ = -1;  // a tap on an icon while editing does nothing
+            held_ = false;
+        }
+        return;
+    }
+    if (e.phase == Phase::Cancel || !target(static_cast<size_t>(pressed_)).inset(-m::kPressSlop).contains(e.pos)) {
         press_.cancel();
+        cancelHold();
         pressed_ = -1;
     } else if (e.phase == Phase::Up) {
         press_.release();
+        cancelHold();
         ui::feedback(ui::Feedback::Tap);
         // Copied: opening the app may rebuild the icons.
         std::string id = icons_[pressed_].app->id;
         pressed_ = -1;
         openApp(id.c_str());
+    } else if (e.phase == Phase::Move && (std::abs(e.delta().x) >= ui::motion::kTouchSlop ||
+                                          std::abs(e.delta().y) >= ui::motion::kTouchSlop)) {
+        cancelHold();  // moving on is not a long press
     }
     invalidate();
 }
@@ -260,20 +365,26 @@ void HomeAllApps::tick(uint32_t) {
 
 // --- Home ----------------------------------------------------------------------------
 
-HomeView::HomeView() : ui::View({0, 0, m::kScreenWidth, m::kScreenHeight}) {
+HomeView::HomeView() : ui::View({0, 0, m::kScreenWidth, m::kScreenHeight}), done_(L("完成", "Done")) {
     // The full height, for All Apps; the grid pages end at the dock, which is above them.
     pager_.frame = bounds();
     pager_.paging = true;
     pager_.showsIndicator = false;
-    pager_.onPageChanged = [this](int page) { dots_.setCurrent(page); };
+    pager_.onPageChanged = [this](int page) {
+        dots_.setCurrent(page);
+        if (dragged_ != nullptr) aim();
+    };
     pager_.onScroll = [this](int offset) { slide(offset); };
     pager_.content().add(&allApps_);
     dots_.frame = {0, m::kHomeDotsY, m::kScreenWidth, m::kPageDot + 4};
     dock_.frame = {0, m::kDockY, m::kScreenWidth, m::kDockHeight};
     dock_.showsLabels(false);
+    done_.hidden = true;
+    done_.onTap = [this] { endEditing(); };
     add(&pager_);
     add(&dots_);
     add(&dock_);
+    add(&done_);
     layout_.parse(readLayout());
     reload();
 }
@@ -282,26 +393,26 @@ void HomeView::reload() {
     bool onAllApps = !pages_.empty() && showsAllApps();
     int shown = pager_.page();
     if (layout_.reconcile(apps())) saveLayout(layout_.json());
-    int count = std::max(1, layout_.pageCount());
+    if (dragged_ != nullptr && findApp(dragged_->id) != dragged_) {
+        // The table was rebuilt under the drag: the app went, or is another row now.
+        dragged_ = nullptr;
+        sys::cancelTouch();
+    }
+    int grid = std::max(1, layout_.pageCount());
+    // Editing adds an empty page to drag an icon to.
+    int count = grid + (editing_ ? 1 : 0);
     while (static_cast<int>(pages_.size()) < count) {
-        pages_.push_back(std::make_unique<HomeIcons>());
+        pages_.push_back(std::make_unique<HomeIcons>(static_cast<HomeIcons::Owner&>(*this), true));
+        pages_.back()->setEditing(editing_);
         pager_.content().add(pages_.back().get());
     }
     while (static_cast<int>(pages_.size()) > count) {
         pages_.back()->removeFromParent();
         pages_.pop_back();
     }
-    for (int p = 0; p < count; ++p) {
-        std::vector<HomeIcons::Placed> icons;
-        if (p < layout_.pageCount()) {
-            const HomeLayout::Page& ids = layout_.pages()[p];
-            for (size_t slot = 0; slot < ids.size(); ++slot) {
-                if (const AppInfo* app = findApp(ids[slot].c_str())) icons.push_back({app, slotRect(static_cast<int>(slot))});
-            }
-        }
-        pages_[p]->frame = {p * m::kScreenWidth, 0, m::kScreenWidth, m::kDockY};
-        pages_[p]->set(std::move(icons));
-    }
+    for (int p = 0; p < count; ++p) pages_[p]->frame = {p * m::kScreenWidth, 0, m::kScreenWidth, m::kDockY};
+    place();
+    allApps_.hidden = editing_;
     allApps_.frame = {count * m::kScreenWidth, 0, m::kScreenWidth, m::kScreenHeight};
     allApps_.reload();
     std::vector<HomeIcons::Placed> docked;
@@ -309,12 +420,13 @@ void HomeView::reload() {
         if (app.dock) docked.push_back({&app, dockSlotRect(static_cast<int>(docked.size()))});
     }
     dock_.set(std::move(docked));
-    pager_.setContentLength((count + 1) * m::kScreenWidth);
-    dots_.setCount(count + 1);
+    int pages = count + (editing_ ? 0 : 1);
+    pager_.setContentLength(pages * m::kScreenWidth);
+    dots_.setCount(pages);
     // All Apps stays the last page when grid pages come or go; from a grid page
     // that went, Home shows the last one left.
     if (onAllApps) {
-        pager_.setPage(count, false);
+        pager_.setPage(grid, false);
     } else if (shown >= count) {
         pager_.setPage(count - 1, false);
     }
@@ -323,24 +435,188 @@ void HomeView::reload() {
     invalidate();
 }
 
+// Each page's icons as the layout has them; while an icon is dragged, without it,
+// and with a gap where it would drop (a full page's last icon is then off it).
+void HomeView::place() {
+    for (size_t p = 0; p < pages_.size(); ++p) {
+        std::vector<const AppInfo*> ids;
+        if (p < layout_.pages().size()) {
+            for (const std::string& id : layout_.pages()[p]) {
+                const AppInfo* app = findApp(id.c_str());
+                if (app != nullptr && app != dragged_) ids.push_back(app);
+            }
+        }
+        if (dragged_ != nullptr && static_cast<int>(p) == dropPage_) {
+            ids.insert(ids.begin() + std::min(static_cast<size_t>(dropSlot_), ids.size()), nullptr);
+        }
+        std::vector<HomeIcons::Placed> icons;
+        for (size_t slot = 0; slot < ids.size() && static_cast<int>(slot) < HomeLayout::kSlots; ++slot) {
+            if (ids[slot] != nullptr) icons.push_back({ids[slot], slotRect(static_cast<int>(slot))});
+        }
+        pages_[p]->set(std::move(icons));
+    }
+}
+
 int HomeView::page() const {
     return pager_.page();
 }
 
 int HomeView::pageCount() const {
-    return static_cast<int>(pages_.size());
+    return std::max(1, layout_.pageCount());
 }
 
 // From the last grid page to All Apps, the dock and the dots go down off the screen
 // with the page.
 void HomeView::slide(int offset) {
     int from = (pageCount() - 1) * m::kScreenWidth;
-    float t = std::clamp(static_cast<float>(offset - from) / m::kScreenWidth, 0.0f, 1.0f);
+    float t = editing_ ? 0 : std::clamp(static_cast<float>(offset - from) / m::kScreenWidth, 0.0f, 1.0f);
     allApps_.setLive(t > 0 && !hidden);
     slide_ = static_cast<int>(std::lround(t * (m::kScreenHeight - m::kHomeDotsY)));
     dots_.frame.y = m::kHomeDotsY + slide_;
     dock_.frame.y = m::kDockY + slide_;
     invalidate();
+}
+
+// --- Editing -------------------------------------------------------------------------
+
+void HomeView::beginEditing() {
+    if (editing_) return;
+    editing_ = true;
+    done_.title = L("完成", "Done");
+    done_.frame.w = done_.preferredWidth();
+    done_.frame.h = m::kRowButtonHeight;
+    done_.frame.x = m::kScreenWidth - m::kScreenMargin - done_.frame.w;
+    done_.frame.y = kDoneY;
+    done_.hidden = false;
+    for (auto& page : pages_) page->setEditing(true);
+    dock_.setEditing(true);
+    jiggle_ = 0;
+    jiggleTimer_ = sys::every(kJiggleMs, [this] {
+        ++jiggle_;
+        for (auto& page : pages_) page->setJiggle(jiggle_);
+        invalidate();
+    });
+    reload();
+    if (onEditingChanged) onEditingChanged();
+}
+
+void HomeView::endEditing() {
+    if (!editing_) {
+        // Its hold timer would start editing under what covers Home.
+        for (auto& page : pages_) page->forgetTouch();
+        dock_.forgetTouch();
+        return;
+    }
+    if (dragged_ != nullptr) sys::cancelTouch();  // the icon goes back to its place
+    dragged_ = nullptr;
+    // From the empty page editing added, to the last grid page (not All Apps after it).
+    if (pager_.page() >= pageCount()) pager_.setPage(pageCount() - 1, false);
+    editing_ = false;
+    done_.hidden = true;
+    sys::cancel(jiggleTimer_);
+    sys::cancel(edgeTimer_);
+    jiggleTimer_ = edgeTimer_ = 0;
+    edge_ = 0;
+    for (auto& page : pages_) page->setEditing(false);
+    dock_.setEditing(false);
+    reload();
+    if (onEditingChanged) onEditingChanged();
+}
+
+void HomeView::held() {
+    ui::feedback(ui::Feedback::Toggle);
+    beginEditing();
+}
+
+void HomeView::tappedEmpty() {
+    endEditing();
+}
+
+void HomeView::drag(ui::TouchEvent::Phase phase, const AppInfo& app, core::Rect icon, core::Point finger) {
+    using Phase = ui::TouchEvent::Phase;
+    if (!editing_) return;
+    finger_ = finger;
+    switch (phase) {
+        case Phase::Down:
+            dragged_ = &app;
+            grab_ = {finger.x - icon.x, finger.y - icon.y};
+            if (!layout_.find(app.id, dropPage_, dropSlot_)) dragged_ = nullptr;
+            place();
+            break;
+        case Phase::Move:
+            if (dragged_ == nullptr) return;
+            aim();
+            break;
+        case Phase::Up:
+            if (dragged_ == nullptr) break;
+            if (layout_.move(dragged_->id, dropPage_, dropSlot_)) {
+                std::string id = dragged_->id;
+                dragged_ = nullptr;
+                saveLayout(layout_.json());
+                reload();
+                // Pages left empty went: show the page the icon is on now.
+                int page = 0, slot = 0;
+                if (layout_.find(id, page, slot)) {
+                    pager_.setPage(page, false);
+                    dots_.setCurrent(page);
+                }
+                if (onLayoutChanged) onLayoutChanged();
+            }
+            [[fallthrough]];
+        case Phase::Cancel:
+            dragged_ = nullptr;
+            sys::cancel(edgeTimer_);
+            edgeTimer_ = 0;
+            edge_ = 0;
+            place();
+            break;
+    }
+    invalidate();
+}
+
+// The slot under the finger, on the page showing (or turning to: the dots have
+// it), among the icons there.
+void HomeView::aim() {
+    int page = dots_.current();
+    int column = std::clamp((finger_.x - (m::kHomeFirstX - (m::kHomeColumnPitch - m::kAppIconSize) / 2)) /
+                                m::kHomeColumnPitch,
+                            0, HomeLayout::kColumns - 1);
+    int row = std::clamp((finger_.y - (m::kHomeFirstY - (m::kHomeRowPitch - m::kAppIconSize) / 2)) / m::kHomeRowPitch,
+                         0, HomeLayout::kRows - 1);
+    int others = 0;
+    if (page < layout_.pageCount()) {
+        for (const std::string& id : layout_.pages()[page]) others += id != dragged_->id ? 1 : 0;
+    }
+    int slot = std::min(row * HomeLayout::kColumns + column, std::min(others, HomeLayout::kSlots - 1));
+    if (page != dropPage_ || slot != dropSlot_) {
+        dropPage_ = page;
+        dropSlot_ = slot;
+        place();
+    }
+    // Held at a side, the pages turn that way.
+    int edge = finger_.x < kEdgeTurnPx ? -1 : finger_.x >= m::kScreenWidth - kEdgeTurnPx ? 1 : 0;
+    if (edge != edge_) {
+        edge_ = edge;
+        sys::cancel(edgeTimer_);
+        edgeTimer_ = edge != 0 ? sys::after(kEdgeTurnMs, [this] { turnAtEdge(); }) : 0;
+    }
+}
+
+void HomeView::turnAtEdge() {
+    edgeTimer_ = 0;
+    int next = std::clamp(dots_.current() + edge_, 0, static_cast<int>(pages_.size()) - 1);
+    if (dragged_ == nullptr || next == dots_.current()) return;
+    pager_.setPage(next);
+    dots_.setCurrent(next);
+    aim();
+    // Still there, it turns again.
+    edgeTimer_ = sys::after(kEdgeTurnMs, [this] { turnAtEdge(); });
+}
+
+void HomeView::drawOverlay(gfx::Canvas& c) {
+    if (dragged_ == nullptr) return;
+    core::Rect rect{finger_.x - grab_.x, finger_.y - grab_.y, m::kAppIconSize, m::kAppIconSize};
+    drawAppIcon(c, rect, *dragged_);
 }
 
 void HomeView::setHidden(bool hide) {

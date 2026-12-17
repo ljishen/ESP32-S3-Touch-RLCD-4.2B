@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -99,25 +100,60 @@ public:
 };
 
 // --- Home -------------------------------------------------------------------------
-// A set of app icons that open their app when tapped: one page of the grid, or the dock.
+// A set of app icons that open their app when tapped: one page of the grid, or the
+// dock. A long press asks Home to edit; while Home edits, a movable icon follows
+// the finger (Home draws and places it) and a tap off the icons ends editing.
 class HomeIcons : public ui::View {
 public:
     struct Placed {
         const AppInfo* app;
         core::Rect rect;  // in this view's coordinates
     };
+    // What the icons hand over to Home.
+    class Owner {
+    public:
+        virtual void held() = 0;  // a long press on an icon while not editing
+        // A movable icon picked up (Down, with `icon` its rect on screen), followed
+        // (Move), dropped (Up) or let go (Cancel); `finger` is on screen.
+        virtual void drag(ui::TouchEvent::Phase phase, const AppInfo& app, core::Rect icon, core::Point finger) = 0;
+        virtual void tappedEmpty() = 0;  // while editing, a tap off the icons
+
+    protected:
+        ~Owner() = default;
+    };
+
+    HomeIcons(Owner& owner, bool movable) : owner_(owner), movable_(movable) {}
+    ~HomeIcons() override;
+    // Keeps a drag in progress: Home places the icons again as it moves.
     void set(std::vector<Placed> icons);
     void showsLabels(bool labels) { labels_ = labels; }
+    void setEditing(bool editing);
+    // The touch that is still down does nothing more: no long press, no open.
+    void forgetTouch();
+    // Editing: the icons wobble a pixel, each a step of four on from its neighbour.
+    void setJiggle(int phase) { jiggle_ = phase; }
     void draw(gfx::Canvas& c) override;
     bool wantsTouch() const override { return true; }
+    // A held icon, or one pressed while editing, keeps the finger from the pager.
+    bool locksTouch() const override { return held_ || dragging_ || (editing_ && movable_ && pressed_ >= 0); }
     void touch(const ui::TouchEvent& e) override;
 
 private:
     core::Rect target(size_t i) const;
+    void cancelHold();
 
+    Owner& owner_;
+    const bool movable_;
     std::vector<Placed> icons_;
     bool labels_ = true;
+    bool editing_ = false;
+    int jiggle_ = 0;
     int pressed_ = -1;
+    bool held_ = false;      // the long press fired; the same touch goes on
+    bool dragging_ = false;  // a drag is under way
+    const AppInfo* dragged_ = nullptr;
+    bool emptyDown_ = false;
+    TimerId hold_ = 0;
     ui::PressHighlight press_;
 };
 
@@ -147,8 +183,10 @@ private:
 
 // Pages of 4 x 2 grid icons, laid out by app id (HomeLayout, kept in /data/home.json),
 // then All Apps; the page dots under them and the fixed dock, which slide down out
-// of the way as All Apps comes in.
-class HomeView : public ui::View {
+// of the way as All Apps comes in. A long press on an icon edits: the grid's icons
+// wobble and can be dragged within and across pages (to an empty page after the
+// last, while editing), and Done, a tap off the icons or the home gesture ends it.
+class HomeView : public ui::View, private HomeIcons::Owner {
 public:
     HomeView();
     // After the app table changed: brings the layout in line and saves it.
@@ -158,24 +196,49 @@ public:
     // icon when it is in the dock or on the page showing, else the middle of the screen.
     core::Rect iconRect(const AppInfo& app) const;
     int page() const;
-    int pageCount() const;  // grid pages, All Apps not counted
-    bool showsAllApps() const { return page() == pageCount(); }
+    int pageCount() const;  // grid pages: neither All Apps nor the page editing adds
+    bool showsAllApps() const { return !editing_ && page() == pageCount(); }
     // Set instead of `hidden`: All Apps lets its list go while Home is hidden.
     void setHidden(bool hide);
+    bool editing() const { return editing_; }
+    // Also called as Home is covered: a press not yet long ends with it.
+    void endEditing();
+    std::function<void()> onEditingChanged;
+    std::function<void()> onLayoutChanged;  // an icon was moved
     void tick(uint32_t nowMs) override;
     void draw(gfx::Canvas& c) override;
+    void drawOverlay(gfx::Canvas& c) override;
 
 private:
     ui::ScrollView pager_{ui::ScrollView::Axis::Horizontal};
     std::vector<std::unique_ptr<HomeIcons>> pages_;
     HomeAllApps allApps_;
     ui::PageDots dots_;
-    HomeIcons dock_;
+    HomeIcons dock_{*this, false};
+    ui::Button done_;
     HomeLayout layout_;
     int slide_ = 0;  // how far the dock and the dots have slid down for All Apps
     uint32_t minute_ = 0;
 
+    bool editing_ = false;
+    TimerId jiggleTimer_ = 0;
+    int jiggle_ = 0;
+    const AppInfo* dragged_ = nullptr;
+    core::Point grab_;    // the finger within the dragged icon
+    core::Point finger_;  // on screen
+    int dropPage_ = 0;
+    int dropSlot_ = 0;
+    int edge_ = 0;  // -1 or 1 while the finger waits at a side to turn the page
+    TimerId edgeTimer_ = 0;
+
     void slide(int offset);
+    void place();  // the grid's icons, around the drag if there is one
+    void aim();    // where the dragged icon would drop, from the finger
+    void turnAtEdge();
+    void beginEditing();
+    void held() override;
+    void drag(ui::TouchEvent::Phase phase, const AppInfo& app, core::Rect icon, core::Point finger) override;
+    void tappedEmpty() override;
 };
 
 // --- StandBy ----------------------------------------------------------------------

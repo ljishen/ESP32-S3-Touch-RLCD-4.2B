@@ -76,6 +76,34 @@ TEST(shell_home_layout_ignores_what_is_not_a_layout) {
     CHECK(layout.pages() == pages({{"a", "b", "c", "d", "e", "f", "g", "h"}, {"z", "i"}}));
 }
 
+TEST(shell_home_layout_moves_an_icon) {
+    HomeLayout layout;
+    layout.parse(R"({"version":1,"pages":[["a","b","c","d","e","f","g","h"],["i"]]})");
+    // Within a page: the others close up and make room.
+    CHECK(layout.move("a", 0, 3));
+    CHECK(layout.pages() == pages({{"b", "c", "d", "a", "e", "f", "g", "h"}, {"i"}}));
+    // Onto a full page: its last icon goes to the front of the next.
+    CHECK(layout.move("i", 0, 0));
+    CHECK(layout.pages() == pages({{"i", "b", "c", "d", "a", "e", "f", "g"}, {"h"}}));
+    // Past the end of a page it goes last; past the last page it makes a new one.
+    CHECK(layout.move("b", 1, 99));
+    CHECK(layout.pages() == pages({{"i", "c", "d", "a", "e", "f", "g"}, {"h", "b"}}));
+    CHECK(layout.move("h", 5, 0));
+    CHECK(layout.pages() == pages({{"i", "c", "d", "a", "e", "f", "g"}, {"b"}, {"h"}}));
+    // A page left empty goes.
+    CHECK(layout.move("b", 0, 0));
+    CHECK(layout.pages() == pages({{"b", "i", "c", "d", "a", "e", "f", "g"}, {"h"}}));
+    CHECK(!layout.move("zz", 0, 0));
+}
+
+TEST(shell_home_layout_move_cascades_across_full_pages) {
+    HomeLayout layout;
+    layout.parse(R"({"version":1,"pages":[["a","b","c","d","e","f","g","h"],["i","j","k","l","m","n","o","p"],["q"]]})");
+    CHECK(layout.move("q", 0, 0));
+    CHECK(layout.pages() ==
+          pages({{"q", "a", "b", "c", "d", "e", "f", "g"}, {"h", "i", "j", "k", "l", "m", "n", "o"}, {"p"}}));
+}
+
 TEST(shell_home_layout_round_trips) {
     HomeLayout layout;
     layout.reconcile(table({"a", "b", "c", "d", "e", "f", "g", "h", "i"}));

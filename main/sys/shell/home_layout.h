@@ -30,6 +30,11 @@ public:
 
     const std::vector<Page>& pages() const { return pages_; }
     int pageCount() const { return static_cast<int>(pages_.size()); }
+    // Puts `id` at `slot` of `page`, both as they are with `id` taken out (a page
+    // past the last makes a new one). A page that overflows passes its last icon
+    // to the front of the next, and a page left empty goes. False when `id` is
+    // not in the grid.
+    bool move(std::string_view id, int page, int slot);
     // The page and slot of `id`; false when it is not in the grid.
     bool find(std::string_view id, int& page, int& slot) const;
 
