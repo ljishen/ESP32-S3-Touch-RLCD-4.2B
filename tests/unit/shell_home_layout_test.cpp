@@ -94,6 +94,12 @@ TEST(shell_home_layout_moves_an_icon) {
     CHECK(layout.move("b", 0, 0));
     CHECK(layout.pages() == pages({{"b", "i", "c", "d", "a", "e", "f", "g"}, {"h"}}));
     CHECK(!layout.move("zz", 0, 0));
+    // Home writes home.json, on flash, only for a change.
+    CHECK(!layout.move("i", 0, 1));
+    CHECK(!layout.move("h", 1, 0));
+    CHECK(!layout.move("h", 2, 0));
+    CHECK(!layout.move("g", 0, 99));
+    CHECK(layout.pages() == pages({{"b", "i", "c", "d", "a", "e", "f", "g"}, {"h"}}));
 }
 
 TEST(shell_home_layout_move_cascades_across_full_pages) {

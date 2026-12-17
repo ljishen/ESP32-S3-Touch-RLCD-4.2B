@@ -598,18 +598,23 @@ void HomeView::drag(ui::TouchEvent::Phase phase, core::Point finger) {
             break;
         case Phase::Up:
             if (dragged_ == nullptr) break;
-            if (layout_.move(dragged_->id, dropPage_, dropSlot_)) {
+            {
                 std::string id = dragged_->id;
+                // Dropped where it was, nothing is written: home.json is on flash.
+                bool changed = layout_.move(id, dropPage_, dropSlot_);
                 dragged_ = nullptr;
-                saveLayout(layout_.json());
-                reload();
-                // Pages left empty went: show the page the icon is on now.
+                if (changed) {
+                    saveLayout(layout_.json());
+                    reload();
+                }
+                // Pages left empty went, or the icon went back to its page from
+                // the one editing adds: show the page it is on now.
                 int page = 0, slot = 0;
                 if (layout_.find(id, page, slot)) {
                     pager_.setPage(page, false);
                     dots_.setCurrent(page);
                 }
-                if (onLayoutChanged) onLayoutChanged();
+                if (changed && onLayoutChanged) onLayoutChanged();
             }
             [[fallthrough]];
         case Phase::Cancel:

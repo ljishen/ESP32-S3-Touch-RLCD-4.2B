@@ -68,6 +68,7 @@ bool HomeLayout::reconcile(const std::vector<AppInfo>& table) {
 bool HomeLayout::move(std::string_view id, int page, int slot) {
     int from = 0, at = 0;
     if (!find(id, from, at)) return false;
+    const std::vector<Page> before = pages_;
     std::string moved = std::move(pages_[from][at]);
     pages_[from].erase(pages_[from].begin() + at);
     page = std::clamp(page, 0, static_cast<int>(pages_.size()));
@@ -80,7 +81,7 @@ bool HomeLayout::move(std::string_view id, int page, int slot) {
         pages_[p].pop_back();
     }
     std::erase_if(pages_, [](const Page& p) { return p.empty(); });
-    return true;
+    return pages_ != before;
 }
 
 bool HomeLayout::find(std::string_view id, int& page, int& slot) const {

@@ -409,6 +409,21 @@ def test_home_edit(sim):
     assert home_json() == [["store", "home", "calendar", "calculator"], ["photos"]], home_json()
     drag_icon(sim, SLOT0, [((338, 61), 100)])
     assert home_json() == [["home", "calendar", "calculator", "store"], ["photos"]], home_json()
+    # home.json is on flash. Each save replaces the file (a new inode); the
+    # mtime alone may not move within a few milliseconds.
+    saved = os.path.join(EDIT_STORAGE, "data", "home.json")
+    written = (os.stat(saved).st_ino, os.stat(saved).st_mtime_ns)
+    drag_icon(sim, SLOT0, [((200, 120), 100), (SLOT0, 100)])
+    # Alone on its page, taken to the empty page editing adds.
+    sim.swipe(320, 160, 80, 160, 200)
+    sim.advance(600)
+    drag_icon(sim, SLOT0, [((392, 80), 800)])
+    expect(sim, homePage=1, homePages=2, homeEditing=True)
+    assert home_json() == [["home", "calendar", "calculator", "store"], ["photos"]], home_json()
+    assert (os.stat(saved).st_ino, os.stat(saved).st_mtime_ns) == written, \
+        "home.json written for icons dropped where they were"
+    sim.swipe(80, 160, 320, 160, 200)
+    sim.advance(600)
     # Done on the empty page editing added leaves Home on the last grid page.
     sim.swipe(320, 160, 80, 160, 200)
     sim.advance(600)
