@@ -29,6 +29,8 @@ CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=2048
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=98304
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
+# Writing and reading back all 8 MB took 0.29 s of every start. The chip's ID is still read.
+CONFIG_SPIRAM_MEMTEST=n
 
 # Data cache lines of 64 bytes instead of 32 (likely helped by drawing walking
 # PSRAM a row at a time). On the board the app-open zoom's worst frame came

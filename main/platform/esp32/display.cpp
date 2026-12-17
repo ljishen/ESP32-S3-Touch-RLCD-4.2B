@@ -106,6 +106,7 @@ constexpr InitCommand kInitAfterSleepOut[] = {
 
 spi_device_handle_t spi;
 SemaphoreHandle_t mutex;
+TickType_t sleepOutAt;
 uint8_t* native;  // what the panel holds, in its layout (DMA-capable)
 uint8_t* shadow;  // the same frame as it appears, row-major, 1 = black
 uint32_t errors;
@@ -313,7 +314,11 @@ void displayInit() {
     for (const InitCommand& c : kInitBeforeSleepOut) sendCommand(c.command, c.params, c.count);
     sendCommand(kCmdSleepOut);
     spi_device_release_bus(spi);
-    vTaskDelay(pdMS_TO_TICKS(200));
+    sleepOutAt = xTaskGetTickCount();
+}
+
+void displayOn() {
+    vTaskDelayUntil(&sleepOutAt, pdMS_TO_TICKS(200));  // returns at once when they have passed
     spi_device_acquire_bus(spi, portMAX_DELAY);
     for (const InitCommand& c : kInitAfterSleepOut) sendCommand(c.command, c.params, c.count);
     spi_device_release_bus(spi);

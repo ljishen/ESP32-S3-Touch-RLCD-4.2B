@@ -27,6 +27,7 @@ i2c_master_bus_handle_t i2cBus();
 void keepInSleep(int pin);
 
 void displayInit();
+void displayOn();  // waits out the panel's wake-up first; nothing may draw before
 void touchInit();
 void buttonsInit();
 void storageInit();  // NVS and the /data volume

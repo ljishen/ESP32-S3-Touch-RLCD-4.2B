@@ -96,5 +96,6 @@ extern "C" void app_main() {
     // Above the workers (priority 1, either core): a TLS handshake or a photo
     // decode would otherwise share core 0 with the frame being drawn, tick by tick.
     vTaskPrioritySet(nullptr, kUiPriority);
+    board::displayOn();
     sys::run();
 }

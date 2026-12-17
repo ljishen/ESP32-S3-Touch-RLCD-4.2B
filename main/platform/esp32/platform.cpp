@@ -144,7 +144,7 @@ void init() {
 
     ESP_ERROR_CHECK(gpio_install_isr_service(0));
 
-    // The display first: it is what the user sees, and it needs nothing else.
+    // The display first: its panel takes 200 ms to wake, while the rest starts.
     board::displayInit();
 
     i2c_master_bus_config_t bus = {};
