@@ -487,15 +487,28 @@ def test_home_remove(sim):
     """While Home edits, what the store installed has a badge that removes it."""
     sim.request("set autolock 0")
     sim.advance(3000)  # online
-    for verb in ("refresh", "install example.counter"):
-        assert sim.request(f"store {verb}") == "OK"
-        sim.advance(3000)
-    expect(sim, storePhase="idle", storeFailure="none", storeInstalled="example.counter@1.0.0")
+    assert sim.request("store refresh") == "OK"
+    sim.advance(3000)
     counter, badge = (154, 145), (131, 122)  # the sixth slot; its icon's corner is at (127, 118)
     sim.request("home")
     sim.advance(600)
     sim.hold(*SLOT0, 700)
     expect(sim, homeEditing=True)
+    # An install that ends under a drag rebuilds the app table: the drag goes on.
+    sim.touch("down", *SLOT0)
+    sim.advance(60)
+    sim.touch("move", 100, 61)
+    sim.advance(100)
+    assert sim.request("store install example.counter") == "OK"
+    sim.advance(3000)
+    expect(sim, storePhase="idle", storeFailure="none", storeInstalled="example.counter@1.0.0")
+    for x in range(100, 247, 21):
+        sim.touch("move", x, 61)
+        sim.advance(20)
+    sim.touch("up", *GRID["home"])
+    sim.advance(500)
+    assert home_json(REMOVE_STORAGE) == [["photos", "home", "calendar", "calculator", "store", "example.counter"]], \
+        home_json(REMOVE_STORAGE)
     shot(sim, "home_edit_badge")
     # A built-in app has none: its corner is the icon's, and a tap there does nothing.
     sim.tap(SLOT0[0] - 23, SLOT0[1] - 23)
@@ -522,7 +535,7 @@ def test_home_remove(sim):
     sim.tap(265, 185)
     sim.advance(2000)
     expect(sim, overlay="none", storeInstalled="", homeEditing=True)
-    assert home_json(REMOVE_STORAGE) == [["calendar", "photos", "home", "calculator", "store"]], home_json(REMOVE_STORAGE)
+    assert home_json(REMOVE_STORAGE) == [["photos", "home", "calendar", "calculator", "store"]], home_json(REMOVE_STORAGE)
     sim.tap(*DONE)
     sim.tap(*counter)  # nothing there now
     expect(sim, scene="home")

@@ -124,9 +124,11 @@ public:
     class Owner {
     public:
         virtual void held() = 0;  // a long press on an icon while not editing
-        // A movable icon picked up (Down, with `icon` its rect on screen), followed
-        // (Move), dropped (Up) or let go (Cancel); `finger` is on screen.
-        virtual void drag(ui::TouchEvent::Phase phase, const AppInfo& app, core::Rect icon, core::Point finger) = 0;
+        // A movable icon picked up, with `icon` its rect on screen; `finger` is on screen.
+        virtual void pickUp(const AppInfo& app, core::Rect icon, core::Point finger) = 0;
+        // The icon picked up followed (Move), dropped (Up) or let go (Cancel). Home
+        // keeps which app it is: the app table may be rebuilt under the drag.
+        virtual void drag(ui::TouchEvent::Phase phase, core::Point finger) = 0;
         virtual void tappedEmpty() = 0;  // while editing, a tap off the icons
         virtual void tappedBadge(const AppInfo& app) = 0;  // while editing
 
@@ -164,7 +166,6 @@ private:
     int pressed_ = -1;
     bool held_ = false;      // the long press fired; the same touch goes on
     bool dragging_ = false;  // a drag is under way
-    const AppInfo* dragged_ = nullptr;
     bool emptyDown_ = false;
     bool badgeDown_ = false;  // pressed_ was pressed on its badge
     TimerId hold_ = 0;
@@ -252,7 +253,8 @@ private:
     void turnAtEdge();
     void beginEditing();
     void held() override;
-    void drag(ui::TouchEvent::Phase phase, const AppInfo& app, core::Rect icon, core::Point finger) override;
+    void pickUp(const AppInfo& app, core::Rect icon, core::Point finger) override;
+    void drag(ui::TouchEvent::Phase phase, core::Point finger) override;
     void tappedEmpty() override;
     void tappedBadge(const AppInfo& app) override;
 };

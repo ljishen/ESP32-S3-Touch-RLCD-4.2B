@@ -273,7 +273,7 @@ void HomeIcons::touch(const ui::TouchEvent& e) {
             dragging_ = held_ = false;
             pressed_ = -1;
         }
-        owner_.drag(e.phase, *dragged_, {}, toScreen(e.pos));
+        owner_.drag(e.phase, toScreen(e.pos));
         return;
     }
     if (pressed_ < 0) return;
@@ -281,11 +281,10 @@ void HomeIcons::touch(const ui::TouchEvent& e) {
         bool moved = std::abs(e.delta().x) >= ui::motion::kTouchSlop || std::abs(e.delta().y) >= ui::motion::kTouchSlop;
         if (e.phase == Phase::Move && moved && movable_) {
             dragging_ = true;
-            dragged_ = icons_[pressed_].app;
             core::Rect rect = icons_[pressed_].rect;
             core::Point origin = toScreen({rect.x, rect.y});
-            owner_.drag(Phase::Down, *dragged_, {origin.x, origin.y, rect.w, rect.h}, toScreen(e.start));
-            owner_.drag(Phase::Move, *dragged_, {}, toScreen(e.pos));
+            owner_.pickUp(*icons_[pressed_].app, {origin.x, origin.y, rect.w, rect.h}, toScreen(e.start));
+            owner_.drag(Phase::Move, toScreen(e.pos));
         } else if (e.phase != Phase::Move) {
             // A tap on an icon while editing does nothing; on its badge, it asks to remove the app.
             const AppInfo* app = icons_[pressed_].app;
@@ -412,10 +411,11 @@ void HomeView::reload() {
     if (layout_.reconcile(apps())) saveLayout(layout_.json());
     removable_.clear();
     for (const svc::store::Installed& app : svc::store::installed()) removable_.push_back(app.id);
-    if (dragged_ != nullptr && findApp(dragged_->id) != dragged_) {
-        // The table was rebuilt under the drag: the app went, or is another row now.
-        dragged_ = nullptr;
-        sys::cancelTouch();
+    if (dragged_ != nullptr) {
+        // The table may have been rebuilt under the drag (an install or an update in
+        // the background): the drag goes on with the app's new row, unless it went.
+        dragged_ = findApp(dragged_->id);
+        if (dragged_ == nullptr) sys::cancelTouch();
     }
     int grid = std::max(1, layout_.pageCount());
     // Editing adds an empty page to drag an icon to.
@@ -449,7 +449,15 @@ void HomeView::reload() {
     } else if (shown >= count) {
         pager_.setPage(count - 1, false);
     }
-    dots_.setCurrent(pager_.page());
+    if (dragged_ == nullptr) {
+        dots_.setCurrent(pager_.page());
+    } else {
+        // The dots hold the page a turn at the edge is heading for; the pager's
+        // offset may still be short of it. Pages may have come or gone: the drop
+        // is aimed anew, for a finger that lifts without moving again.
+        dots_.setCurrent(std::min(dots_.current(), count - 1));
+        aim();
+    }
     slide(pager_.offset());
     invalidate();
 }
@@ -568,16 +576,21 @@ void HomeView::tappedBadge(const AppInfo& app) {
                       }}});
 }
 
-void HomeView::drag(ui::TouchEvent::Phase phase, const AppInfo& app, core::Rect icon, core::Point finger) {
+void HomeView::pickUp(const AppInfo& app, core::Rect icon, core::Point finger) {
+    if (!editing_) return;
+    finger_ = finger;
+    grab_ = {finger.x - icon.x, finger.y - icon.y};
+    dragged_ = layout_.find(app.id, dropPage_, dropSlot_) ? &app : nullptr;
+    place();
+    invalidate();
+}
+
+void HomeView::drag(ui::TouchEvent::Phase phase, core::Point finger) {
     using Phase = ui::TouchEvent::Phase;
     if (!editing_) return;
     finger_ = finger;
     switch (phase) {
         case Phase::Down:
-            dragged_ = &app;
-            grab_ = {finger.x - icon.x, finger.y - icon.y};
-            if (!layout_.find(app.id, dropPage_, dropSlot_)) dragged_ = nullptr;
-            place();
             break;
         case Phase::Move:
             if (dragged_ == nullptr) return;
