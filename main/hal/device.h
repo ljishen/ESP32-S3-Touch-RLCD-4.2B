@@ -10,6 +10,7 @@ namespace hal {
 namespace clock {
 // Wall clock, UTC seconds since the epoch. 0 until set from the RTC or the network.
 int64_t now();
+int64_t nowMs();  // the same clock in milliseconds
 void set(int64_t utc);
 }  // namespace clock
 

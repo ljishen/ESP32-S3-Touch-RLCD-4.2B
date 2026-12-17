@@ -9,6 +9,7 @@
 #include <mutex>
 #include <set>
 
+#include "core/collation.h"
 #include "core/l10n.h"
 #include "gfx/assets/photos.h"
 #include "gfx/dither.h"
@@ -94,39 +95,6 @@ void appendBuiltIns(std::vector<Entry>& entries) {
     for (int i = 0; i < gfx::assets::kPhotoCount; ++i) {
         entries.push_back({std::string("builtin:") + gfx::assets::kPhotos[i].id, "", 0, i});
     }
-}
-
-// "IMG_9.jpg" before "IMG_10.jpg": digit runs compare as numbers, letters without case.
-bool naturalLess(const std::string& a, const std::string& b) {
-    size_t i = 0;
-    size_t j = 0;
-    auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
-    while (i < a.size() && j < b.size()) {
-        if (digit(a[i]) && digit(b[j])) {
-            size_t ai = i;
-            size_t bj = j;
-            while (ai < a.size() && a[ai] == '0') ++ai;
-            while (bj < b.size() && b[bj] == '0') ++bj;
-            size_t aEnd = ai;
-            size_t bEnd = bj;
-            while (aEnd < a.size() && digit(a[aEnd])) ++aEnd;
-            while (bEnd < b.size() && digit(b[bEnd])) ++bEnd;
-            // Without leading zeros the longer run is the larger number.
-            if (aEnd - ai != bEnd - bj) return aEnd - ai < bEnd - bj;
-            const int order = a.compare(ai, aEnd - ai, b, bj, bEnd - bj);
-            if (order != 0) return order < 0;
-            i = aEnd;
-            j = bEnd;
-            continue;
-        }
-        const int ca = std::tolower(static_cast<unsigned char>(a[i]));
-        const int cb = std::tolower(static_cast<unsigned char>(b[j]));
-        if (ca != cb) return ca < cb;
-        ++i;
-        ++j;
-    }
-    if (a.size() - i != b.size() - j) return a.size() - i < b.size() - j;
-    return a < b;  // equal apart from case or zeros: still a strict order
 }
 
 bool isPictureName(const std::string& name) {
@@ -227,7 +195,7 @@ void serveOne() {
     bool cardPresent = false;
     bool more = false;
     {
-        std::lock_guard card(gCardMutex);
+        std::lock_guard one(gCardMutex);
         Request request;
         {
             std::lock_guard lock(gMutex);
@@ -238,7 +206,8 @@ void serveOne() {
             request = std::move(gQueue.back());
             gQueue.pop_back();
         }
-        cardPresent = hal::fs::mountSd();
+        const hal::fs::SdReader card;
+        cardPresent = bool(card);
         PicturePtr picture = cardPresent ? loadCardPicture(request) : nullptr;
         std::lock_guard lock(gMutex);
         const std::string key = requestKey(request.id, request.thumb);
@@ -269,7 +238,7 @@ void scan() {
     if (hal::fs::mountSd() && hal::fs::list(kCardDir, files)) {
         std::erase_if(files, [](const hal::fs::Entry& file) { return file.directory || !isPictureName(file.name); });
         std::sort(files.begin(), files.end(),
-                  [](const hal::fs::Entry& a, const hal::fs::Entry& b) { return naturalLess(a.name, b.name); });
+                  [](const hal::fs::Entry& a, const hal::fs::Entry& b) { return core::collation::naturalLess(a.name, b.name); });
         if (files.size() > static_cast<size_t>(kMaxCardPictures)) files.resize(kMaxCardPictures);
         for (const hal::fs::Entry& file : files) entries.push_back({"sd:" + file.name, file.name, file.size, -1});
     }

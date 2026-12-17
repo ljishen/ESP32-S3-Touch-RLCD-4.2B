@@ -1,5 +1,7 @@
 // One notification banner at a time: drops in from the top, stays, lifts out.
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "gfx/icons.h"
 #include "gfx/typography.h"
@@ -26,9 +28,11 @@ BannerView::~BannerView() {
     sys::cancel(stay_);
 }
 
+// From out of sight above the screen to its place.
+constexpr int kTravel = m::kBannerY + m::kBannerHeight + 2;
+
 core::Rect BannerView::rect() const {
-    int away = -m::kBannerHeight - 2;
-    int y = away + static_cast<int>(std::lround((m::kBannerY - away) * drop_.value()));
+    int y = m::kBannerY - kTravel + static_cast<int>(std::lround(kTravel * drop_.value()));
     return {(frame.w - m::kBannerWidth) / 2, y, m::kBannerWidth, m::kBannerHeight};
 }
 
@@ -36,9 +40,13 @@ void BannerView::show(svc::notify::Banner banner) {
     banner_ = std::move(banner);
     showing_ = true;
     hidden = false;
+    stayFor(banner_.durationMs);
+}
+
+void BannerView::stayFor(uint32_t ms) {
     drop_.animateTo(1, ui::Curve::EaseOut, ui::motion::kBannerMs);
     sys::cancel(stay_);
-    stay_ = sys::after(ui::motion::kBannerMs + banner_.durationMs, [this] { dismiss(); });
+    stay_ = sys::after(ui::motion::kBannerMs + ms, [this] { dismiss(); });
 }
 
 void BannerView::dismiss() {
@@ -73,12 +81,29 @@ ui::View* BannerView::hitTest(core::Point local) {
 
 void BannerView::touch(const ui::TouchEvent& e) {
     using Phase = ui::TouchEvent::Phase;
-    if (e.delta().y < -ui::motion::kTouchSlop) {
-        dismiss();  // flicked away
-    } else if (e.phase == Phase::Up && showing_ && stay_ != 0) {
-        const char* app = appForIcon(banner_.icon);
-        dismiss();
-        if (app != nullptr) openApp(app);
+    int dx = e.delta().x, dy = e.delta().y;
+    switch (e.phase) {
+        case Phase::Down:  // held, it stays as long as the finger does
+            sys::cancel(stay_);
+            stay_ = 0;
+            drop_.stop();
+            grabbed_ = drop_.value();
+            break;
+        case Phase::Move:
+            drop_.set(std::clamp(grabbed_ + static_cast<float>(dy) / kTravel, 0.0f, 1.0f));
+            break;
+        case Phase::Up:
+        case Phase::Cancel:
+            if (dy < -ui::motion::kTouchSlop) {
+                dismiss();
+            } else if (e.phase == Phase::Up && std::abs(dx) <= ui::motion::kTouchSlop && dy <= ui::motion::kTouchSlop) {
+                const char* app = appForIcon(banner_.icon);
+                dismiss();
+                if (app != nullptr) openApp(app);
+            } else {
+                stayFor(banner_.durationMs);
+            }
+            break;
     }
 }
 

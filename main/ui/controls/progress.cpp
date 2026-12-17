@@ -56,29 +56,6 @@ void ProgressBar::draw(gfx::Canvas& c) {
     if (filled >= track) c.fillRoundRect({0, y, filled, track}, track / 2, gfx::kInk);
 }
 
-void ProgressRing::setValue(float value) {
-    value = std::clamp(value, 0.0f, 1.0f);
-    if (value == value_) return;
-    value_ = value;
-    invalidate();
-}
-
-void ProgressRing::setText(std::string text) {
-    if (text == text_) return;
-    text_ = std::move(text);
-    invalidate();
-}
-
-void ProgressRing::draw(gfx::Canvas& c) {
-    float cx = frame.w / 2.0f, cy = frame.h / 2.0f;
-    float radius = std::min(frame.w, frame.h) / 2.0f - thickness / 2.0f;
-    // The track is a thin dotted circle on the centre line, so the ink arc reads
-    // as the only solid thing.
-    c.strokeCircle(cx, cy, radius + 0.5f, gfx::Paint::tone(metrics::kHairlineTone), 1);
-    if (value_ > 0) c.arc(cx, cy, radius, thickness, 0, value_ * 360.0f, gfx::kInk, roundCaps);
-    if (!text_.empty()) draw::text(c, bounds(), text_, *font, gfx::Align::Center);
-}
-
 StopRing::StopRing() {
     frame.w = frame.h = metrics::kRowButtonHeight;
 }

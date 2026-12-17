@@ -94,6 +94,7 @@ struct Snapshot {
     bool stale = false;         // data older than 3 hours
     bool automatic = true;      // place follows the device's IP address
     std::string place;          // name of the place the data is for
+    bool placeByIp = false;     // `place` was found by IP; after a change of `automatic` it is still the old one
     Forecast forecast;
     Air air;
     int64_t updatedAt = 0;      // UTC

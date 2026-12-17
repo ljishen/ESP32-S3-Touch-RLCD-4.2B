@@ -139,7 +139,7 @@ public:
     TogglesPage() : Page("Toggles") {
         for (ui::View* v : std::initializer_list<ui::View*>{
                  &switch_, &switchOn_, &switchOff_, &slider_, &segments_, &dots_, &bar_,
-                 &ring_, &spinner_, &level_}) {
+                 &spinner_, &level_}) {
             add(v);
         }
         switchOff_.enabled = false;
@@ -149,16 +149,12 @@ public:
         slider_.onChange = [this](float v) {
             g.slider = static_cast<int>(std::lround(v * 100));
             bar_.setValue(v);
-            ring_.setValue(v);
-            ring_.setText(std::to_string(g.slider));
         };
         segments_.select(g.segment);
         segments_.onChange = [](int i) { g.segment = i; };
         level_.setValue(g.level / 100.0f);
         level_.onChange = [](float v) { g.level = static_cast<int>(std::lround(v * 100)); };
         bar_.setValue(0.4f);
-        ring_.setValue(0.4f);
-        ring_.setText("40");
         dots_.setCurrent(3);
     }
     void layout() override {
@@ -174,7 +170,6 @@ public:
         row = take(m::kSegmentedHeight, 12);
         segments_.frame = {row.x, row.y, right - 16 - row.x, row.h};
         row = take(64);
-        ring_.frame = {row.x, row.y, 64, 64};
         spinner_.frame.x = row.x + 84;
         spinner_.frame.y = row.y + 22;
         bar_.frame = {row.x + 130, row.y + 14, 170, m::kSliderTrack};
@@ -190,7 +185,6 @@ private:
     ui::SegmentedControl segments_{{L("日", "Day"), L("周", "Week"), L("月", "Month")}};
     ui::PageDots dots_{5};
     ui::ProgressBar bar_;
-    ui::ProgressRing ring_;
     ui::Spinner spinner_;
     ui::LevelSlider level_{&icon::speaker_3_fill_24};
 };
@@ -330,21 +324,6 @@ private:
     }
 };
 
-class RingTab : public Page {
-public:
-    RingTab() : Page("Timer") {
-        add(&ring_);
-        ring_.thickness = 8;
-        ring_.font = &gfx::type::numeral34;
-        ring_.setValue(0.7f);
-        ring_.setText("3:25");
-    }
-    void layout() override { ring_.frame = {(frame.w - 150) / 2, 14, 150, 150}; }
-
-private:
-    ui::ProgressRing ring_;
-};
-
 class EmptyPage : public Page {
 public:
     explicit EmptyPage(const char* name = "Empty") : Page(name) {
@@ -388,7 +367,7 @@ std::unique_ptr<ui::Screen> makeTabs() {
     auto empty = std::make_unique<EmptyPage>("Stopwatch");
     empty->bottom = m::kTabBarClearance;
     tabs->addTab(L("秒表", "Stopwatch"), &icon::stopwatch_fill_20, std::move(empty));
-    tabs->addTab(L("计时器", "Timer"), &icon::timer_20, std::make_unique<RingTab>());
+    tabs->addTab(L("计时器", "Timer"), &icon::timer_20, std::make_unique<EmptyPage>("Timer"));
     tabs->onSelect = [](int index) { g.tab = index; };
     return tabs;
 }

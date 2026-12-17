@@ -290,6 +290,37 @@ TEST(wasm_level2_imports_set_the_level_a_manifest_needs) {
     CHECK(counter != nullptr && counter->importLevel() == 1);
 }
 
+// Each save and load copies the data: a loop of them must not hold the UI thread for its budget.
+TEST(wasm_level2_saves_and_loads_are_bounded) {
+    int reads = 0;
+    for (int id : {1, 2}) {
+        std::string error;
+        auto app = fixture("storage.wasm", error);
+        CHECK_EQ(error, std::string(""));
+        if (app == nullptr) return;
+        app->setServices({.save = [](std::vector<uint8_t>) { return true; },
+                          .load = [&](std::vector<uint8_t>& out) {
+                              ++reads;
+                              out = {1, 2, 3};
+                              return true;
+                          },
+                          .timer = {},
+                          .banner = {}});
+        CHECK(app->event(0, id, wasm::kMaxStorageCalls));
+        CHECK(app->event(0, id, wasm::kMaxStorageCalls));  // counted per call
+        CHECK(!app->event(0, id, wasm::kMaxStorageCalls + 1));
+        CHECK_EQ(app->error(), std::string("more than 64 saves and loads in one call"));
+    }
+    CHECK_EQ(reads, 1);  // the flash is read once
+}
+
+TEST(wasm_level2_reload_asked_for_often_is_one) {
+    std::string error;
+    auto app = fixture("storage.wasm", error);
+    CHECK(app != nullptr && app->event(0, 3, 100));
+    if (app != nullptr) CHECK_EQ(app->takeRequests().size(), size_t{1});
+}
+
 TEST(wasm_level2_input_text_is_cut_to_its_bytes) {
     Rig rig("answers.wasm");
     rig.open();

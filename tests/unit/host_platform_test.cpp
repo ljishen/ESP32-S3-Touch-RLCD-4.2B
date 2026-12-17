@@ -125,12 +125,11 @@ TEST(host_file_systems) {
     CHECK(hal::fs::list("/sd", entries));
     CHECK_EQ(entries.size(), size_t{1});
     CHECK(hal::fs::space("/sd", space));
-    hal::fs::unmountSd();
-    CHECK(!hal::fs::list("/sd", entries));
     host::setSdPresent(false);
-    CHECK(!hal::fs::mountSd());
+    CHECK(!hal::fs::SdReader());
+    CHECK(!hal::fs::list("/sd", entries));
     host::setSdPresent(true);
-    CHECK(hal::fs::mountSd());
+    CHECK(hal::fs::SdReader());
 
     // reset() starts from an empty disk.
     const std::string old = hal::fs::path("/data/a.bin");

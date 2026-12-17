@@ -11,6 +11,7 @@
 #include "hal/device.h"
 #include "hal/hal.h"
 #include "hal/storage.h"
+#include "svc/files.h"
 
 namespace svc::settings {
 
@@ -122,16 +123,6 @@ void write(const char* key, const Value& value) {
     hal::wakeUi();
 }
 
-void removeTree(const std::string& virtualDir) {
-    std::vector<hal::fs::Entry> entries;
-    if (!hal::fs::list(virtualDir, entries)) return;
-    for (const auto& entry : entries) {
-        const std::string child = virtualDir + "/" + entry.name;
-        if (entry.directory) removeTree(child);
-        std::remove(hal::fs::path(child).c_str());
-    }
-}
-
 }  // namespace
 
 void begin() {
@@ -187,7 +178,7 @@ void resetAll() {
 
 void factoryReset() {
     hal::kv::wipe();
-    removeTree("/data");
+    files::removeTree("/data");
     hal::sys::reboot();
 }
 

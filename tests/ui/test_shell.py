@@ -1180,10 +1180,114 @@ def test_auto_lock(sim):
     sim.advance(6000)
     expect(sim, scene="standby")
 
+    # One that ends by itself, long after the last touch, leaves the whole time too.
+    sim.key("side")
+    sim.key("side", long=True)
+    sim.request("voice hello")
+    for _ in range(4):
+        sim.request("voice say 还在说话")
+        sim.advance(10000)
+    sim.request("voice stop")
+    sim.request("voice end")
+    sim.advance(5000)
+    expect(sim, scene="app", overlay="none")
+
     sim.request("set autolock 0")  # never
     sim.request("home")
     sim.advance(10 * 60 * 1000)
     expect(sim, scene="home")
+
+
+def press_row(sim, title):
+    """Puts a finger on a row of the page showing; returns where."""
+    reply = sim.request("row " + title).split()
+    at = int(reply[2]), int(reply[3])
+    sim.touch("down", *at)
+    sim.advance(100)
+    return at
+
+
+def test_key_interrupts_a_touch(sim):
+    """The side key while a finger drags or presses: the gesture ends there, and
+    what the screen shows afterwards answers to touches."""
+    sim.settle(False)
+    sim.request("open settings")
+    sim.advance(1000)
+
+    # The app half way up to Home.
+    sim.touch("down", 200, 292)
+    for y in range(280, 170, -10):
+        sim.touch("move", 200, y)
+        sim.advance(15)
+    sim.key("side")
+    sim.advance(700)
+    expect(sim, scene="standby")
+    sim.touch("up", 200, 170)
+    sim.advance(300)
+    sim.key("side")
+    sim.advance(1500)
+    expect(sim, scene="app", app="settings", transitioning=False)
+    open_general(sim)
+    sim.advance(600)
+    expect(sim, screen="通用", depth=2)
+
+    # Half way back to the screen before.
+    sim.touch("down", 3, 150)
+    for x in range(15, 180, 15):
+        sim.touch("move", x, 150)
+        sim.advance(15)
+    sim.key("side")
+    sim.advance(700)
+    sim.touch("up", 170, 150)
+    sim.advance(300)
+    sim.key("side")
+    sim.advance(1500)
+    expect(sim, scene="app", screen="通用", depth=2, transitioning=False)
+    sim.tap(24, 38)
+    sim.advance(800)
+    expect(sim, screen="设置", depth=1)
+
+    # A row under the finger does not open behind StandBy.
+    at = press_row(sim, "通用")
+    sim.key("side")
+    sim.advance(700)
+    sim.touch("up", *at)
+    sim.advance(500)
+    sim.key("side")
+    sim.advance(1000)
+    expect(sim, scene="app", screen="设置", depth=1)
+
+
+def test_route_closes_what_is_open(sim):
+    """A route opened while the app shows a modal: the modal goes with the screen it belongs to."""
+    sim.request("open clock alarm")
+    sim.advance(600)
+    sim.tap(376, 38)  # a new alarm
+    sim.advance(800)
+    expect(sim, overlay="modal")
+    sim.request("open clock timer")
+    sim.advance(800)
+    expect(sim, app="clock", overlay="none", clock_tab="timer")
+
+
+def test_banner_follows_the_finger(sim):
+    sim.request("home")
+    sim.advance(600)
+    sim.settle(False)
+    sim.request("inject banner icon=timer 计时器|计时结束")
+    sim.advance(600)
+    # Held, it stays past its time; let go where it was, it stays on a while and leaves.
+    sim.touch("down", *BANNER)
+    sim.advance(6000)
+    expect(sim, overlay="banner")
+    for y in range(BANNER[1], 150, 10):
+        sim.touch("move", BANNER[0], y)
+        sim.advance(15)
+    sim.touch("up", BANNER[0], 150)
+    sim.advance(400)
+    expect(sim, overlay="banner", scene="home")  # dragged down is no tap
+    sim.advance(6000)
+    expect(sim, overlay="none", scene="home")
 
 
 def test_dark(sim):
@@ -1338,6 +1442,9 @@ TESTS = [
     (test_assistant_unbound, ("--unbound",)),
     (test_ringing, ()),
     (test_auto_lock, ()),
+    (test_key_interrupts_a_touch, ()),
+    (test_route_closes_what_is_open, ()),
+    (test_banner_follows_the_finger, ()),
     (test_dark, ()),
     (test_setup, ("--fresh",)),
     (test_setup_skip, ("--fresh",)),

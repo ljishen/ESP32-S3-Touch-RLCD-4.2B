@@ -1,6 +1,7 @@
 #include "core/collation.h"
 
 #include <algorithm>
+#include <cctype>
 #include <iterator>
 
 #include "core/utf8.h"
@@ -51,6 +52,34 @@ std::vector<uint32_t> key(std::string_view utf8) {
     size_t at = 0;
     while (at < utf8.size()) out.push_back(charKey(utf8::decodeNext(utf8, at)));
     return out;
+}
+
+bool naturalLess(std::string_view a, std::string_view b) {
+    size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        const auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
+        if (digit(a[i]) && digit(b[j])) {
+            size_t ie = i, je = j;
+            while (ie < a.size() && digit(a[ie])) ++ie;
+            while (je < b.size() && digit(b[je])) ++je;
+            // Compare the runs as numbers: without leading zeros, longer is larger.
+            std::string_view na = a.substr(i, ie - i), nb = b.substr(j, je - j);
+            while (na.size() > 1 && na.front() == '0') na.remove_prefix(1);
+            while (nb.size() > 1 && nb.front() == '0') nb.remove_prefix(1);
+            if (na.size() != nb.size()) return na.size() < nb.size();
+            if (na != nb) return na < nb;
+            i = ie;
+            j = je;
+            continue;
+        }
+        const int ca = std::tolower(static_cast<unsigned char>(a[i]));
+        const int cb = std::tolower(static_cast<unsigned char>(b[j]));
+        if (ca != cb) return ca < cb;
+        ++i;
+        ++j;
+    }
+    if (a.size() - i != b.size() - j) return a.size() - i < b.size() - j;
+    return a < b;  // equal apart from case or zeros: still a strict order
 }
 
 }  // namespace core::collation

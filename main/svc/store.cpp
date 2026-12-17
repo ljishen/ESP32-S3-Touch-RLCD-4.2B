@@ -17,6 +17,9 @@
 #include "hal/net.h"
 #include "hal/storage.h"
 #include "svc/appdata.h"
+#include "svc/files.h"
+#include "svc/network.h"
+#include "svc/update.h"
 #include "sys/runtime.h"
 
 namespace svc::store {
@@ -27,6 +30,8 @@ constexpr const char* kIndexFiles[2] = {"/data/store-a", "/data/store-b"};
 constexpr size_t kMaxIndexBytes = 16 * 1024;  // about 200 apps of 80 bytes; an install past it fails
 // Left free on /data after an install, for settings, the layout and app data.
 constexpr uint64_t kSpareBytes = 64 * 1024;
+constexpr uint32_t kHourMs = 3'600'000;
+constexpr uint32_t kCheckEveryMs = 24 * kHourMs;  // for revoked versions of what is installed
 
 struct Entry {
     uint32_t gen = 0;
@@ -49,9 +54,12 @@ int gSlot = -1;  // the file gIndex came from; the next write goes to the other
 bool gUnreadable = false;
 Snapshot gData;
 bool gBusy = false;
+uint32_t gCatalogAtMs = 0;  // when gData.catalog came
 std::atomic<uint32_t> gVersion{0};
 std::atomic<bool> gCancel{false};  // asked to stop the running operation
-std::function<void()> gChanged;  // UI thread only
+// UI thread only.
+std::function<void()> gChanged;
+sys::TimerId gHourly = 0;
 
 void bump() {
     gData.version = ++gVersion;
@@ -83,15 +91,6 @@ uint32_t genOf(const std::string& name, std::string& id) {
     return core::validAppId(id) ? gen : 0;
 }
 
-// Removes a directory of plain files (a package, an app's data).
-void removeTree(const std::string& dir) {
-    std::vector<hal::fs::Entry> entries;
-    if (hal::fs::list(dir, entries)) {
-        for (const hal::fs::Entry& e : entries) std::remove(hal::fs::path(dir + "/" + e.name).c_str());
-    }
-    ::rmdir(hal::fs::path(dir).c_str());
-}
-
 // Deletes the generations `index` does not name.
 void sweep(const Index& index) {
     std::vector<hal::fs::Entry> entries;
@@ -101,31 +100,8 @@ void sweep(const Index& index) {
         uint32_t gen = e.directory ? genOf(e.name, id) : 0;
         if (gen == 0) continue;
         auto it = index.apps.find(id);
-        if (it == index.apps.end() || it->second.gen != gen) removeTree(std::string(core::kAppsDir) + "/" + e.name);
+        if (it == index.apps.end() || it->second.gen != gen) files::removeTree(std::string(core::kAppsDir) + "/" + e.name);
     }
-}
-
-bool readWhole(const std::string& virtualPath, size_t maxBytes, std::string& out) {
-    std::FILE* file = std::fopen(hal::fs::path(virtualPath).c_str(), "rb");
-    if (file == nullptr) return false;
-    out.clear();
-    char chunk[512];
-    size_t got = 0;
-    bool ok = true;
-    while (ok && (got = std::fread(chunk, 1, sizeof chunk, file)) > 0) {
-        ok = out.size() + got <= maxBytes;
-        if (ok) out.append(chunk, got);
-    }
-    ok = ok && !std::ferror(file);
-    std::fclose(file);
-    return ok;
-}
-
-bool writeWhole(const std::string& virtualPath, const std::string& data) {
-    std::FILE* file = std::fopen(hal::fs::path(virtualPath).c_str(), "wb");
-    if (file == nullptr) return false;
-    bool written = std::fwrite(data.data(), 1, data.size(), file) == data.size();
-    return std::fclose(file) == 0 && written;
 }
 
 uint32_t crcOf(std::string_view text) {
@@ -189,7 +165,7 @@ bool commit(Index next) {
         slot = gSlot == 0 ? 1 : 0;
     }
     std::string text = encode(next);
-    if (text.size() > kMaxIndexBytes || !writeWhole(kIndexFiles[slot], text)) return false;  // prepare() would refuse it
+    if (text.size() > kMaxIndexBytes || !files::write(kIndexFiles[slot], text)) return false;  // prepare() would refuse it
     std::lock_guard lock(gMutex);
     gIndex = std::move(next);
     gSlot = slot;
@@ -311,6 +287,7 @@ Failure runRefresh() {
     std::lock_guard lock(gMutex);
     gData.catalog = std::move(catalog);
     gData.haveCatalog = true;
+    gCatalogAtMs = hal::millis();
     return Failure::None;
 }
 
@@ -325,8 +302,14 @@ Failure runInstall(const std::string& id) {
     }
     if (listing.api > core::kAppApiLevel) return Failure::NeedsUpdate;
     Index next = currentIndex();
-    hal::fs::Space space{};
-    if (hal::fs::space("/data", space) && space.freeBytes < listing.bytes() + kSpareBytes) return Failure::NoSpace;
+    auto full = [&] {
+        hal::fs::Space space{};
+        return hal::fs::space("/data", space) && space.freeBytes < listing.bytes() + kSpareBytes;
+    };
+    // What was removed or replaced since boot goes only when its room is needed: the
+    // app table may point at the last of it for a moment yet.
+    if (full()) sweep(next);
+    if (full()) return Failure::NoSpace;
 
     // Every file is downloaded and checked before anything is written: a package is small.
     std::array<std::string, kPackageFiles.size()> bodies;
@@ -358,13 +341,13 @@ Failure runInstall(const std::string& id) {
     const uint32_t gen = next.nextGen;
     const std::string dir = dirOf(id, gen);
     ::mkdir(hal::fs::path(core::kAppsDir).c_str(), 0755);
-    removeTree(dir);  // a write of this generation cut short before; the index never named it
+    files::removeTree(dir);  // a write of this generation cut short before; the index never named it
     bool written = ::mkdir(hal::fs::path(dir).c_str(), 0755) == 0;
-    for (size_t i = 0; written && i < kPackageFiles.size(); ++i) written = writeWhole(dir + "/" + kPackageFiles[i].name, bodies[i]);
+    for (size_t i = 0; written && i < kPackageFiles.size(); ++i) written = files::write(dir + "/" + kPackageFiles[i].name, bodies[i]);
     next.apps[id] = {gen, listing.version};
     next.nextGen = gen + 1;
     if (!written || !commit(std::move(next))) {
-        removeTree(dir);  // what the next boot would delete anyway
+        files::removeTree(dir);  // what the next boot would delete anyway
         return Failure::Storage;
     }
     installedChanged();  // the generation it replaced goes at the next boot
@@ -376,7 +359,7 @@ Failure runRemove(const std::string& id) {
     if (next.apps.erase(id) == 0) return Failure::NotListed;  // not one the store installed
     if (!commit(std::move(next))) return Failure::Storage;
     appdata::erase(id);
-    removeTree(std::string(appdata::kAppDataDir) + "/" + id);  // anything else there
+    files::removeTree(std::string(appdata::kAppDataDir) + "/" + id);  // anything else there
     installedChanged();
     return Failure::None;
 }
@@ -418,7 +401,9 @@ bool start(Phase phase, std::string id, std::function<Failure()> work) {
         gData.failure = Failure::None;
         bump();
     }
-    hal::worker([work = std::move(work)] {
+    // Removing needs no network: it does not wait behind a transfer.
+    auto run = phase == Phase::Removing ? sys::async : sys::transfer;
+    run([work = std::move(work)] {
         Failure failure = work();
         if (failure != Failure::None) std::fprintf(stderr, "store: %s\n", failureName(failure));
         std::lock_guard lock(gMutex);
@@ -427,7 +412,7 @@ bool start(Phase phase, std::string id, std::function<Failure()> work) {
         gData.busyId.clear();
         gData.failure = failure;
         bump();
-    });
+    }, {});
     return true;
 }
 
@@ -452,15 +437,19 @@ const char* failureName(Failure failure) {
 }
 
 void prepare() {
+    sys::cancel(gHourly);
+    gHourly = sys::every(kHourMs, [] {
+        // Behind a firmware download it would keep the store busy for as long.
+        if (!network::connected() || update::snapshot().state == update::State::Downloading) return;
+        const Snapshot s = snapshot();
+        if (s.haveCatalog || !s.installed.empty()) refreshIfOld(kCheckEveryMs);
+    });
     Index best;
     int slot = -1;
-    bool present = false;
     for (int i = 0; i < 2; ++i) {
         std::string text;
         Index index;
-        struct stat info;
-        present = present || ::stat(hal::fs::path(kIndexFiles[i]).c_str(), &info) == 0;
-        if (readWhole(kIndexFiles[i], kMaxIndexBytes, text) && decode(text, index) && (slot < 0 || index.seq > best.seq)) {
+        if (files::read(kIndexFiles[i], kMaxIndexBytes, text) && decode(text, index) && (slot < 0 || index.seq > best.seq)) {
             best = std::move(index);
             slot = i;
         }
@@ -469,7 +458,10 @@ void prepare() {
     // start a new index without them and the newest serial: the apps stay on
     // disk, not shown, and the store writes nothing (a refresh fails Storage, so
     // install and remove find nothing) until a boot reads an index again or /data is reset.
-    const bool unreadable = slot < 0 && present;
+    // The first file alone is another matter: it was cut short in the first commit of all,
+    // a refresh's, when no app was installed. The second is written from then on.
+    struct stat info;
+    const bool unreadable = slot < 0 && ::stat(hal::fs::path(kIndexFiles[1]).c_str(), &info) == 0;
     if (!unreadable) sweep(best);
     std::lock_guard lock(gMutex);
     gIndex = std::move(best);
@@ -495,12 +487,20 @@ uint32_t version() { return gVersion; }
 
 bool refresh() { return start(Phase::Checking, "", runRefresh); }
 
+bool refreshIfOld(uint32_t ageMs) {
+    {
+        std::lock_guard lock(gMutex);
+        if (gData.haveCatalog && hal::millis() - gCatalogAtMs < ageMs) return false;
+    }
+    return refresh();
+}
+
 bool install(const std::string& id) {
     return start(Phase::Downloading, id, [id] { return runInstall(id); });
 }
 
 void fetchIcon(const Listing& listing, std::function<void(std::string)> done) {
-    hal::worker([listing, done = std::move(done)]() mutable {
+    sys::transfer([listing, done = std::move(done)]() mutable {
         std::string file = runFile(listing, kPackageFiles[kIconFile].name, listing.files[kIconFile]);
         sys::post([file = std::move(file), done = std::move(done)] { done(file); });
     });
@@ -508,7 +508,7 @@ void fetchIcon(const Listing& listing, std::function<void(std::string)> done) {
 
 void fetchIcons(const FileRef& file, std::vector<IconPiece> pieces,
                 std::function<void(std::string, std::vector<IconPiece>)> done) {
-    hal::worker([file, pieces = std::move(pieces), done = std::move(done)]() mutable {
+    sys::transfer([file, pieces = std::move(pieces), done = std::move(done)]() mutable {
         std::string bundle = runAsset(kIconsFile, file);
         std::erase_if(pieces, [&](const IconPiece& piece) {
             if (piece.at > bundle.size() || bundle.size() - piece.at < piece.file.size) return true;
@@ -524,7 +524,7 @@ void fetchIcons(const FileRef& file, std::vector<IconPiece> pieces,
 }
 
 void fetchDetails(const Listing& listing, std::function<void(std::shared_ptr<const Details>)> done) {
-    hal::worker([listing, done = std::move(done)]() mutable {
+    sys::transfer([listing, done = std::move(done)]() mutable {
         std::shared_ptr<Details> details;
         if (listing.details.size != 0) {
             std::string file = runFile(listing, kDetailsFile, listing.details, kMaxDetailsBytes);
@@ -541,7 +541,7 @@ void fetchDetails(const Listing& listing, std::function<void(std::shared_ptr<con
 
 void fetchScreenshot(const Listing& listing, size_t index, const FileRef& file,
                      std::function<void(std::shared_ptr<const Screenshot>)> done) {
-    hal::worker([listing, index, file, done = std::move(done)]() mutable {
+    sys::transfer([listing, index, file, done = std::move(done)]() mutable {
         std::string name = "shot-" + std::to_string(index + 1) + ".pbm";
         auto shot = std::make_shared<Screenshot>();
         shot->file = runFile(listing, name.c_str(), file, kMaxScreenshotBytes);

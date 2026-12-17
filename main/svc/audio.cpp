@@ -4,7 +4,9 @@
 #include <cctype>
 #include <mutex>
 #include <numeric>
+#include <utility>
 
+#include "core/collation.h"
 #include "core/l10n.h"
 #include "hal/audio.h"
 #include "hal/device.h"
@@ -239,12 +241,10 @@ void monitor() {
         if (g.repeat == Repeat::One) startLocked();
         else if (!stepLocked(+1, g.repeat == Repeat::All)) stopLocked("");
     } else if (status.state == hal::media::State::Failed) {
-        if (g.source == Source::Library && !g.skipped && g.tracks.size() > 1) {
-            // One unreadable file should not end the music; two in a row probably
-            // means the card is gone.
-            g.skipped = true;
-            stepLocked(+1, true);
-        } else {
+        // One unreadable file should not end the music; two in a row probably
+        // means the card is gone.
+        const bool skip = g.source == Source::Library && !std::exchange(g.skipped, true) && g.tracks.size() > 1;
+        if (!skip || !stepLocked(+1, g.repeat != Repeat::Off)) {
             stopLocked(status.error.empty() ? L("无法播放", "Cannot play") : status.error);
         }
     } else if (status.state != g.seen || status.title != g.seenTitle) {
@@ -272,7 +272,7 @@ void addFolder(const std::string& dir, const std::string& album, std::vector<Tra
     std::vector<hal::fs::Entry> entries;
     if (!hal::fs::list(dir, entries)) return;
     std::sort(entries.begin(), entries.end(),
-              [](const hal::fs::Entry& a, const hal::fs::Entry& b) { return naturalLess(a.name, b.name); });
+              [](const hal::fs::Entry& a, const hal::fs::Entry& b) { return core::collation::naturalLess(a.name, b.name); });
     for (const hal::fs::Entry& entry : entries) {
         if (entry.directory) {
             if (subfolders != nullptr && !entry.name.starts_with(".")) subfolders->push_back(entry.name);
@@ -328,33 +328,6 @@ void pollCard() {
 }
 
 }  // namespace
-
-bool naturalLess(std::string_view a, std::string_view b) {
-    size_t i = 0, j = 0;
-    while (i < a.size() && j < b.size()) {
-        const auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
-        if (digit(a[i]) && digit(b[j])) {
-            size_t ie = i, je = j;
-            while (ie < a.size() && digit(a[ie])) ++ie;
-            while (je < b.size() && digit(b[je])) ++je;
-            // Compare the runs as numbers: without leading zeros, longer is larger.
-            std::string_view na = a.substr(i, ie - i), nb = b.substr(j, je - j);
-            while (na.size() > 1 && na.front() == '0') na.remove_prefix(1);
-            while (nb.size() > 1 && nb.front() == '0') nb.remove_prefix(1);
-            if (na.size() != nb.size()) return na.size() < nb.size();
-            if (na != nb) return na < nb;
-            i = ie;
-            j = je;
-            continue;
-        }
-        const int ca = std::tolower(static_cast<unsigned char>(a[i]));
-        const int cb = std::tolower(static_cast<unsigned char>(b[j]));
-        if (ca != cb) return ca < cb;
-        ++i;
-        ++j;
-    }
-    return a.size() - i < b.size() - j;
-}
 
 Track trackFromFileName(const std::string& fileName) {
     std::string base = isMp3(fileName) ? fileName.substr(0, fileName.size() - 4) : fileName;

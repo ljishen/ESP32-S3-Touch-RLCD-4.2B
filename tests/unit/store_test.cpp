@@ -655,6 +655,34 @@ TEST(store_index_survives_a_write_cut_short) {
     CHECK(device.exists(dir + "/app.wasm"));
 }
 
+// The first index write of all was cut short: nothing was installed yet, and the store starts over.
+TEST(store_first_index_write_cut_short) {
+    Device device;
+    device.write("/data/store-a", "{\"seq\":1,");
+    store::prepare();
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(device.install("example.counter") == store::Failure::None);
+    store::prepare();
+    CHECK_EQ(store::installed().size(), size_t{1});
+}
+
+// The catalog is fetched again when it is hours old, and daily once there is a reason to.
+TEST(store_catalog_is_refreshed_with_age) {
+    Device device;
+    run(49 * 3'600'000);
+    CHECK(device.requests.empty());  // never opened, nothing installed
+    CHECK(store::refreshIfOld());
+    run(0);
+    CHECK(!store::refreshIfOld());
+    run(store::kShownForMs);
+    CHECK(store::refreshIfOld());
+    run(0);
+    CHECK(device.install("example.counter") == store::Failure::None);
+    device.requests.clear();
+    run(49 * 3'600'000);
+    CHECK_EQ(std::count(device.requests.begin(), device.requests.end(), "catalog.json"), 2);
+}
+
 TEST(store_remove_deletes_the_app_and_its_data) {
     Device device;
     CHECK(device.refresh() == store::Failure::None);

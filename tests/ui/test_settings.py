@@ -25,7 +25,8 @@ SHOTS = os.path.join(ROOT, "build", "host", "shots", "settings")
 
 BACK_BUTTON = (24, 38)
 SWITCH_X = 352          # centre of a row's switch
-ENTRY_CANCEL = (30, 38)  # "Cancel" of the full-screen text entry
+PLACE_SEARCH = (200, 78)    # the Places screen: its search field,
+FIRST_RESULT = (200, 205)   # and the first place found
 SHEET_DONE = (366, 116)  # "Done" of a picker sheet
 WHEEL_Y = 209            # the selected row of a picker sheet's wheels
 WHEEL_ROW = 30
@@ -451,25 +452,25 @@ def test_weather(sim):
     shot(sim, "weather")
     expect_idle(sim)
 
-    # Leaving automatic without a city asks for one; cancelling keeps automatic.
+    # Leaving automatic without a city opens the Weather app's places; going back keeps automatic.
     toggle(sim, "自动定位")
-    expect(sim, overlay="modal", st_wx_auto=True)
-    shot(sim, "weather_search")
-    sim.tap(*ENTRY_CANCEL)
-    sim.advance(500)
-    expect(sim, overlay="none", st_wx_auto=True)
+    sim.advance(400)
+    expect(sim, screen="地点", depth=3, st_wx_auto=True)
+    back(sim)
+    expect(sim, screen="天气", depth=2, st_wx_auto=True)
     assert rows(sim)["自动定位"] == "[on]"
 
     # Search and choose.
     tap_row(sim, "地点")
+    expect(sim, screen="地点", depth=3)
+    sim.tap(*PLACE_SEARCH)
+    sim.advance(400)
     type_and_return(sim, "shenzhen")
     sim.advance(600)
-    expect(sim, screen="选择地点", depth=3, overlay="none")
-    found = list(rows(sim))
-    assert found and found[0] == "深圳", found
+    expect(sim, overlay="none", wx_search="results")
     shot(sim, "weather_results")
-    tap_row(sim, found[0])
-    sim.advance(400)
+    sim.tap(*FIRST_RESULT)
+    sim.advance(500)
     expect(sim, screen="天气", depth=2, st_wx_auto=False, st_place="深圳")
     assert get(sim, "wx_city") == "深圳" and get(sim, "wx_auto") == "0"
     shown = rows(sim)

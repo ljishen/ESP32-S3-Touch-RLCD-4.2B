@@ -8,6 +8,7 @@
 #include "sim_run.h"
 #include "svc/clock.h"
 #include "svc/settings.h"
+#include "sys/runtime.h"
 #include "test.h"
 
 namespace clk = svc::clock;
@@ -231,4 +232,13 @@ TEST(clock_minute_tick_changes_with_the_displayed_minute) {
     const uint32_t shanghai = clk::minuteTick();
     settings::setString(key::kTimeZone, "Asia/Kolkata");
     CHECK(clk::minuteTick() != shanghai);
+}
+
+// The wait for the next minute counts the part of the second already gone.
+TEST(clock_minute_turns_on_time) {
+    boot();
+    hal::clock::set(kNow);  // 10 s before the minute
+    host::advance(700);
+    clk::begin();
+    CHECK_EQ(sys::nextTimerDelayMs(), 9300u);
 }

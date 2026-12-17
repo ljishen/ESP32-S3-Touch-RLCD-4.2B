@@ -188,8 +188,8 @@ private:
 
 // Whether a Store page may fetch an icon or an app's details now: not while
 // an operation of the store runs (`idle` false), nor while Software Update
-// downloads. hal::http does one transfer at a time, and a fetch waiting behind
-// one of those would hold one of the two workers for as long.
+// downloads: transfers run one after the other (sys::transfer), so a fetch would
+// come only when that ends, minutes later, for a page long closed.
 bool canFetch(bool idle) {
     static uint32_t seen = 0;
     static bool downloading = false;
@@ -592,9 +592,7 @@ public:
     ~RootPage() override { *alive_ = false; }
 
     void onAppear() override {
-        // Opening the store asks for the catalog until it has one; "Check Again" asks again.
-        st::Snapshot s = st::snapshot();
-        if (!s.haveCatalog && s.phase == st::Phase::Idle) st::refresh();
+        st::refreshIfOld();
         icons().retry();
         StoreScreen::onAppear();
     }

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/base64.h"
+#include "core/crc32.h"
 #include "hal/device.h"
 #include "hal/hal.h"
 #include "sys/runtime.h"
@@ -28,18 +29,9 @@ std::map<std::string, Handler, std::less<>>& commands() {
     return table;
 }
 
-std::vector<std::function<void(Fields&)>>& stateHooks() {
-    static std::vector<std::function<void(Fields&)>> hooks;
+std::vector<StateHook>& stateHooks() {
+    static std::vector<StateHook> hooks;
     return hooks;
-}
-
-uint32_t crc32(const uint8_t* data, size_t length) {
-    uint32_t crc = 0xFFFFFFFFu;
-    for (size_t i = 0; i < length; ++i) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-    }
-    return ~crc;
 }
 
 // Schedules a touch sample `delayMs` from `t0`. The sample carries its scheduled
@@ -79,7 +71,7 @@ void cmdShot(const Args&, Writer& out) {
     hal::display::readBack(frame.data());
     char header[48];
     std::snprintf(header, sizeof header, "SHOT %d %d %08x", hal::kScreenWidth, hal::kScreenHeight,
-                  static_cast<unsigned>(crc32(frame.data(), frame.size())));
+                  static_cast<unsigned>(core::crc32(frame.data(), frame.size())));
     out.line(header);
     for (int y = 0; y < hal::kScreenHeight; ++y) {
         out.line(core::base64Encode(frame.data() + y * hal::kScreenStride, hal::kScreenStride));
@@ -175,7 +167,7 @@ void cmdState(const Args&, Writer& out) {
     f.flag("dark", darkMode());
     f.number("uptime_ms", hal::millis());
     f.number("heap", static_cast<long long>(hal::sys::heap().internalFree));
-    for (const auto& hook : stateHooks()) hook(f);
+    for (StateHook hook : stateHooks()) hook(f);
     out.line("STATE {" + f.json() + "}");
 }
 
@@ -253,8 +245,9 @@ void registerCommand(std::string name, Handler handler) {
     commands()[std::move(name)] = std::move(handler);
 }
 
-void addStateHook(std::function<void(Fields&)> hook) {
-    stateHooks().push_back(std::move(hook));
+void addStateHook(StateHook hook) {
+    std::vector<StateHook>& hooks = stateHooks();
+    if (std::find(hooks.begin(), hooks.end(), hook) == hooks.end()) hooks.push_back(hook);
 }
 
 void feed(const char* line, Writer& out) {

@@ -74,8 +74,9 @@ Reading describeReading(const climate::Snapshot& now, bool fahrenheit) {
     Reading reading;
     char text[16];
     // A tenth of a Fahrenheit degree is finer than the sensor.
-    std::snprintf(text, sizeof text, fahrenheit ? "%.0f°" : "%.1f°",
-                  static_cast<double>(toDisplay(now.temperatureC, fahrenheit)));
+    const double steps = fahrenheit ? 1 : 10;
+    const double shown = std::round(static_cast<double>(toDisplay(now.temperatureC, fahrenheit)) * steps) / steps;
+    std::snprintf(text, sizeof text, fahrenheit ? "%.0f°" : "%.1f°", shown + 0.0);  // + 0.0: no "-0.0°"
     reading.temperature = text;
     reading.humidity = std::to_string(std::lround(now.humidityPercent)) + "%";
     reading.comfort = climate::comfortText(now.comfort);

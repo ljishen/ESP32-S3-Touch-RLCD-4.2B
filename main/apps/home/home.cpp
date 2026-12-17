@@ -230,8 +230,7 @@ void describe(sys::console::Fields& f) {
 }  // namespace
 
 std::unique_ptr<ui::Screen> makeRoot() {
-    static const bool hooked = (sys::console::addStateHook(describe), true);
-    (void)hooked;
+    sys::console::addStateHook(describe);
     return std::make_unique<HomeScreen>();
 }
 

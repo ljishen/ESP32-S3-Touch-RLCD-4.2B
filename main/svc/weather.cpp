@@ -167,6 +167,7 @@ void finish(uint32_t fetchedGeneration, bool automatic, const Fetched& fetched) 
             data.hasData = true;
             data.stale = false;
             data.place = fetched.place.name;
+            data.placeByIp = automatic;
             data.forecast = fetched.forecast;
             data.air = fetched.air;
             data.updatedAt = clock::now();
@@ -262,18 +263,18 @@ void refresh() {
     }
     changed();
     auto fetched = std::make_shared<Fetched>();
-    sys::async([=] { *fetched = fetch(place, locate); },
-               [=, started = generation] { finish(started, automatic, *fetched); });
+    sys::transfer([=] { *fetched = fetch(place, locate); },
+                  [=, started = generation] { finish(started, automatic, *fetched); });
 }
 
 void search(const std::string& query, SearchCallback callback) {
     uint32_t serial = ++searchSerial;
     auto places = std::make_shared<std::vector<Place>>();
     auto ok = std::make_shared<bool>(false);
-    sys::async([=] { *ok = findPlaces(query, *places); },
-               [=] {
-                   if (serial == searchSerial) callback(*ok, *places);
-               });
+    sys::transfer([=] { *ok = findPlaces(query, *places); },
+                  [=] {
+                      if (serial == searchSerial) callback(*ok, *places);
+                  });
 }
 
 bool findPlaces(const std::string& query, std::vector<Place>& out) {

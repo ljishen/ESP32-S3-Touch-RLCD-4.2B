@@ -111,7 +111,12 @@ public:
         Accessory::Kind before = row_.accessory.kind;
         // Rows go to views by position: a row moved here from elsewhere gets a
         // new button, so a press on the old one does not run the new row's action.
+        // A press or a swipe on the row itself ends, for the same reason.
         bool sameRow = row.title == row_.title;
+        if (!sameRow) {
+            press_.cancel();
+            swiping_ = wasOpen_ = false;
+        }
         row_ = std::move(row);
         card_ = card;
         swipe_.set(0);

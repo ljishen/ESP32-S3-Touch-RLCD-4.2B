@@ -33,6 +33,7 @@ constexpr int kPinSdD0 = 39;
 wl_handle_t dataVolume = WL_INVALID_HANDLE;
 std::mutex sdMutex;
 sdmmc_card_t* card;  // null while the card is not mounted
+int sdReaders;       // SdReader objects alive
 
 // A namespace opened for one operation. Nothing keeps a handle, so wipe() can
 // take the partition away at any time.
@@ -85,12 +86,6 @@ bool onData(const std::string& path) {
 
 // The card answers a status request only while it is in the slot.
 bool cardAlive() { return card && sdmmc_get_status(card) == ESP_OK; }
-
-void unmountLocked() {
-    if (!card) return;
-    esp_vfs_fat_sdcard_unmount(kSdRoot, card);
-    card = nullptr;
-}
 
 // "/sd/music" as FatFs names it: "<drive>:/music". Empty if the volume is not mounted.
 std::string fatPath(const std::string& virtualPath) {
@@ -218,11 +213,14 @@ namespace fs {
 
 std::string path(const std::string& virtualPath) { return virtualPath; }
 
-bool mountSd() {
-    const std::lock_guard lock(sdMutex);
+static bool mountLocked() {
     if (cardAlive()) return true;
-    // Mounted but silent: the card was pulled out. Start over, in case another is in.
-    unmountLocked();
+    if (card) {
+        // Mounted but silent: the card was pulled out. Start over, in case another is in.
+        if (sdReaders > 0) return false;
+        esp_vfs_fat_sdcard_unmount(kSdRoot, card);
+        card = nullptr;
+    }
 
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
     host.flags = SDMMC_HOST_FLAG_1BIT;  // only D0 is wired
@@ -244,9 +242,20 @@ bool mountSd() {
     return true;
 }
 
-void unmountSd() {
+bool mountSd() {
     const std::lock_guard lock(sdMutex);
-    unmountLocked();
+    return mountLocked();
+}
+
+SdReader::SdReader() {
+    const std::lock_guard lock(sdMutex);
+    mounted_ = mountLocked();  // before it counts: its own hold must not keep a pulled card from being replaced
+    ++sdReaders;
+}
+
+SdReader::~SdReader() {
+    const std::lock_guard lock(sdMutex);
+    --sdReaders;
 }
 
 // Reads the directory through FatFs instead of readdir() and stat(): FatFs

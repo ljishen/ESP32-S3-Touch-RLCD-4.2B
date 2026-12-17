@@ -981,3 +981,74 @@ TEST(png_large_image_uses_several_blocks_and_writes_a_file) {
     std::remove(path);
     CHECK(!writePng("/nonexistent-directory/x.png", c.asBitmap()));
 }
+
+// The scaled blit counts whole bytes at a time; this counts pixel by pixel, as the
+// rule is written: a destination pixel covers the source pixels from its own edge to
+// the next one's (at least one), and is ink when at least half of them are.
+TEST(scaled_blit_matches_a_pixel_by_pixel_count) {
+    uint32_t seed = 1;
+    auto random = [&](int limit) {
+        seed = seed * 1664525 + 1013904223;
+        return static_cast<int>((seed >> 8) % static_cast<uint32_t>(limit));
+    };
+    int wrong = 0;
+    for (int round = 0; round < 400 && wrong == 0; ++round) {
+        Canvas src(1 + random(130), 1 + random(90));
+        const int density = random(5);
+        for (int y = 0; y < src.height(); ++y) {
+            for (int x = 0; x < src.width(); ++x) {
+                if (random(4) < density) src.fillRect({x, y, 1, 1});
+            }
+        }
+        const Rect from{random(src.width()), random(src.height()), 0, 0};
+        const Rect part{from.x, from.y, 1 + random(src.width() - from.x), 1 + random(src.height() - from.y)};
+        const Rect to{random(40) - 20, random(40) - 20, 1 + random(140), 1 + random(100)};
+        const bool invert = random(2) != 0;
+        Canvas out(100, 70);
+        out.drawBitmapScaled(src.asBitmap(), part, to, invert);
+        for (int y = std::max(0, to.y); y < std::min(70, to.bottom()); ++y) {
+            for (int x = std::max(0, to.x); x < std::min(100, to.right()); ++x) {
+                auto span = [](int at, int size, int length) {
+                    const int first = at * length / size;
+                    return std::pair(first, std::max(first + 1, (at + 1) * length / size));
+                };
+                const auto [x0, x1] = span(x - to.x, to.w, part.w);
+                const auto [y0, y1] = span(y - to.y, to.h, part.h);
+                int ink = 0;
+                for (int sy = y0; sy < y1; ++sy) {
+                    for (int sx = x0; sx < x1; ++sx) ink += src.get(part.x + sx, part.y + sy);
+                }
+                wrong += out.get(x, y) != ((2 * ink >= (x1 - x0) * (y1 - y0)) != invert);
+            }
+        }
+    }
+    CHECK_EQ(wrong, 0);
+}
+
+TEST(added_ink_and_paper_leave_the_rest) {
+    Canvas tone(70, 16), c(70, 16);
+    tone.clear(Paint::tone(5));
+    for (int x = 0; x < 70; x += 3) c.fillRect({x, 0, 1, 16});
+    Canvas before(70, 16);
+    auto keep = [&] { before.blit(c, {0, 0, 70, 16}, {0, 0}); };
+    keep();
+    const Rect area{3, 2, 61, 11};
+    c.fillRect(area, Paint::addInk(5));
+    bool ink = true, paper = true;
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 70; ++x) {
+            const bool in = x >= area.x && x < area.right() && y >= area.y && y < area.bottom();
+            ink = ink && c.get(x, y) == (before.get(x, y) || (in && tone.get(x, y)));
+        }
+    }
+    CHECK(ink);
+    keep();
+    c.fillRect(area, Paint::addPaper(5));
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 70; ++x) {
+            const bool in = x >= area.x && x < area.right() && y >= area.y && y < area.bottom();
+            paper = paper && c.get(x, y) == (before.get(x, y) && !(in && tone.get(x, y)));
+        }
+    }
+    CHECK(paper);
+}

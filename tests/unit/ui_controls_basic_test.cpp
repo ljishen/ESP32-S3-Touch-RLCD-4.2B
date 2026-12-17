@@ -209,6 +209,14 @@ TEST(ui_controls_segmented_selects_the_touched_segment) {
     CHECK_EQ(changes, 1);
     seg.select(7);  // out of range: ignored
     CHECK_EQ(seg.selected(), 0);
+
+    // A page scrolled by a finger that came down on it keeps its segment.
+    s.finger.down(50 + 250, 115);
+    CHECK_EQ(seg.selected(), 0);
+    s.finger.move(0, -40, 4);
+    s.finger.up();
+    CHECK_EQ(seg.selected(), 0);
+    CHECK_EQ(changes, 1);
 }
 
 namespace {

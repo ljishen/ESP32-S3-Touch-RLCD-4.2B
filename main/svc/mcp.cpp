@@ -1,6 +1,7 @@
 #include "svc/mcp.h"
 
 #include <algorithm>
+#include <cmath>
 #include <initializer_list>
 #include <mutex>
 #include <vector>
@@ -142,8 +143,9 @@ Json weekdayList(uint8_t mask) {
 Result deviceStatus(const Json&) {
     Json out = Json::object();
     const climate::Snapshot air = climate::snapshot();
-    out.set("temperature_c", air.valid ? Json(static_cast<double>(air.temperatureC)) : Json());
-    out.set("humidity_percent", air.valid ? Json(static_cast<double>(air.humidityPercent)) : Json());
+    // As the screen shows them: a float's own digits would read 23.399999.
+    auto tenths = [&](float value) { return air.valid ? Json(std::round(static_cast<double>(value) * 10) / 10) : Json(); };
+    out.set("temperature_c", tenths(air.temperatureC)).set("humidity_percent", tenths(air.humidityPercent));
     const battery::Snapshot power = battery::snapshot();
     out.set("battery_percent", power.valid ? Json(power.percent) : Json());
     out.set("charging", power.charging);

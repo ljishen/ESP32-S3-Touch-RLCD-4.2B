@@ -13,9 +13,6 @@ namespace {
 ModalHost* gCurrentHost = nullptr;
 bool gDimClears = false;
 
-// 4x4 Bayer thresholds: a pixel is inked when its entry is below the level.
-constexpr uint8_t kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-
 }  // namespace
 
 void setDimForDarkAppearance(bool dark) {
@@ -24,25 +21,7 @@ void setDimForDarkAppearance(bool dark) {
 
 void drawDim(gfx::Canvas& c, core::Rect area, int level) {
     level = std::clamp(level, 0, 16);
-    area = area.intersect(c.clipBounds());
-    if (level == 0 || area.empty()) return;
-    // One masked row per scan line: the pattern is anchored to the device so it
-    // does not crawl when the dimmed area moves.
-    constexpr int kMaxWidth = 512;
-    uint8_t rows[4][kMaxWidth / 8] = {};
-    core::Point origin = c.origin();
-    int width = std::min(area.w, kMaxWidth);
-    for (int phase = 0; phase < 4; ++phase) {
-        for (int x = 0; x < width; ++x) {
-            int deviceX = origin.x + area.x + x;
-            if (kBayer[phase][deviceX & 3] < level) rows[phase][x >> 3] |= static_cast<uint8_t>(0x80 >> (x & 7));
-        }
-    }
-    for (int y = 0; y < area.h; ++y) {
-        int deviceY = origin.y + area.y + y;
-        gfx::Bitmap row{rows[deviceY & 3], static_cast<uint16_t>(width), 1};
-        c.drawBitmap(row, area.x, area.y + y, gDimClears ? gfx::kPaper : gfx::kInk);
-    }
+    c.fillRect(area, gDimClears ? gfx::Paint::addPaper(level) : gfx::Paint::addInk(level));
 }
 
 // --- Modal ---

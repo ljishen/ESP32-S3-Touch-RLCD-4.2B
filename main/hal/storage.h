@@ -26,7 +26,19 @@ namespace fs {
 std::string path(const std::string& virtualPath);
 // Mounts the card if present. Cheap when already mounted. Returns whether it is mounted.
 bool mountSd();
-void unmountSd();
+// Mounts the card and, while it lives, keeps that mount even when the card is pulled:
+// a file open on it then fails to read, where unmounting would free what it reads through.
+class SdReader {
+public:
+    SdReader();
+    ~SdReader();
+    SdReader(const SdReader&) = delete;
+    SdReader& operator=(const SdReader&) = delete;
+    explicit operator bool() const { return mounted_; }
+
+private:
+    bool mounted_;
+};
 struct Entry {
     std::string name;
     bool directory;

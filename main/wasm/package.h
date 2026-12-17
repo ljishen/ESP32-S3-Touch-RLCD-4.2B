@@ -59,8 +59,6 @@ struct Package {
 // Reads the manifest and icon of the package in `dir` (a virtual path); the
 // module is read when the app launches. False with the reason in `error`.
 bool readPackage(const std::string& dir, Package& out, std::string& error);
-// Reads a whole file of at most maxBytes. False if it is missing, unreadable or larger.
-bool readFile(const std::string& virtualPath, size_t maxBytes, std::vector<uint8_t>& out);
 
 // Readies the store (svc::store::prepare) and puts the packages in kAppsDir in
 // the app table (sys::setInstalledApps), in order of id; the store's changes

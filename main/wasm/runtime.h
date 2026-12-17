@@ -28,6 +28,7 @@
 //     answer_text(buf, cap) -> len                     in rlcd_answer to an input: the text
 //   module rlcd_sys_v2 (API level 2)
 //     save(data, len) -> 1 | 0                         the app's saved data, replaced whole
+//                                                      (with load, kMaxStorageCalls a call)
 //     load(buf, cap) -> len | -1                       copies at most cap bytes; -1 when none
 //     timer(ms)                                        one rlcd_timer after ms (at least
 //                                                      kMinTimerMs), while the app is shown; 0 cancels
@@ -85,6 +86,10 @@ inline constexpr size_t kMaxSections = 16;           // per screen
 inline constexpr size_t kMaxRows = 64;               // per screen, across its sections
 inline constexpr size_t kMaxRequests = 8;            // navigation requests per call
 inline constexpr size_t kMaxSaveBytes = 8 * 1024;    // an app's saved data
+// Calls of save and load together in one call into the app: each copies up to
+// kMaxSaveBytes, so the instruction budget alone would let a loop of them hold
+// the UI thread for seconds.
+inline constexpr int kMaxStorageCalls = 64;
 inline constexpr size_t kMaxMenuOptions = 4;   // with a title, the most ui::ActionSheet fits on screen
 inline constexpr uint32_t kMinTimerMs = RLCD_TIMER_MIN_MS;
 inline constexpr uint32_t kBannerIntervalMs = RLCD_BANNER_INTERVAL_MS;
@@ -95,6 +100,7 @@ static_assert(kMaxTextBytes >= RLCD_MIN_TEXT_BYTES);
 static_assert(kMaxSections >= RLCD_MIN_SECTIONS);
 static_assert(kMaxRows >= RLCD_MIN_ROWS);
 static_assert(kMaxSaveBytes >= RLCD_MIN_SAVE_BYTES);
+static_assert(kMaxStorageCalls >= RLCD_MIN_STORAGE_CALLS);
 static_assert(kMaxMenuOptions >= RLCD_MIN_MENU_OPTIONS);
 static_assert(core::kMaxAppRoutes == RLCD_MAX_ROUTES);
 
@@ -205,6 +211,8 @@ private:
     Page* page_ = nullptr;  // set during rlcd_build only
     size_t rows_ = 0;
     int logs_ = 0;  // log lines in this call
+    int storageCalls_ = 0;  // save and load in this call
+    std::optional<std::vector<uint8_t>> saved_;  // what it saved or loaded last: the flash is read once
     std::vector<Request> requests_;
     In in_ = In::None;
     Services services_;

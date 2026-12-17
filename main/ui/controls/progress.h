@@ -1,4 +1,4 @@
-// Indicators: PageDots, ProgressBar, ProgressRing, StopRing and the activity Spinner.
+// Indicators: PageDots, ProgressBar, StopRing and the activity Spinner.
 #pragma once
 
 #include <string>
@@ -35,23 +35,6 @@ public:
 
 private:
     float value_ = 0;
-};
-
-// A ring that fills clockwise from 12 o'clock, inscribed in the frame.
-class ProgressRing : public View {
-public:
-    float thickness = 6;
-    bool roundCaps = true;
-    const gfx::Font* font = &gfx::type::title;
-
-    float value() const { return value_; }
-    void setValue(float value);  // 0..1
-    void setText(std::string text);  // centred in the ring; empty for none
-    void draw(gfx::Canvas& c) override;
-
-private:
-    float value_ = 0;
-    std::string text_;
 };
 
 // A download that can be stopped: a thin ring that fills with the progress

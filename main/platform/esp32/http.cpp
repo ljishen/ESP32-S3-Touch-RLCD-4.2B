@@ -19,6 +19,7 @@
 #include "miniz.h"
 
 #include "hal/device.h"
+#include "hal/hal.h"
 #include "hal/net.h"
 
 namespace {
@@ -29,6 +30,9 @@ constexpr int kMaxRedirects = 5;
 // Also the limit for the response headers and for the request line, and
 // redirect targets with signed query strings run past 1 KB.
 constexpr int kBufferBytes = 4096;
+
+// How long a read waits before the request is asked again whether it was cancelled.
+constexpr int kReadMs = 1000;
 
 // One transfer at a time. Several TLS sessions at once multiply what each
 // takes from internal RAM, and the callers are background refreshes that lose
@@ -208,10 +212,15 @@ const char* readBody(esp_http_client_handle_t client, const hal::http::Request& 
     if (!request.onData && !gzip && announced > 0) {
         response.body.reserve(size_t(std::min<int64_t>(announced, int64_t(request.maxBodyBytes))));
     }
-    for (;;) {
+    esp_http_client_set_timeout_ms(client, std::min(kReadMs, int(request.timeoutMs)));
+    for (uint32_t lastData = hal::millis();;) {
         if (request.cancelled && request.cancelled()) return "cancelled";
         const int count = esp_http_client_read(client, reinterpret_cast<char*>(buffer.get()), kBufferBytes);
-        if (count == -ESP_ERR_HTTP_EAGAIN) return "timeout";
+        if (count == -ESP_ERR_HTTP_EAGAIN) {
+            if (hal::millis() - lastData >= request.timeoutMs) return "timeout";
+            continue;
+        }
+        lastData = hal::millis();
         if (count < 0) return "connection lost";
         if (count == 0) return esp_http_client_is_complete_data_received(client) ? "" : "incomplete";
         const bool ok = gzip ? inflater.feed(buffer.get(), size_t(count), deliver) : deliver(buffer.get(), size_t(count));

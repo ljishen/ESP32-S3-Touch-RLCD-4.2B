@@ -19,6 +19,10 @@ void cancel(TimerId id);
 // Runs `work` on a worker thread, then `done` on the UI thread.
 // On the simulator both run inline, in order.
 void async(std::function<void()> work, std::function<void()> done = {});
+// As async, for work that is an HTTP transfer. hal::http does one at a time, so
+// these run one after the other: one that waits for another, for minutes behind a
+// firmware download, does not hold the second worker meanwhile.
+void transfer(std::function<void()> work, std::function<void()> done = {});
 // As async, with `work` on hal::compute's thread: memory-only work, no flash.
 void compute(std::function<void()> work, std::function<void()> done = {});
 
@@ -27,7 +31,7 @@ void compute(std::function<void()> work, std::function<void()> done = {});
 void runPending();
 uint32_t nextTimerDelayMs();
 
-// Drops every posted closure and timer, as a power cycle would. The simulator
+// Drops every posted closure, transfer and timer, as a power cycle would. The simulator
 // calls this from host::reset() so one test's timers do not fire in the next.
 void reset();
 

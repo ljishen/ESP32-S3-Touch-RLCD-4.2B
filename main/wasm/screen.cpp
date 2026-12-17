@@ -13,6 +13,7 @@
 #include "core/l10n.h"
 #include "gfx/icons.h"
 #include "svc/appdata.h"
+#include "svc/files.h"
 #include "svc/notify.h"
 #include "sys/app.h"
 #include "sys/console.h"
@@ -406,7 +407,7 @@ std::unique_ptr<ui::Screen> makeRoot(std::shared_ptr<const Package> package) {
         std::string error;
     };
     auto compiled = std::make_shared<Compiled>();
-    if (!readFile(package->dir + "/app.wasm", kMaxModuleBytes, compiled->bytes)) {
+    if (!svc::files::read(package->dir + "/app.wasm", kMaxModuleBytes, compiled->bytes)) {
         compiled->error = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
     }
     sys::after(kLoadingRowDelayMs, [weak = std::weak_ptr<Session>(session)] {

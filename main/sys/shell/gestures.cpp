@@ -23,15 +23,28 @@ void EdgeRecognizer::emit(EdgePan::Phase phase, core::Point pos) {
     if (onPan) onPan({candidate_, phase, pos, start_, velocity_.vx(), velocity_.vy()});
 }
 
+void EdgeRecognizer::cancel() {
+    constexpr float kThrownBack = 1000.0f;  // px/s, far past every flick
+    if (claimed_) {
+        claimed_ = false;  // first: onPan may come back here
+        if (onPan) {
+            onPan({candidate_, EdgePan::Phase::End, velocity_.last(), start_,
+                   candidate_ == Edge::Left ? -kThrownBack : 0,
+                   candidate_ == Edge::Bottom ? kThrownBack : candidate_ == Edge::TopRight ? -kThrownBack : 0});
+        }
+    }
+    candidate_ = Edge::None;
+}
+
 bool EdgeRecognizer::feed(const hal::touch::Sample& s) {
     core::Point p{s.x, s.y};
     if (!s.down) {
         bool wasClaimed = claimed_;
-        if (claimed_) {
+        contact_ = claimed_ = false;
+        if (wasClaimed) {
             velocity_.lift(p, s.timeMs);
             emit(EdgePan::Phase::End, p);
         }
-        contact_ = claimed_ = false;
         candidate_ = Edge::None;
         return wasClaimed;
     }

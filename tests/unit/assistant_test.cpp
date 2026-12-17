@@ -574,6 +574,28 @@ TEST(assistant_dismiss_and_failures) {
     CHECK(assistant::snapshot().state == State::Error);
 }
 
+// Dismissed while the connection is being opened, which takes seconds on the board: it is
+// over for the user at once, and summoned again it is one conversation.
+TEST(assistant_dismissed_while_connecting) {
+    boot(boundReply("token-1", 2));
+    host::holdWorkers(true);
+    assistant::summon();
+    run(40);
+    CHECK(assistant::snapshot().state == State::Connecting);
+    assistant::dismiss();
+    CHECK(assistant::snapshot().state == State::Idle);
+    assistant::summon();
+    CHECK(assistant::snapshot().state == State::Connecting);
+    service.upgrades.clear();
+    host::holdWorkers(false);
+    while (host::heldWorkers() > 0) host::runHeldWorker();
+    run(40);
+    pushHello();
+    run(40);
+    CHECK(assistant::snapshot().state == State::Listening);
+    CHECK_EQ(service.upgrades.size(), size_t{1});
+}
+
 TEST(assistant_hang_up_after_a_reply_ends_without_an_error) {
     boot(boundReply());
     converse();

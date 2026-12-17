@@ -92,6 +92,7 @@ Session s;
 // UI thread only.
 sys::TimerId gHousekeeping = 0, gWakePoll = 0;
 bool gWakeArmed = false;
+bool gPumping = false;  // pump() comes back by itself: one is enough, and two would share the session
 
 bool reached(uint32_t since, uint32_t interval) {
     return static_cast<uint32_t>(hal::millis() - since) >= interval;
@@ -460,7 +461,8 @@ void step() {
 // a loop on the device and a 20 ms timer on the simulator, where work is inline.
 void pump() {
     sys::async(step, [] {
-        if (inConversation()) sys::after(kStepMs, pump);
+        gPumping = inConversation();
+        if (gPumping) sys::after(kStepMs, pump);
     });
 }
 
@@ -501,7 +503,7 @@ void housekeeping() {
             g.activating = startActivation = true;
         }
     }
-    if (startActivation) sys::async([] { activate(); });
+    if (startActivation) sys::transfer([] { activate(); });
 }
 
 }  // namespace
@@ -510,7 +512,7 @@ void begin() {
     sys::cancel(gHousekeeping);
     sys::cancel(gWakePoll);
     gWakePoll = 0;
-    gWakeArmed = false;
+    gWakeArmed = gPumping = false;
     hal::voice::setWakeWordEnabled(false);
     s = Session{};
     {
@@ -541,7 +543,8 @@ void begin() {
 
 Snapshot snapshot() {
     std::lock_guard lock(gMutex);
-    if (g.conversing) return g.talk;
+    // Dismissed is over for the user, though a connection being opened takes seconds to give up.
+    if (g.conversing && !g.dismissed) return g.talk;
     Snapshot snap;
     snap.state = restStateLocked();
     snap.emotion = "neutral";
@@ -569,6 +572,7 @@ void summon() {
         std::lock_guard lock(gMutex);
         if (g.conversing) {
             g.bargeIn = true;
+            if (std::exchange(g.dismissed, false)) bumpLocked();  // not torn down yet: it goes on
             return;
         }
         g.error.clear();
@@ -594,7 +598,8 @@ void summon() {
     sounds::play(sounds::Sound::AssistantBegin);
     sys::post([] {
         applyWakeWord();
-        pump();
+        // The last conversation's pump may not have seen its end yet, and goes on with this one.
+        if (!std::exchange(gPumping, true)) pump();
     });
 }
 

@@ -320,6 +320,10 @@ private:
     float used_;
 };
 
+std::string counted(size_t count, const char* zh, const char* en) {
+    return std::to_string(count) + L(zh, en) + L("", count == 1 ? "" : "s");
+}
+
 class StoragePage : public Page {
 public:
     StoragePage() : Page(L("存储空间", "Storage")), usage_(std::make_shared<Usage>()) {}
@@ -333,7 +337,8 @@ public:
 
     void build(ui::ListBuilder& b) override {
         b.section(L("内部存储", "Internal Storage"),
-                  L("保存室内温湿度的历史记录。", "Holds the history of indoor temperature and humidity."));
+                  L("保存已安装的应用及其数据，以及室内温湿度的历史记录。",
+                    "Holds installed apps and their data, and the history of indoor temperature and humidity."));
         volume(b, L("内部存储", "Internal"), usage_->dataOk, usage_->data);
 
         b.section(L("存储卡", "Card"), usage_->measured && !usage_->sdOk
@@ -347,8 +352,8 @@ public:
                 if (svc::photos::item(i).kind == svc::photos::Kind::Card) ++pictures;
             }
             b.row({.title = L("音乐", "Music"),
-                   .value = std::to_string(svc::audio::library().size()) + L(" 首", " songs")});
-            b.row({.title = L("照片", "Photos"), .value = std::to_string(pictures) + L(" 张", " pictures")});
+                   .value = counted(svc::audio::library().size(), " 首", " song")});
+            b.row({.title = L("照片", "Photos"), .value = counted(static_cast<size_t>(pictures), " 张", " picture")});
         }
     }
 
@@ -412,9 +417,9 @@ public:
                                    {{.label = L("取消", "Cancel"), .role = ui::AlertButton::Role::Cancel},
                                     {.label = L("还原", "Reset"), .role = ui::AlertButton::Role::Destructive, .action = resetSettings}});
                }});
-        b.section({}, L("抹掉设置、网络、闹钟、绑定和内部存储中的记录，然后重新启动。存储卡不受影响。",
-                        "Erases settings, networks, alarms, the binding and the records in internal storage, then restarts. "
-                        "The card is left alone."));
+        b.section({}, L("抹掉设置、网络、闹钟、绑定、已安装的应用及其数据和内部存储中的记录，然后重新启动。存储卡不受影响。",
+                        "Erases settings, networks, alarms, the binding, installed apps with their data and the records "
+                        "in internal storage, then restarts. The card is left alone."));
         b.row({.title = L("抹掉所有内容和设置", "Erase All Content and Settings"), .destructive = true, .onTap = [] {
                    ui::Alert::show(L("抹掉所有内容？", "Erase Everything?"),
                                    L("此操作无法撤销。设备将重新启动并回到初始设置。",

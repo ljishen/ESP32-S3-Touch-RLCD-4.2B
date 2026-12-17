@@ -46,12 +46,14 @@
 #define RLCD_MIN_SECTIONS 16
 #define RLCD_MIN_TEXT_BYTES 256
 
-/* Level 2 adds two, on the same terms:
+/* Level 2 adds three, on the same terms:
  *
  *   RLCD_MIN_SAVE_BYTES    bytes of saved data (rlcd_save)
+ *   RLCD_MIN_STORAGE_CALLS calls of rlcd_save and rlcd_load together in one call
  *   RLCD_MIN_MENU_OPTIONS  options in one menu (rlcd_menu)
  */
 #define RLCD_MIN_SAVE_BYTES 8192
+#define RLCD_MIN_STORAGE_CALLS 64
 #define RLCD_MIN_MENU_OPTIONS 4
 
 /* Level 2's fixed rules: the shortest timer, the time between two banners,
@@ -170,7 +172,9 @@ RLCD_IMPORT("rlcd_ui_v2", "answer_text") int rlcd_answer_text(char* out, int cap
 /* Level 2, rlcd_sys_v2. Saved data is one block of at most
  * RLCD_MIN_SAVE_BYTES, replaced whole by each save (1 when kept, 0 when too
  * large) and kept on the device while the app is installed. rlcd_load copies
- * at most `capacity` bytes and returns the size saved, or -1 when nothing is. */
+ * at most `capacity` bytes and returns the size saved, or -1 when nothing is.
+ * Save once when something changed: an app that saves and loads more than
+ * RLCD_MIN_STORAGE_CALLS times in one call may be stopped. */
 RLCD_IMPORT("rlcd_sys_v2", "save") int rlcd_save(const void* data, int len);
 RLCD_IMPORT("rlcd_sys_v2", "load") int rlcd_load(void* out, int capacity);
 /* Calls

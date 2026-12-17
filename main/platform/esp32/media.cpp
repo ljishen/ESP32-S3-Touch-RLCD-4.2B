@@ -135,24 +135,6 @@ uint32_t bigEndian(const uint8_t* bytes, int count, int bitsPerByte = 8) {
     return value;
 }
 
-void appendUtf8(std::string& out, uint32_t codePoint) {
-    if (codePoint < 0x80) {
-        out += char(codePoint);
-    } else if (codePoint < 0x800) {
-        out += char(0xC0 | codePoint >> 6);
-        out += char(0x80 | (codePoint & 0x3F));
-    } else if (codePoint < 0x10000) {
-        out += char(0xE0 | codePoint >> 12);
-        out += char(0x80 | ((codePoint >> 6) & 0x3F));
-        out += char(0x80 | (codePoint & 0x3F));
-    } else {
-        out += char(0xF0 | codePoint >> 18);
-        out += char(0x80 | ((codePoint >> 12) & 0x3F));
-        out += char(0x80 | ((codePoint >> 6) & 0x3F));
-        out += char(0x80 | (codePoint & 0x3F));
-    }
-}
-
 bool validUtf8(const std::string& text) {
     for (size_t i = 0; i < text.size();) {
         const uint8_t lead = uint8_t(text[i]);
@@ -190,7 +172,8 @@ std::string tagText(const uint8_t* data, size_t size) {
                 unit = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
                 i += 2;
             }
-            appendUtf8(text, unit);
+            char bytes[4];
+            text.append(bytes, size_t(core::utf8::encode(unit, bytes)));
         }
         return text;
     }
@@ -591,10 +574,14 @@ void restartPosition(uint32_t positionMs) {
     queuedSamples = 0;
 }
 
-void playFile(const std::string& source, uint32_t generation, uint8_t* input) {
-    hal::fs::mountSd();
+// True when a seek came while the end of the song was playing out: play it again for that.
+bool playFile(const std::string& source, uint32_t generation, uint8_t* input) {
+    const hal::fs::SdReader card;
     FILE* const file = fopen(hal::fs::path(source).c_str(), "rb");
-    if (!file) return fail(generation, "cannot open the file");
+    if (!file) {
+        fail(generation, "cannot open the file");
+        return false;
+    }
     FileInfo info;
     readTags(file, info);
     fseek(file, 0, SEEK_END);
@@ -643,11 +630,15 @@ void playFile(const std::string& source, uint32_t generation, uint8_t* input) {
         if (outcome == Outcome::Interrupted) outcome = Outcome::Continue;  // a seek or a new source: the loop looks
     }
     fclose(file);
-    if (outcome == Outcome::Failed) return fail(generation, "the file is not playable MP3");
+    if (outcome == Outcome::Failed) {
+        fail(generation, "the file is not playable MP3");
+        return false;
+    }
     // The end of the file is queued; the song ends when the mixer has played it.
     while (current(generation) && !seekPending() && audioio::media().size() > 0) vTaskDelay(pdMS_TO_TICKS(20));
-    if (seekPending() && current(generation)) return playFile(source, generation, input);
+    if (seekPending() && current(generation)) return true;
     update(generation, [](Shared& s) { s.status.state = State::Ended; });
+    return false;
 }
 
 // Marks the station as filling when the queue has run dry. Call after a read,
@@ -841,7 +832,7 @@ void player(void*) {
         }
         played = generation;
         if (isStream(source)) playStream(source, generation, input);
-        else playFile(source, generation, input);
+        else while (playFile(source, generation, input)) {}
     }
 }
 

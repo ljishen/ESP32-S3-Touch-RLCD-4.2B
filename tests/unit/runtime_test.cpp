@@ -139,6 +139,24 @@ TEST(runtime_async_runs_work_then_done) {
     CHECK_EQ(log, std::string("wd.x123"));
 }
 
+TEST(runtime_transfers_run_one_after_the_other) {
+    host::reset();
+    std::string log;
+    // One started by another waits for it to end, and both report.
+    sys::transfer([&] {
+        sys::transfer([&] { log += 'b'; }, [&] { log += 'B'; });
+        log += 'a';
+    }, [&] { log += 'A'; });
+    sys::runPending();
+    CHECK_EQ(log, std::string("aAbB"));
+    // A reset while one waits for a worker leaves the lane open.
+    host::holdWorkers(true);
+    sys::transfer([&] { log += 'x'; });
+    host::reset();
+    sys::transfer([&] { log += 'c'; });
+    CHECK_EQ(log, std::string("aAbBc"));
+}
+
 TEST(runtime_reset_drops_scheduled_work) {
     host::reset();
     int fired = 0;

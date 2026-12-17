@@ -3,6 +3,7 @@
 #include <cstdlib>
 
 #include "apps/settings/pages.h"
+#include "apps/weather/weather.h"
 #include "core/l10n.h"
 #include "svc/settings.h"
 #include "svc/weather.h"
@@ -14,76 +15,6 @@ namespace {
 
 namespace key = svc::settings::key;
 namespace weather = svc::weather;
-
-std::string regionOf(const weather::Place& place) {
-    std::string region = place.admin1;
-    if (!place.country.empty() && place.country != place.admin1) {
-        if (!region.empty()) region += L("，", ", ");
-        region += place.country;
-    }
-    return region;
-}
-
-// The answer to one search: tap a place to use it.
-class CityResultsPage : public Page {
-public:
-    explicit CityResultsPage(std::string query)
-        : Page(L("选择地点", "Choose a Place")), query_(std::move(query)), alive_(std::make_shared<bool>(true)) {
-        search();
-    }
-    ~CityResultsPage() override { *alive_ = false; }
-
-    uint32_t stamp() const override { return revision_; }
-
-    void build(ui::ListBuilder& b) override {
-        std::string header = std::string("“") + query_ + "”";
-        if (searching_) {
-            b.section(header);
-            b.row({.title = L("正在搜索…", "Searching…"), .accessory = ui::Accessory::spinner()});
-            return;
-        }
-        if (places_.empty()) {
-            b.section(header, failed_ ? std::string(L("搜索失败。", "The search failed. ")) +
-                                            weather::searchFailureHint() + L("后重试。", ", then try again.")
-                                      : std::string(L("没有找到这个地点。请换个名称搜索：", "No place found. Try another "
-                                                                                                "name: ")) +
-                                            weather::searchHint());
-            if (failed_) {
-                b.row({.title = L("重试", "Try Again"), .destructive = true, .onTap = [this] { search(); }});
-            } else {
-                b.row({.title = L("重新搜索", "Search Again"), .destructive = true, .onTap = [this] { nav()->pop(); }});
-            }
-            return;
-        }
-        b.section(header);
-        for (const weather::Place& place : places_) {
-            b.row({.title = place.name, .subtitle = regionOf(place), .onTap = [this, place] {
-                       weather::choose(place);
-                       nav()->pop();
-                   }});
-        }
-    }
-
-private:
-    std::string query_;
-    std::vector<weather::Place> places_;
-    std::shared_ptr<bool> alive_;  // the reply may arrive after the screen has gone
-    uint32_t revision_ = 0;
-    bool searching_ = false;
-    bool failed_ = false;
-
-    void search() {
-        searching_ = true;
-        ++revision_;
-        weather::search(query_, [this, alive = alive_](bool ok, const std::vector<weather::Place>& places) {
-            if (!*alive) return;
-            searching_ = false;
-            failed_ = !ok;
-            places_ = places;
-            ++revision_;
-        });
-    }
-};
 
 class WeatherPage : public Page {
 public:
@@ -98,9 +29,12 @@ public:
                                  : L("轻点地点可以搜索其他地点。", "Tap the place to search for another."));
         b.row({.title = L("自动定位", "Locate Automatically"),
                .accessory = ui::Accessory::toggle(data.automatic, [this](bool on) { setAutomatic(on); })});
-        std::string place = !data.place.empty() ? data.place : svc::settings::getString(key::kWeatherCity);
+        // The data may still be the place's before a change.
+        std::string place = !data.automatic ? svc::settings::getString(key::kWeatherCity)
+                            : data.placeByIp  ? data.place
+                                            : std::string();
         b.row({.title = L("地点", "Place"),
-               .value = place.empty() ? L("未设置", "Not Set") : place,
+               .value = place.empty() ? data.automatic ? "" : L("未设置", "Not Set") : place,
                .accessory = ui::Accessory::chevron(),
                .onTap = [this] { askCity(); }});
 
@@ -137,16 +71,7 @@ private:
                              });
     }
 
-    void askCity() {
-        ui::presentTextEntry({.title = L("搜索地点", "Search for a Place"),
-                              .placeholder = weather::searchHint(),
-                              .returnLabel = L("搜索", "Search"),
-                              .maxLength = 40,
-                              .minLength = 2},
-                             [this](const std::string& query) {
-                                 nav()->push(std::make_unique<CityResultsPage>(query));
-                             });
-    }
+    void askCity() { nav()->push(app::weather::makeCities()); }
 
     // Leaving automatic needs a place: the city chosen before, or a search for one.
     void setAutomatic(bool on) {

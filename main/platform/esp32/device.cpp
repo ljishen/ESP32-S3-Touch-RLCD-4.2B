@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 
@@ -138,13 +139,18 @@ namespace hal {
 
 namespace clock {
 
-int64_t now() {
+int64_t now() { return nowMs() / 1000; }
+
+int64_t nowMs() {
     timeval tv = {};
     gettimeofday(&tv, nullptr);
-    return tv.tv_sec < kEarliestValidTime ? 0 : int64_t(tv.tv_sec);
+    return tv.tv_sec < kEarliestValidTime ? 0 : int64_t(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
 }
 
 void set(int64_t utc) {
+    // SNTP sets the clock itself, to the millisecond, and reports whole seconds:
+    // taking those over would put every minute up to a second late.
+    if (std::llabs(utc - now()) <= 1) return;
     const timeval tv = {.tv_sec = time_t(utc), .tv_usec = 0};
     settimeofday(&tv, nullptr);
 }

@@ -4,6 +4,7 @@
 #include <set>
 #include <string>
 
+#include "core/collation.h"
 #include "hal/storage.h"
 #include "platform/host/host.h"
 #include "svc/audio.h"
@@ -64,12 +65,12 @@ bool hasMusicActivity(std::string* text = nullptr) {
 TEST(audio_natural_order) {
     const char* sorted[] = {"1.mp3", "2 b.mp3", "02 c.mp3", "10.mp3", "a1.mp3", "A2.mp3", "a10.mp3", "a10b.mp3", "b.mp3", "中文.mp3"};
     for (size_t i = 0; i + 1 < std::size(sorted); ++i) {
-        CHECK(audio::naturalLess(sorted[i], sorted[i + 1]));
-        CHECK(!audio::naturalLess(sorted[i + 1], sorted[i]));
+        CHECK(core::collation::naturalLess(sorted[i], sorted[i + 1]));
+        CHECK(!core::collation::naturalLess(sorted[i + 1], sorted[i]));
     }
-    CHECK(!audio::naturalLess("same", "same"));
-    CHECK(!audio::naturalLess("Same", "same"));
-    CHECK(audio::naturalLess("track9", "track100000000000000000000"));  // longer than any integer
+    CHECK(!core::collation::naturalLess("same", "same"));
+    CHECK(core::collation::naturalLess("Same", "same") != core::collation::naturalLess("same", "Same"));  // equal apart from case
+    CHECK(core::collation::naturalLess("track9", "track100000000000000000000"));  // longer than any integer
 }
 
 TEST(audio_titles_from_file_names) {
@@ -301,7 +302,15 @@ TEST(audio_failed_track_is_skipped_once) {
     host::failMedia("decode error");
     run(600);
     CHECK_EQ(playing(), std::string("c.mp3"));
-    // Two failures in a row: stop and say why.
+    // With repeat off a failed last track ends the music as a finished one does, and says why.
+    host::failMedia("decode error");
+    run(300);
+    CHECK(audio::snapshot().state == PlayState::Stopped);
+    CHECK_EQ(audio::snapshot().error, std::string("decode error"));
+    // With repeat it goes on from the top. Two failures in a row: stop and say why.
+    audio::setRepeat(audio::Repeat::All);
+    audio::playTrack(2);
+    run(300);
     host::failMedia("decode error");
     host::advance(250);
     sys::runPending();

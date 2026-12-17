@@ -113,19 +113,12 @@ private:
     }
 };
 
-void registerConsole() {
-    static bool done = false;
-    if (done) return;
-    done = true;
-    sys::console::addStateHook([](sys::console::Fields& f) {
-        if (gScreen != nullptr) gScreen->describe(f);
-    });
-}
-
 }  // namespace
 
 std::unique_ptr<ui::Screen> makeRoot() {
-    registerConsole();
+    sys::console::addStateHook([](sys::console::Fields& f) {
+        if (gScreen != nullptr) gScreen->describe(f);
+    });
     return std::make_unique<MusicScreen>();
 }
 

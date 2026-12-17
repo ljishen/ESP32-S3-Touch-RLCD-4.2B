@@ -162,9 +162,8 @@ bool mountSd() {
     return gSdMounted;
 }
 
-void unmountSd() {
-    gSdMounted = false;
-}
+SdReader::SdReader() : mounted_(mountSd()) {}
+SdReader::~SdReader() = default;
 
 bool list(const std::string& virtualDir, std::vector<Entry>& out) {
     out.clear();

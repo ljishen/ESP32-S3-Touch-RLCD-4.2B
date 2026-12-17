@@ -44,8 +44,10 @@ private:
     void key(std::string_view key);
 };
 // Each hook adds fields to the `state` reply (the shell: scene, app, screen,
-// overlays). Hooks live for the rest of the program.
-void addStateHook(std::function<void(Fields&)> hook);
+// overlays). Hooks live for the rest of the program; adding one again does nothing,
+// so an app adds its own each time it opens.
+using StateHook = void (*)(Fields&);
+void addStateHook(StateHook hook);
 
 // Runs one command line. Blank lines are ignored.
 void feed(const char* line, Writer& out);

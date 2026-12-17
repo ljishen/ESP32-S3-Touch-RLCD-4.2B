@@ -593,8 +593,15 @@ TEST(weather_search_and_choose) {
     CHECK_EQ(weather::snapshot().place, std::string("深圳"));
     CHECK_EQ(servers.count("uapis.cn"), ipRequests);
 
+    // Until the next forecast comes, the place shown is still the chosen one, and says so.
+    CHECK(!weather::snapshot().placeByIp);
+    host::holdWorkers(true);
     weather::useAutomatic();
-    CHECK(weather::snapshot().automatic);
+    CHECK(weather::snapshot().automatic && !weather::snapshot().placeByIp);
+    host::holdWorkers(false);
+    while (host::heldWorkers() > 0) host::runHeldWorker();
+    run(0);
+    CHECK(weather::snapshot().automatic && weather::snapshot().placeByIp);
     CHECK_EQ(weather::snapshot().place, std::string("上海"));
     CHECK(svc::settings::getBool(key::kWeatherAuto));
 }

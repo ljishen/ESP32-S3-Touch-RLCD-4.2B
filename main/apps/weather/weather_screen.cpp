@@ -385,8 +385,8 @@ public:
         nowMs_ = nowMs;
         uint32_t seen = wx::version() + svc::network::version() + svc::settings::version();
         uint32_t minute = svc::clock::minuteTick();
-        // The age in the notice counts minutes; nothing else here follows the clock.
-        if (seen != seen_ || (!notice_.empty() && minute != minute_)) reload();
+        // The hours and the day move on with the clock; the age in the notice counts minutes.
+        if (seen != seen_ || minute / 60 != minute_ / 60 || (!notice_.empty() && minute != minute_)) reload();
         if (scroll_.refreshing() && nowMs - refreshStartedMs_ >= kRefreshShowMs &&
             wx::snapshot().state != wx::State::Loading) {
             scroll_.endRefreshing();
@@ -455,13 +455,9 @@ private:
 }  // namespace
 
 std::unique_ptr<ui::Screen> makeRoot() {
-    static bool hooked = false;
-    if (!hooked) {
-        hooked = true;
-        sys::console::addStateHook([](sys::console::Fields& f) {
-            if (gScreen != nullptr) gScreen->describe(f);
-        });
-    }
+    sys::console::addStateHook([](sys::console::Fields& f) {
+        if (gScreen != nullptr) gScreen->describe(f);
+    });
     return std::make_unique<WeatherScreen>();
 }
 

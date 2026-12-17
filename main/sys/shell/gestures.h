@@ -52,6 +52,9 @@ public:
     core::Point start() const { return start_; }
     // Stops considering the current contact (it became something else: a long press).
     void abandon() { candidate_ = Edge::None; }
+    // Ends a claimed gesture as if the finger had thrown it back; the views do not
+    // get the rest of the contact.
+    void cancel();
 
     static Edge edgeAt(core::Point p);
 

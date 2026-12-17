@@ -10,6 +10,7 @@
 #include "core/app_manifest.h"
 #include "core/json.h"
 #include "hal/storage.h"
+#include "svc/files.h"
 #include "svc/store.h"
 #include "sys/app.h"
 #include "sys/console.h"
@@ -18,32 +19,9 @@
 
 namespace wasm {
 
-namespace {
-
-}  // namespace
-
-bool readFile(const std::string& virtualPath, size_t maxBytes, std::vector<uint8_t>& out) {
-    std::FILE* file = std::fopen(hal::fs::path(virtualPath).c_str(), "rb");
-    if (file == nullptr) return false;
-    out.clear();
-    uint8_t chunk[1024];
-    size_t got = 0;
-    bool ok = true;
-    while ((got = std::fread(chunk, 1, sizeof chunk, file)) > 0) {
-        if (out.size() + got > maxBytes) {
-            ok = false;
-            break;
-        }
-        out.insert(out.end(), chunk, chunk + got);
-    }
-    ok = ok && !std::ferror(file);
-    std::fclose(file);
-    return ok;
-}
-
 bool readPackage(const std::string& dir, Package& out, std::string& error) {
     std::vector<uint8_t> bytes;
-    if (!readFile(dir + "/manifest.json", kMaxManifestBytes, bytes)) {
+    if (!svc::files::read(dir + "/manifest.json", kMaxManifestBytes, bytes)) {
         error = "manifest.json missing or larger than " + std::to_string(kMaxManifestBytes) + " bytes";
         return false;
     }
@@ -94,7 +72,7 @@ bool readPackage(const std::string& dir, Package& out, std::string& error) {
         return false;
     }
     std::string_view bits;
-    if (readFile(dir + "/icon.pbm", core::kMaxAppIconBytes, bytes)) {
+    if (svc::files::read(dir + "/icon.pbm", core::kMaxAppIconBytes, bytes)) {
         bits = core::appIconBits({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     }
     if (bits.empty()) {

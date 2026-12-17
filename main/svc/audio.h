@@ -80,7 +80,6 @@ void beginInterruption();
 void endInterruption();
 
 // File-name handling, exposed for tests.
-bool naturalLess(std::string_view a, std::string_view b);  // "2" before "10", case-insensitive
 Track trackFromFileName(const std::string& fileName);      // title and artist only
 
 }  // namespace svc::audio

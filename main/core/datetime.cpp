@@ -118,7 +118,7 @@ constexpr Zone kZones[] = {
     {"Pacific/Honolulu", "檀香山", "Honolulu", "HST10"},
     {"America/Anchorage", "安克雷奇", "Anchorage", "AKST9AKDT,M3.2.0,M11.1.0"},
     {"America/Los_Angeles", "洛杉矶", "Los Angeles", "PST8PDT,M3.2.0,M11.1.0"},
-    {"America/Vancouver", "温哥华", "Vancouver", "PST8PDT,M3.2.0,M11.1.0"},
+    {"America/Vancouver", "温哥华", "Vancouver", "<-07>7"},
     {"America/Denver", "丹佛", "Denver", "MST7MDT,M3.2.0,M11.1.0"},
     {"America/Phoenix", "凤凰城", "Phoenix", "MST7"},
     {"America/Chicago", "芝加哥", "Chicago", "CST6CDT,M3.2.0,M11.1.0"},

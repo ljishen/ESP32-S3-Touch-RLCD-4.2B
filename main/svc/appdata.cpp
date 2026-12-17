@@ -13,6 +13,7 @@
 #include "core/crc32.h"
 #include "hal/hal.h"
 #include "hal/storage.h"
+#include "svc/files.h"
 
 namespace svc::appdata {
 
@@ -48,17 +49,11 @@ uint32_t get32(const uint8_t* p) {
 
 // One file's data and sequence number. False when it is missing or not whole.
 bool readSlot(const std::string& id, int slot, std::vector<uint8_t>& data, uint32_t& seq) {
-    std::FILE* file = std::fopen(hal::fs::path(fileOf(id, slot)).c_str(), "rb");
-    if (file == nullptr) return false;
     std::vector<uint8_t> bytes;
-    uint8_t chunk[512];
-    size_t got = 0;
-    while ((got = std::fread(chunk, 1, sizeof chunk, file)) > 0 && bytes.size() + got <= kMaxFileBytes) {
-        bytes.insert(bytes.end(), chunk, chunk + got);
+    if (!files::read(fileOf(id, slot), kMaxFileBytes, bytes) || bytes.size() < kHeaderBytes ||
+        std::memcmp(bytes.data(), kMagic, 4) != 0) {
+        return false;
     }
-    bool whole = got == 0 && !std::ferror(file);
-    std::fclose(file);
-    if (!whole || bytes.size() < kHeaderBytes || std::memcmp(bytes.data(), kMagic, 4) != 0) return false;
     uint32_t size = get32(&bytes[8]);
     if (bytes.size() != kHeaderBytes + size) return false;
     uint32_t crc = core::crc32(&bytes[4], 8);
@@ -97,10 +92,7 @@ bool write(const std::string& id, const std::vector<uint8_t>& data) {
     put32(&bytes[12], core::crc32(bytes.data() + kHeaderBytes, data.size(), crc));
     ::mkdir(hal::fs::path(kAppDataDir).c_str(), 0755);
     ::mkdir(hal::fs::path(dirOf(id)).c_str(), 0755);
-    std::FILE* file = std::fopen(hal::fs::path(fileOf(id, target)).c_str(), "wb");
-    if (file == nullptr) return false;
-    bool written = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-    return std::fclose(file) == 0 && written;
+    return files::write(fileOf(id, target), {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
 }
 
 // Writes the app's saves until none waits. On a worker.

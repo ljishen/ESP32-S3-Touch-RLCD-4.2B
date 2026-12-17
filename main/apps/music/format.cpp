@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/datetime.h"
 #include "core/l10n.h"
 
 namespace app::music {
@@ -11,18 +12,7 @@ namespace app::music {
 using svc::audio::PlayState;
 using svc::audio::Source;
 
-std::string clockText(uint32_t ms) {
-    uint32_t seconds = ms / 1000;
-    char text[16];
-    if (seconds >= 3600) {
-        std::snprintf(text, sizeof text, "%u:%02u:%02u", static_cast<unsigned>(seconds / 3600),
-                      static_cast<unsigned>(seconds / 60 % 60), static_cast<unsigned>(seconds % 60));
-    } else {
-        std::snprintf(text, sizeof text, "%u:%02u", static_cast<unsigned>(seconds / 60),
-                      static_cast<unsigned>(seconds % 60));
-    }
-    return text;
-}
+std::string clockText(uint32_t ms) { return core::formatDuration(ms / 1000); }
 
 std::string remainingText(uint32_t positionMs, uint32_t durationMs) {
     uint32_t total = durationMs / 1000, elapsed = std::min(positionMs / 1000, total);

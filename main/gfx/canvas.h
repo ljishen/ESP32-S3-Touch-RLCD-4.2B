@@ -16,15 +16,18 @@ using core::Size;
 
 // How pixels are written.
 struct Paint {
-    enum class Mode : uint8_t { Solid, Invert, Tone };
+    enum class Mode : uint8_t { Solid, Invert, Tone, AddInk, AddPaper };
     Mode mode;
-    uint8_t level;  // Solid: 0 paper, 1 ink. Tone: ink sixteenths 0..16 (4x4 ordered dither).
+    uint8_t level;  // Solid: 0 paper, 1 ink. The others but Invert: sixteenths 0..16 (4x4 ordered dither).
 
     static constexpr Paint paper() { return {Mode::Solid, 0}; }
     static constexpr Paint ink() { return {Mode::Solid, 1}; }
     static constexpr Paint invert() { return {Mode::Invert, 0}; }
     // Dither anchored to device coordinates. Opaque: writes both ink and paper pixels.
     static constexpr Paint tone(int sixteenths) { return {Mode::Tone, static_cast<uint8_t>(sixteenths)}; }
+    // The same dither over what is there: that share of the pixels turns to ink (to paper), the rest stay.
+    static constexpr Paint addInk(int sixteenths) { return {Mode::AddInk, static_cast<uint8_t>(sixteenths)}; }
+    static constexpr Paint addPaper(int sixteenths) { return {Mode::AddPaper, static_cast<uint8_t>(sixteenths)}; }
 };
 inline constexpr Paint kInk = Paint::ink();
 inline constexpr Paint kPaper = Paint::paper();

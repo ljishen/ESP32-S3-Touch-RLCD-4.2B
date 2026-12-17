@@ -41,12 +41,12 @@ void changed() {
 }
 
 // The UI loop sleeps until the next timer, so this timer is what makes a resting
-// screen notice the new minute. hal::clock counts whole seconds: if it fires a
-// moment early the minute has not turned yet and it simply runs again a second later.
+// screen notice the new minute. If it fires a moment early the minute has not
+// turned yet and it simply runs again.
 void armMinuteTimer() {
     sys::cancel(gMinuteTimer);
-    const int64_t secondsLeft = 60 - (hal::clock::now() % 60 + 60) % 60;
-    gMinuteTimer = sys::after(static_cast<uint32_t>(secondsLeft) * 1000, armMinuteTimer);
+    constexpr int64_t kMinuteMs = 60'000;
+    gMinuteTimer = sys::after(static_cast<uint32_t>(kMinuteMs - hal::clock::nowMs() % kMinuteMs), armMinuteTimer);
 }
 
 void writeRtc(int64_t utc) {

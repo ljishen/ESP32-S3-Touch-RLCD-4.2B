@@ -44,7 +44,8 @@ Conventions: C++20, no exceptions, no RTTI).
 - There are only `kWorkerCount = 2` workers (`platform/esp32/platform.cpp`) with a queue of 32, and `hal::worker`
   blocks on a full queue (`portMAX_DELAY`). Do not post from the UI thread in a way that can fill it; precedent:
   `svc/photos.cpp` `serveOne` serves the newest request and re-posts itself via `sys::post`, never queues one job per
-  request. A job that blocks for minutes (update download) takes one of the two workers; say so if it adds another.
+  request. HTTP transfers go through `sys::transfer`, which keeps one worker for all of them; flag a
+  transfer on `sys::async`, and any other job that blocks for minutes.
 - `hal::http::perform` holds a global `transferMutex` (`platform/esp32/http.cpp`): one HTTP transfer at a time.
   A new long transfer delays weather, SNTP-adjacent fetches and update checks; check it is bounded.
 - PSRAM stacks: `xTaskCreatePinnedToCoreWithCaps(..., MALLOC_CAP_SPIRAM)` is used for `media` (16 K, media.cpp),

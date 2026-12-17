@@ -31,9 +31,12 @@ constexpr uint8_t tonePattern(int level, int y) {
 }
 
 inline RowOp rowOp(Paint p, int y) {
+    const uint8_t pattern = p.mode >= Paint::Mode::Tone ? tonePattern(p.level > 16 ? 16 : p.level, y) : 0;
     switch (p.mode) {
         case Paint::Mode::Invert: return {0x00, 0xFF};
-        case Paint::Mode::Tone: return {0xFF, tonePattern(p.level > 16 ? 16 : p.level, y)};
+        case Paint::Mode::Tone: return {0xFF, pattern};
+        case Paint::Mode::AddInk: return {pattern, pattern};
+        case Paint::Mode::AddPaper: return {pattern, 0x00};
         default: return {0xFF, static_cast<uint8_t>(p.level ? 0xFF : 0x00)};
     }
 }
@@ -51,7 +54,16 @@ inline void fillSpan(uint8_t* row, int x0, int x1, RowOp op) {
     if (op.clear == 0xFF) {
         std::memset(row + first + 1, op.flip, static_cast<size_t>(last - first - 1));
     } else {
-        for (int i = first + 1; i < last; ++i) row[i] ^= op.flip;
+        // Words in the middle: a dim covers the whole screen on every frame of a transition.
+        int i = first + 1;
+        for (; i < last && (reinterpret_cast<uintptr_t>(row + i) & 3) != 0; ++i) op.apply(row[i], 0xFF);
+        const uint32_t keep = ~(op.clear * 0x01010101u), flip = op.flip * 0x01010101u;
+        using Word = uint32_t __attribute__((may_alias));
+        for (; i + 4 <= last; i += 4) {
+            auto* word = reinterpret_cast<Word*>(row + i);
+            *word = (*word & keep) ^ flip;
+        }
+        for (; i < last; ++i) op.apply(row[i], 0xFF);
     }
     op.apply(row[last], rightMask);
 }

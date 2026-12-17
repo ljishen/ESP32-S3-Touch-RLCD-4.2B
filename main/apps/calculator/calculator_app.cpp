@@ -156,18 +156,14 @@ public:
             add(&key);
         }
         gScreen = this;
-        static bool hooked = false;
-        if (!hooked) {
-            hooked = true;
-            sys::console::addStateHook([](sys::console::Fields& f) {
-                if (gScreen == nullptr) return;
-                const Engine& e = gScreen->engine_;
-                f.text("calc_display", e.display());
-                f.flag("calc_error", e.error());
-                f.text("calc_op", opName(e.highlighted()));
-                f.text("calc_clear", gScreen->clear_->text);
-            });
-        }
+        sys::console::addStateHook([](sys::console::Fields& f) {
+            if (gScreen == nullptr) return;
+            const Engine& e = gScreen->engine_;
+            f.text("calc_display", e.display());
+            f.flag("calc_error", e.error());
+            f.text("calc_op", opName(e.highlighted()));
+            f.text("calc_clear", gScreen->clear_->text);
+        });
     }
     ~CalculatorScreen() override {
         if (gScreen == this) gScreen = nullptr;

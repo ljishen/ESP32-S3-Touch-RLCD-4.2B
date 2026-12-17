@@ -45,9 +45,8 @@ View* SegmentedControl::hitTest(core::Point local) {
 }
 
 void SegmentedControl::touch(const TouchEvent& e) {
-    // Selection follows the finger at once, as a press would: there is no separate
-    // pressed look, the moving capsule is the feedback.
-    if (e.phase != TouchEvent::Phase::Down) return;
+    // On lift, as a tap: a scroll that begins on the control must not select.
+    if (e.phase != TouchEvent::Phase::Up || !bounds().inset(-metrics::kPressSlop).contains(e.pos)) return;
     int index = segmentAt(e.pos.x);
     if (index < 0 || index == selected_) return;
     select(index, true);

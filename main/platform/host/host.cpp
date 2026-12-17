@@ -27,9 +27,8 @@ struct RunningClock {
         setAtMs = host::internal::uptimeMs();
         valid = true;
     }
-    int64_t now() const {
-        return base + static_cast<int64_t>((host::internal::uptimeMs() - setAtMs) / 1000);
-    }
+    int64_t nowMs() const { return base * 1000 + static_cast<int64_t>(host::internal::uptimeMs() - setAtMs); }
+    int64_t now() const { return nowMs() / 1000; }
 };
 
 struct State {
@@ -229,6 +228,10 @@ namespace clock {
 
 int64_t now() {
     return g.wall.valid ? g.wall.now() : 0;
+}
+
+int64_t nowMs() {
+    return g.wall.valid ? g.wall.nowMs() : 0;
 }
 
 void set(int64_t utc) {

@@ -1,6 +1,6 @@
 // The app store: fetches the signed catalog (store_catalog.h), installs,
 // updates and removes apps in /data, and keeps what is installed. Thread-safe;
-// the transfers run on a worker, one operation at a time.
+// the transfers run in the background (sys::transfer), one operation at a time.
 //
 // On /data:
 //   apps/<id>.<gen>/      a package the store installed (manifest.json,
@@ -19,7 +19,7 @@
 //   appdata/<id>/         the app's saved data; removing the app deletes it
 // A directory <id>.<gen> that the index does not name (a download cut short,
 // the generation an update replaced, a removed app) is deleted at boot, before
-// the app table is read, so never while the table may point at it.
+// the app table is read, or earlier when an install is short of space.
 #pragma once
 
 #include <cstdint>
@@ -82,18 +82,21 @@ uint32_t version();
 // The Store app's route to an app's page is this, then the id.
 inline constexpr char kAppPageRoute[] = "app/";
 
-// Each starts on a worker and returns at once; false while another runs. A
-// transfer keeps one of the two workers until it ends: up to kGiveUpMs
-// (store.cpp) without a new byte for each file, or until cancel().
+// Each starts in the background and returns at once; false while another runs. A
+// transfer (sys::transfer) lasts up to kGiveUpMs (store.cpp) without a new byte
+// for each file, or until cancel().
 bool refresh();                       // fetches and checks the catalog
+// refresh() when there is no catalog yet or it came longer ago than that. The
+// service itself does so daily once it has one or an app is installed, so that a
+// revoked one goes and the assistant does not offer what is long gone.
+inline constexpr uint32_t kShownForMs = 4 * 3'600'000;  // before the Store app asks again
+bool refreshIfOld(uint32_t ageMs = kShownForMs);
 bool install(const std::string& id);  // installs or updates to the catalog's version
 bool remove(const std::string& id);   // and what it saved (svc/appdata.h)
-// Downloads the listing's icon.pbm on a worker and checks it against the
+// Downloads the listing's icon.pbm (sys::transfer) and checks it against the
 // catalog's size and SHA-256; `done` runs on the UI thread with the file, or
-// empty when that failed. One attempt, which holds the worker while it waits
-// for another transfer (hal::http does one at a time, an update's download
-// included) and then for at most a connection's timeout. It is no operation:
-// one running neither waits for it nor cancels it.
+// empty when that failed. One attempt, of at most a connection's timeout. It is
+// no operation: one running does not cancel it.
 void fetchIcon(const Listing& listing, std::function<void(std::string)> done);
 // An icon in icons.bin: where it starts (Listing::iconAt) and its icon.pbm.
 struct IconPiece {

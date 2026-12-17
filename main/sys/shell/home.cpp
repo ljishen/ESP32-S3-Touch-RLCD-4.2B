@@ -8,6 +8,7 @@
 #include "gfx/typography.h"
 #include "hal/storage.h"
 #include "svc/clock.h"
+#include "svc/files.h"
 #include "svc/store.h"
 #include "sys/runtime.h"
 #include "sys/shell/parts.h"
@@ -86,23 +87,13 @@ core::Rect dockSlotRect(int slot) {
 }
 
 std::string readLayout() {
-    std::string text, path = hal::fs::path(kLayoutFile);
-    std::FILE* file = std::fopen(path.c_str(), "rb");
-    if (file == nullptr) {
-        // Missing between a save's remove and its rename: the new file is whole (unless
-        // no save ever finished; parse then rejects it). It becomes home.json now, so
-        // the next save again has an old file to keep.
-        std::rename(hal::fs::path(kLayoutNewFile).c_str(), path.c_str());
-        file = std::fopen(path.c_str(), "rb");
-    }
-    if (file == nullptr) return text;
-    char chunk[512];
-    size_t got = 0;
-    while ((got = std::fread(chunk, 1, sizeof chunk, file)) > 0 && text.size() + got <= kMaxLayoutBytes) {
-        text.append(chunk, got);
-    }
-    std::fclose(file);
-    return text;
+    std::string text;
+    if (svc::files::read(kLayoutFile, kMaxLayoutBytes, text)) return text;
+    // Missing between a save's remove and its rename: the new file is whole (unless
+    // no save ever finished; parse then rejects it). It becomes home.json now, so
+    // the next save again has an old file to keep.
+    std::rename(hal::fs::path(kLayoutNewFile).c_str(), hal::fs::path(kLayoutFile).c_str());
+    return svc::files::read(kLayoutFile, kMaxLayoutBytes, text) ? text : std::string();
 }
 
 // On a worker: /data is flash, and a write must not hold the frame. One save
@@ -115,14 +106,11 @@ bool gSaveDirty = false;    // gSaveText has not been written yet
 bool gSaveRunning = false;  // a save job is queued or writing
 
 void writeLayout(const std::string& text) {
-    std::string fresh = hal::fs::path(kLayoutNewFile), path = hal::fs::path(kLayoutFile);
-    std::FILE* file = std::fopen(fresh.c_str(), "wb");
-    if (file == nullptr) return;
-    bool written = std::fwrite(text.data(), 1, text.size(), file) == text.size();
-    if (std::fclose(file) != 0 || !written) return;
+    if (!svc::files::write(kLayoutNewFile, text)) return;
     // FAT's rename does not replace a file.
+    const std::string path = hal::fs::path(kLayoutFile);
     std::remove(path.c_str());
-    std::rename(fresh.c_str(), path.c_str());
+    std::rename(hal::fs::path(kLayoutNewFile).c_str(), path.c_str());
 }
 
 void saveLayout(std::string text) {

@@ -44,12 +44,13 @@ Upload them as the assets of the release tagged "store", where the firmware look
 The catalog's format and limits are in main/svc/store_catalog.h; this script
 reads the limits from there and from main/core/app_manifest.h, and refuses a
 catalog a device would refuse, since one bad listing hides the whole store.
-It does not check the rest of what wasm::readPackage checks (permissions,
-the icon's format): run the package in the simulator before publishing.
+Run the package in the simulator before publishing: whether the app starts is not checked here.
 
 The serial is the time of signing, so it only goes up; a device refuses a
 catalog older than one it has accepted. A revoked version is never installed,
-and a device that has it removes it. Signing runs `openssl` on this machine:
+and a device that has it removes it when it next fetches the catalog, so a
+revocation has to stay listed: those of the catalog.json already in --out are
+carried over, and with an empty --out every one must be given again. Signing runs `openssl` on this machine:
 the private key stays here and is never copied into the repository or the
 build container.
 """
@@ -203,6 +204,21 @@ def png_rows(data, where):
     return rows, width, height
 
 
+def pbm_bits(data, width, height, where):
+    """The pixel rows of a width x height binary PBM, read as core::pbmBits does:
+    numbers and '#' comments, then one whitespace."""
+    fields, at = [], 2
+    while data[:2] == b"P4" and len(fields) < 2:
+        match = re.compile(rb"(?:\s|#[^\n]*\n)*([0-9]+)").match(data, at)
+        check(match is not None, f"{where}: the PBM header is not valid")
+        fields.append(int(match.group(1)))
+        at = match.end()
+    bits = data[at + 1:]
+    check(fields == [width, height] and data[at:at + 1].isspace() and len(bits) == (width + 7) // 8 * height,
+          f"{where}: not a {width} x {height} binary PBM")
+    return bits
+
+
 def screenshot(path):
     """The PBM published for the screenshot at `path` (a PBM, or a 1-bit PNG)."""
     with open(path, "rb") as f:
@@ -210,17 +226,7 @@ def screenshot(path):
     width, height = SHOTS["width"], SHOTS["height"]
     stride = (width + 7) // 8
     if data[:2] == b"P4":
-        # The header as core::pbmBits reads it: numbers and '#' comments, then one whitespace.
-        fields, at = [], 2
-        while len(fields) < 2:
-            match = re.compile(rb"(?:\s|#[^\n]*\n)*([0-9]+)").match(data, at)
-            check(match is not None, f"{path}: the PBM header is not valid")
-            fields.append(int(match.group(1)))
-            at = match.end()
-        check(at < len(data) and data[at:at + 1].isspace(), f"{path}: the PBM header is not valid")
-        bits = data[at + 1:]
-        check(fields == [width, height] and len(bits) == stride * height,
-              f"{path}: a screenshot is a {width} x {height} binary PBM")
+        bits = pbm_bits(data, width, height, path)
     else:
         rows, w, h = png_rows(data, path)
         check((w, h) == (width, height), f"{path}: a screenshot is {width} x {height}, not {w} x {h}")
@@ -325,7 +331,10 @@ def package(directory):
         with open(os.path.join(directory, name), "rb") as f:
             files[name] = f.read()
         check(1 <= len(files[name]) <= most, f"{directory}: {name} is {len(files[name])} bytes, 1 to {most} allowed")
+    size = cpp_constant(MANIFEST, "kAppIconSize")
+    pbm_bits(files["icon.pbm"], size, size, f"{directory}: icon.pbm")
     manifest = json.loads(files["manifest.json"])
+    check(manifest.get("permissions") in (None, []), f"{directory}: permissions are not supported yet (wasm::readPackage)")
     entry = {key: manifest.get(key) for key in ("id", "version", "api", "name")}
     check_id(entry["id"], directory)
     check_version(entry["version"], directory)
@@ -380,6 +389,13 @@ def main():
         check_id(app_id, f"--revoke {item}")
         check_version(version, f"--revoke {item}")
         revoked.append({"id": app_id, "version": version})
+    previous = os.path.join(args.out, "catalog.json")
+    if os.path.exists(previous):
+        with open(previous, "rb") as f:
+            revoked += [r for r in json.loads(f.read())["revoked"] if r not in revoked]
+    for entry in apps:
+        check({"id": entry["id"], "version": entry["version"]} not in revoked,
+              f"{entry['id']} {entry['version']} is revoked: publish it under a new version")
     check(len(revoked) <= cpp_constant(CATALOG, "kMaxRevoked"), "too many revoked versions")
     serial = int(time.time()) if args.serial is None else args.serial
     check(0 < serial < 2**53, "the serial must be positive and below 2^53 (a JSON number the device reads exactly)")

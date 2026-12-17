@@ -296,7 +296,7 @@ private:
     void load() {
         seen_ = lib::version();
         count_ = lib::count();
-        for (int k = -1; k <= 1; ++k) {
+        for (int k : {-1, 1, 0}) {  // the newest request is served first: the one showing goes last
             int i = pageIndex(k);
             pics_[k + 1] = i < 0 ? nullptr : lib::full(i);
         }
@@ -553,8 +553,7 @@ void describe(sys::console::Fields& f) {
 }  // namespace
 
 std::unique_ptr<ui::Screen> makeRoot() {
-    static const bool hooked = (sys::console::addStateHook(describe), true);
-    (void)hooked;
+    sys::console::addStateHook(describe);
     return std::make_unique<GridScreen>();
 }
 

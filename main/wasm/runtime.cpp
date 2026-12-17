@@ -75,6 +75,8 @@ struct Natives {
             return false;
         }
         std::vector<Request>& requests = app(env).requests_;
+        // Describing the screen again once is enough, however often it was asked for.
+        if (r.kind == Request::Kind::Reload && !requests.empty() && requests.back().kind == r.kind) return true;
         if (requests.size() >= kMaxRequests) {
             fail(env, "too many navigation requests in one call");
             return false;
@@ -191,17 +193,28 @@ struct Natives {
         return static_cast<int32_t>(n);
     }
 
+    static bool storage(wasm_exec_env_t env) {
+        if (app(env).storageCalls_++ < kMaxStorageCalls) return true;
+        fail(env, "more than " + std::to_string(kMaxStorageCalls) + " saves and loads in one call");
+        return false;
+    }
     static int32_t save(wasm_exec_env_t env, const uint8_t* data, uint32_t len) {
         App& a = app(env);
-        if (len > kMaxSaveBytes || !a.services_.save) return 0;
-        return a.services_.save(std::vector<uint8_t>(data, data + len)) ? 1 : 0;
+        if (!storage(env) || len > kMaxSaveBytes || !a.services_.save) return 0;
+        std::vector<uint8_t> bytes(data, data + len);
+        if (!a.services_.save(bytes)) return 0;
+        a.saved_ = std::move(bytes);
+        return 1;
     }
     static int32_t load(wasm_exec_env_t env, uint8_t* buf, uint32_t cap) {
         App& a = app(env);
-        std::vector<uint8_t> data;
-        if (!a.services_.load || !a.services_.load(data)) return -1;
-        std::memcpy(buf, data.data(), std::min<size_t>(cap, data.size()));
-        return static_cast<int32_t>(data.size());
+        if (!storage(env)) return -1;
+        if (std::vector<uint8_t> data; !a.saved_) {
+            if (!a.services_.load || !a.services_.load(data)) return -1;
+            a.saved_ = std::move(data);
+        }
+        std::memcpy(buf, a.saved_->data(), std::min<size_t>(cap, a.saved_->size()));
+        return static_cast<int32_t>(a.saved_->size());
     }
     static void timer(wasm_exec_env_t env, int32_t ms) {
         App& a = app(env);
@@ -457,7 +470,7 @@ App::~App() {
 bool App::call(In in, const char* name, uint32_t argc, uint32_t* argv) {
     if (stopped()) return false;
     wasm_function_inst_t f = wasm_runtime_lookup_function(instance_, name);
-    logs_ = 0;
+    logs_ = storageCalls_ = 0;
     in_ = in;
     // The budget is per call, so an app that loops forever stops within one.
     wasm_runtime_set_instruction_count_limit(env_, kCallBudget);

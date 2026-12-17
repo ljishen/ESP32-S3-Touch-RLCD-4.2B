@@ -1,6 +1,7 @@
 #include "sys/runtime.h"
 
 #include <algorithm>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -22,6 +23,10 @@ struct Timer {
 
 std::mutex gPostMutex;
 std::vector<std::function<void()>> gPosted;
+
+std::mutex gTransferMutex;
+std::deque<std::function<void()>> gTransfers;  // waiting for the one that runs
+bool gTransferring = false;
 
 // UI thread only.
 std::vector<Timer> gTimers;
@@ -121,10 +126,37 @@ void runAsync(void (*run)(std::function<void()>), std::function<void()> work, st
     --tAsyncDepth;
 }
 
+void runTransfers() {
+    for (;;) {
+        std::function<void()> job;
+        {
+            std::lock_guard lock(gTransferMutex);
+            gTransferring = !gTransfers.empty();
+            if (!gTransferring) return;
+            job = std::move(gTransfers.front());
+            gTransfers.pop_front();
+        }
+        job();
+    }
+}
+
+void queueTransfer(std::function<void()> job) {
+    {
+        std::lock_guard lock(gTransferMutex);
+        gTransfers.push_back(std::move(job));
+        if (std::exchange(gTransferring, true)) return;
+    }
+    hal::worker(runTransfers);
+}
+
 }  // namespace
 
 void async(std::function<void()> work, std::function<void()> done) {
     runAsync(hal::worker, std::move(work), std::move(done));
+}
+
+void transfer(std::function<void()> work, std::function<void()> done) {
+    runAsync(queueTransfer, std::move(work), std::move(done));
 }
 
 void compute(std::function<void()> work, std::function<void()> done) {
@@ -157,6 +189,11 @@ void reset() {
     {
         std::lock_guard lock(gPostMutex);
         gPosted.clear();
+    }
+    {
+        std::lock_guard lock(gTransferMutex);
+        gTransfers.clear();
+        gTransferring = false;  // the host may have dropped the worker's job with the rest
     }
     gTimers.clear();
 }

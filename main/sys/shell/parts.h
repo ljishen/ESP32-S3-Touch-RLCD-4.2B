@@ -373,8 +373,10 @@ private:
     ui::Animated drop_;  // 0 = above the screen, 1 = in place
     TimerId stay_ = 0;
     bool showing_ = false;
+    float grabbed_ = 0;  // drop_ when the finger took it
 
     core::Rect rect() const;
+    void stayFor(uint32_t ms);
 };
 
 // --- Assistant --------------------------------------------------------------------

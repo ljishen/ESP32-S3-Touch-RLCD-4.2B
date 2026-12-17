@@ -96,7 +96,7 @@ private:
         wx::Snapshot snapshot = wx::snapshot();
         b.section();
         b.row({.title = L("我的位置", "My Location"),
-               .value = snapshot.automatic && snapshot.hasData ? snapshot.place : std::string(),
+               .value = snapshot.automatic && snapshot.placeByIp ? snapshot.place : std::string(),
                .accessory = ui::Accessory::checkmark(snapshot.automatic),
                .onTap = [this] {
                    wx::useAutomatic();
@@ -171,13 +171,9 @@ private:
 }  // namespace
 
 std::unique_ptr<ui::Screen> makeCities() {
-    static bool hooked = false;
-    if (!hooked) {
-        hooked = true;
-        sys::console::addStateHook([](sys::console::Fields& f) {
-            if (gCities != nullptr) gCities->describe(f);
-        });
-    }
+    sys::console::addStateHook([](sys::console::Fields& f) {
+        if (gCities != nullptr) gCities->describe(f);
+    });
     return std::make_unique<CitiesScreen>();
 }
 

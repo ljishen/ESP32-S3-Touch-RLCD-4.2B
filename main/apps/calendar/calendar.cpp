@@ -460,13 +460,9 @@ std::string relativeDay(Day today, Day day) {
 }
 
 std::unique_ptr<ui::Screen> makeRoot() {
-    static bool hooked = false;
-    if (!hooked) {
-        hooked = true;
-        sys::console::addStateHook([](sys::console::Fields& f) {
-            if (gScreen != nullptr) gScreen->describe(f);
-        });
-    }
+    sys::console::addStateHook([](sys::console::Fields& f) {
+        if (gScreen != nullptr) gScreen->describe(f);
+    });
     return std::make_unique<CalendarScreen>();
 }
 

@@ -221,7 +221,7 @@ void startCheck(bool automatic) {
     set(State::Checking);
     auto found = std::make_shared<Manifest>();
     auto ok = std::make_shared<bool>(false);
-    sys::async(
+    sys::transfer(
         [=] {
             hal::http::Request request;
             request.url = kManifestUrl;
@@ -300,8 +300,8 @@ void install() {
     cancelRequested = false;
     set(State::Downloading);
     auto outcome = std::make_shared<Outcome>();
-    sys::async([=] { *outcome = download(target); },
-               [=] { set(outcome->state, outcome->failure); });
+    sys::transfer([=] { *outcome = download(target); },
+                  [=] { set(outcome->state, outcome->failure); });
 }
 
 void cancel() { cancelRequested = true; }

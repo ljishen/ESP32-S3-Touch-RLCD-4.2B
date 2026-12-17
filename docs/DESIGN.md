@@ -54,7 +54,7 @@ It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are F
 | Sheet | 360 ms spring (response 0.36, damping 0.86); drag down past 30 % or a 400 px/s flick dismisses |
 | App open / close | 300 ms; the app's first frame scales from the icon's rectangle to full screen, Home recedes; closing reverses; the home gesture scrubs it and settles by velocity |
 | Control Center | follows the finger from the top edge, 300 ms spring to rest |
-| Banner | drops in 300 ms, stays 4 s, lifts out; swipe up to dismiss |
+| Banner | drops in 300 ms, stays 4 s, lifts out; follows the finger and stays while held, swipe up to dismiss |
 | Switch, segmented, tab selection | 180 ms ease-in-out |
 | Scroll | 1:1 tracking; momentum with 0.998/ms decay; rubber band past the ends and a spring back |
 | Paging (StandBy, Home, Calendar months, Photos viewer) | one rule, `ui/paging.h`: a release over 300 px/s turns the page its way, a flick back across a drag from rest stays, and on StandBy and Home a second flick on moving pages turns another (Calendar and Photos draw one neighbour, so they turn only toward it); otherwise past half a page turns it; rubber band past the first and last page. StandBy and Home handle pages caught in flight as `ScrollView::endDrag` says |

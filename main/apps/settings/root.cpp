@@ -126,17 +126,10 @@ void describe(sys::console::Fields& f) {
     f.text("st_language", core::language() == core::Language::English ? "en" : "zh");
 }
 
-void registerConsole() {
-    static bool done = false;
-    if (done) return;
-    done = true;
-    sys::console::addStateHook(describe);
-}
-
 }  // namespace
 
 std::unique_ptr<ui::Screen> makeRoot() {
-    registerConsole();
+    sys::console::addStateHook(describe);
     return std::make_unique<RootPage>();
 }
 

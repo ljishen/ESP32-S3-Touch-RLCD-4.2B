@@ -308,6 +308,20 @@ TEST(ui_controls_list_a_row_reloaded_away_while_pressed_does_nothing) {
     CHECK_EQ(log, std::string("C"));
 }
 
+// Rows are reused by place: a row that moved up under the finger is not the one it pressed.
+TEST(ui_controls_list_a_press_does_not_pass_to_the_row_that_moves_under_it) {
+    List s(4);
+    const core::Point at = s.item(1);
+    s.finger.down(at.x, at.y);
+    s.items.erase(s.items.begin());
+    s.list.reload();
+    s.finger.up();
+    CHECK_EQ(s.log, std::string(""));
+    s.layout();
+    s.tap(s.item(1));
+    CHECK_EQ(s.log, std::string("t1"));
+}
+
 // A header sits above the first section, as tall as it says, and the
 // sections follow it.
 TEST(ui_controls_list_header_comes_before_the_sections) {

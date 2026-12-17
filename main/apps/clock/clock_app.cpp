@@ -32,17 +32,13 @@ public:
         fitBar();
 
         gScreen = this;
-        static bool hooked = false;
-        if (!hooked) {
-            hooked = true;
-            sys::console::addStateHook([](sys::console::Fields& f) {
-                if (gScreen == nullptr) return;
-                f.text("clock_tab", kRoutes[gScreen->selected()]);
-                gScreen->alarm_->describe(f);
-                gScreen->stopwatch_->describe(f);
-                gScreen->timer_->describe(f);
-            });
-        }
+        sys::console::addStateHook([](sys::console::Fields& f) {
+            if (gScreen == nullptr) return;
+            f.text("clock_tab", kRoutes[gScreen->selected()]);
+            gScreen->alarm_->describe(f);
+            gScreen->stopwatch_->describe(f);
+            gScreen->timer_->describe(f);
+        });
     }
     ~ClockScreen() override {
         if (gScreen == this) gScreen = nullptr;

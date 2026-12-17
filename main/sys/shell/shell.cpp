@@ -194,7 +194,10 @@ Shell::Shell() : ui::View(kScreen), language_(core::language()) {
         bannerDue_ = true;
         syncScene();
     };
-    home_.onEditingChanged = [this] { syncScene(); };
+    home_.onEditingChanged = [this] {
+        if (!home_.editing()) modals_.dismissAll();  // "Remove app?" asks about a badge that is gone
+        syncScene();
+    };
     edges_.canBegin = [this](Edge edge) { return canBegin(edge); };
     edges_.onPan = [this](const EdgePan& pan) { onPan(pan); };
     ui::setFeedbackHandler([](ui::Feedback kind) {
@@ -316,7 +319,11 @@ bool Shell::open(const AppInfo& app, const char* route) {
     }
     syncAppActive();
     syncScene();
-    if (route != nullptr && *route != '\0' && app.openRoute != nullptr) app.openRoute(*nav_, route);
+    if (route != nullptr && *route != '\0' && app.openRoute != nullptr) {
+        // A sheet or an alert belongs to the page the route is about to replace.
+        modals_.dismissAll();
+        app.openRoute(*nav_, route);
+    }
     return true;
 }
 
@@ -421,11 +428,6 @@ void Shell::finishSetup() {
 void Shell::summon() {
     if (setup_ != nullptr || ringing_.active()) return;
     cc_.close();
-    if (raising_) {
-        // A long press of the side button came during the pull: StandBy goes back down.
-        raising_ = false;
-        settleLift(-1, 0);
-    }
     svc::assistant::summon();
     assistant_.summoned();
 }
@@ -629,6 +631,10 @@ void Shell::onButton(const hal::buttons::Event& event) {
         return;
     }
     if (setup_ != nullptr) return;
+    // The scene is about to change under a finger: what it was doing ends here,
+    // as a gesture thrown back or a press let go, not on the scene that comes.
+    edges_.cancel();
+    sys::cancelTouch();
     if (event.action == Action::LongPress) {
         if (event.button == Button::Side) summon();
         return;
@@ -737,6 +743,7 @@ void Shell::tick(uint32_t) {
         }
     }
     if (assistant_.hidden) assistant_.follow();
+    if (assistant_.visible()) lastInput_ = hal::millis();  // talking is using: auto-lock counts from its end
     if (uint32_t seen = svc::notify::version(); seen != seenNotify_ || bannerDue_) {
         seenNotify_ = seen;
         showNextBanner();
