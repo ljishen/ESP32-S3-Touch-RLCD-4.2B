@@ -119,16 +119,4 @@ void checkmark(gfx::Canvas& c, core::Rect box, gfx::Paint paint) {
     c.line(x + 5.5f * s, y + 11.0f * s, x + 12.0f * s, y + 3.5f * s, paint, 2.0f);
 }
 
-void plus(gfx::Canvas& c, core::Rect box, gfx::Paint paint) {
-    int size = std::min(box.w, box.h) & ~1;  // even, so the 2 px bars centre exactly
-    int x = box.x + (box.w - size) / 2, y = box.y + (box.h - size) / 2;
-    c.fillRect({x, y + size / 2 - 1, size, 2}, paint);
-    c.fillRect({x + size / 2 - 1, y, 2, size}, paint);
-}
-
-void minus(gfx::Canvas& c, core::Rect box, gfx::Paint paint) {
-    int size = std::min(box.w, box.h) & ~1;
-    c.fillRect({box.x + (box.w - size) / 2, box.y + box.h / 2 - 1, size, 2}, paint);
-}
-
 }  // namespace ui::draw

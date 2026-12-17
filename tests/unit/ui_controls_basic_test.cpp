@@ -1,4 +1,4 @@
-// Buttons, switch, slider, stepper, segmented control, tabs, alerts, charts.
+// Buttons, switch, slider, segmented control, tabs, alerts, charts.
 #include <string>
 
 #include "gfx/typography.h"
@@ -9,7 +9,6 @@
 #include "ui/controls/chart.h"
 #include "ui/controls/segmented_control.h"
 #include "ui/controls/slider.h"
-#include "ui/controls/stepper.h"
 #include "ui/controls/switch.h"
 #include "ui/controls/tab_bar.h"
 #include "ui/scroll_view.h"
@@ -185,36 +184,6 @@ TEST(ui_controls_level_slider_follows_vertical_travel) {
     CHECK_EQ(level.value(), 0.75f);
     s.drag(328, 150, 0, 400);
     CHECK_EQ(level.value(), 0.0f);
-}
-
-TEST(ui_controls_stepper_steps_clamps_and_repeats) {
-    Stage s;
-    ui::Stepper stepper;
-    stepper.frame.x = 100;
-    stepper.frame.y = 100;
-    stepper.maximum = 20;
-    s.root.add(&stepper);
-    int last = -1;
-    stepper.onChange = [&](int v) { last = v; };
-
-    s.tap(100 + 63, 115);
-    s.tap(100 + 63, 115);
-    CHECK_EQ(stepper.value(), 2);
-    s.tap(100 + 21, 115);
-    CHECK_EQ(last, 1);
-    s.tap(100 + 21, 115);
-    s.tap(100 + 21, 115);  // already at the minimum
-    CHECK_EQ(stepper.value(), 0);
-
-    s.finger.down(100 + 63, 115);
-    CHECK_EQ(stepper.value(), 1);
-    s.rest(480);  // not yet a long press
-    CHECK_EQ(stepper.value(), 1);
-    s.rest(40 + 5 * 120);
-    CHECK_EQ(stepper.value(), 7);  // one at 500 ms, then every 120 ms
-    s.finger.up();
-    s.rest(600);
-    CHECK_EQ(stepper.value(), 7);
 }
 
 TEST(ui_controls_segmented_selects_the_touched_segment) {

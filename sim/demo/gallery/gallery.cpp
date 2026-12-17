@@ -19,7 +19,6 @@
 #include "ui/controls/progress.h"
 #include "ui/controls/segmented_control.h"
 #include "ui/controls/slider.h"
-#include "ui/controls/stepper.h"
 #include "ui/controls/switch.h"
 #include "ui/controls/tab_bar.h"
 #include "ui/controls/text_entry.h"
@@ -38,7 +37,6 @@ struct State {
     bool switchOn = false;
     int slider = 0;  // percent
     int level = 60;
-    int stepper = 3;
     int segment = 0;
     int wheel = 0;
     int hour = 7, minute = 30;
@@ -140,8 +138,8 @@ class TogglesPage : public Page {
 public:
     TogglesPage() : Page("Toggles") {
         for (ui::View* v : std::initializer_list<ui::View*>{
-                 &switch_, &switchOn_, &switchOff_, &slider_, &stepper_, &segments_, &dots_, &bar_,
-                 &ring_, &spinner_, &level_, &value_}) {
+                 &switch_, &switchOn_, &switchOff_, &slider_, &segments_, &dots_, &bar_,
+                 &ring_, &spinner_, &level_}) {
             add(v);
         }
         switchOff_.enabled = false;
@@ -154,12 +152,6 @@ public:
             ring_.setValue(v);
             ring_.setText(std::to_string(g.slider));
         };
-        stepper_.setValue(g.stepper);
-        stepper_.onChange = [this](int v) {
-            g.stepper = v;
-            dots_.setCurrent(v % dots_.count());
-            value_.setText(std::to_string(v));
-        };
         segments_.select(g.segment);
         segments_.onChange = [](int i) { g.segment = i; };
         level_.setValue(g.level / 100.0f);
@@ -167,7 +159,7 @@ public:
         bar_.setValue(0.4f);
         ring_.setValue(0.4f);
         ring_.setText("40");
-        dots_.setCurrent(g.stepper % 5);
+        dots_.setCurrent(3);
     }
     void layout() override {
         begin();
@@ -177,9 +169,6 @@ public:
         switchOn_.frame.x = row.x + 60;
         switchOff_.frame.x = row.x + 120;
         for (ui::Switch* s : {&switch_, &switchOn_, &switchOff_}) s->frame.y = row.y + 6;
-        stepper_.frame.x = row.x + 190;
-        stepper_.frame.y = row.y + 3;
-        value_.frame = {row.x + 282, row.y, 30, row.h};
         row = take(m::kMinTouchTarget, 6);
         slider_.frame = {row.x, row.y, right - 16 - row.x, row.h};
         row = take(m::kSegmentedHeight, 12);
@@ -198,14 +187,12 @@ private:
     ui::Switch switchOn_{true};
     ui::Switch switchOff_;
     ui::Slider slider_;
-    ui::Stepper stepper_;
     ui::SegmentedControl segments_{{L("日", "Day"), L("周", "Week"), L("月", "Month")}};
     ui::PageDots dots_{5};
     ui::ProgressBar bar_;
     ui::ProgressRing ring_;
     ui::Spinner spinner_;
     ui::LevelSlider level_{&icon::speaker_3_fill_24};
-    ui::Label value_{std::to_string(g.stepper), gfx::type::headline};
 };
 
 class ListPage : public ui::ListScreen {
@@ -562,7 +549,6 @@ void state(sys::console::Fields& f) {
     f.flag("g_switch", g.switchOn);
     f.number("g_slider", g.slider);
     f.number("g_level", g.level);
-    f.number("g_stepper", g.stepper);
     f.number("g_segment", g.segment);
     f.number("g_wheel", g.wheel);
     f.number("g_hour", g.hour);

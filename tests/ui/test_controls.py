@@ -188,15 +188,6 @@ def test_toggles(sim):
     sim.tap(33, 82)
     expect(sim, g_switch=True)
 
-    sim.tap(265, 82)  # stepper +
-    sim.tap(265, 82)
-    expect(sim, g_stepper=5)
-    sim.tap(223, 82)
-    expect(sim, g_stepper=4)
-    pressed_shot(sim, "toggles_stepper_pressed", 265, 82)
-    sim.hold(265, 82, 1200)  # auto-repeat up to the maximum
-    expect(sim, g_stepper=10)
-
     sim.tap(164, 124)  # tap the slider's middle
     expect(sim, g_slider=50)
     sim.drag(164, 124, 240, 124)

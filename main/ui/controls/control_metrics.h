@@ -14,8 +14,6 @@ inline constexpr int kDisabledTone = 8;
 inline constexpr int kButtonPadding = 16;       // text to capsule end
 inline constexpr int kButtonIconGap = 6;
 
-inline constexpr int kStepperWidth = 84;
-inline constexpr int kStepperHeight = 30;
 inline constexpr int kPageDot = 6;
 inline constexpr int kPageDotPitch = 12;
 inline constexpr int kLevelSliderIconInset = 12;  // icon above the capsule's bottom
