@@ -73,7 +73,11 @@ static_assert(RLCD_CANVAS_WIDTH == ui::metrics::kScreenWidth && RLCD_CANVAS_HEIG
 class CanvasView : public ui::View {
 public:
     CanvasView(std::function<void(TouchPhase, core::Point)> onTouch, const App& app)
-        : onTouch_(std::move(onTouch)), app_(app) {}
+        : onTouch_(std::move(onTouch)), app_(app) {
+        // The app draws past its edges as it likes; while the canvas slides, the
+        // screen beside it is on the same canvas.
+        clips = true;
+    }
     Drawing drawing;
     bool wantsTouch() const override { return true; }
     void touch(const ui::TouchEvent& e) override { onTouch_(static_cast<TouchPhase>(e.phase), e.pos); }

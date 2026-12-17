@@ -117,7 +117,8 @@ struct Rig {
     ui::ModalHost modals;
     gfx::Canvas canvas{400, 300};
 
-    explicit Rig(const std::string& wasm = "canvas.wasm") {
+    // `overList`: the canvas screen is pushed over a list of the same app.
+    explicit Rig(const std::string& wasm = "canvas.wasm", bool overList = false) {
         std::string pattern = (stdfs::temp_directory_path() / "wasm-level3-XXXXXX").string();
         root = mkdtemp(pattern.data());
         std::string dir = root + "/data/apps/example.canvas";
@@ -139,6 +140,7 @@ struct Rig {
         stage.root.add(&nav);
         stage.root.add(&modals);
         modals.makeCurrent();
+        if (overList) nav.push(std::make_unique<ui::ListScreen>("Under"), false);
         nav.push(wasm::makeRoot(package), false);
         // The app compiles on another thread, then its first frame comes on a
         // timer: up to that frame, whose line along the top shows.
@@ -305,4 +307,18 @@ TEST(wasm_level3_a_touch_the_canvas_loses_ends_with_a_cancel) {
     rig.run(600);
     // Down, Cancel; the tap's Down and Up; the corner tap's Down and Up.
     CHECK_EQ(rig.seen("phases"), std::string("030202"));
+}
+
+TEST(wasm_level3_canvas_draws_only_on_itself) {
+    Rig rig("canvas.wasm", true);
+    // Swiped halfway back, the canvas is at x 200: its fill from x -5000 must
+    // stop at its own left edge, not run on over the list beside it.
+    CHECK(rig.nav.beginBackSwipe());
+    rig.nav.updateBackSwipe(200);
+    rig.stage.layout();
+    rig.draw();
+    CHECK(rig.canvas.get(250, 295));
+    CHECK(!rig.canvas.get(100, 295));
+    rig.nav.endBackSwipe(0);
+    rig.stage.settle();
 }
