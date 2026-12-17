@@ -7,7 +7,7 @@
 namespace gfx::face::detail {
 
 extern const GlyphRange kRanges0[11];
-extern const GlyphRange kRanges1[638];
+extern const GlyphRange kRanges1[642];
 extern const GlyphRange kRanges2[3597];
 extern const GlyphRange kRanges3[8];
 

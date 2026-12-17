@@ -1,4 +1,4 @@
-/* Level 3. Screen 0 is a canvas: each frame fills a 10 x
+/* Level 3. Screen 0 is a canvas that guards its exit: each frame fills a 10 x
  * 10 square at the last touch (20, 20 before one), a 1-pixel ink line
  * along the top, and a fill from far past the left edge that shows as x 0 to
  * 99 of the bottom 10 rows. A touch up in the bottom-right corner pushes screen 1, a list
@@ -12,7 +12,7 @@ static char phases[9];  /* the last 8 phases, oldest first, as digits */
 RLCD_EXPORT("rlcd_build") void rlcd_build(int screen) {
     char digits[12];
     if (screen == 0) {
-        rlcd_canvas(0);
+        rlcd_canvas(RLCD_CANVAS_GUARD_EXIT);
         return;
     }
     rlcd_title("seen");

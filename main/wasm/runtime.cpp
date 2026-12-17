@@ -249,8 +249,9 @@ struct Natives {
     static void canvas(wasm_exec_env_t env, int32_t flags) {
         Page* p = page(env);
         if (p == nullptr) return;
-        if (flags != 0) return fail(env, "unknown canvas flags");
+        if ((flags & ~kCanvasGuardExit) != 0) return fail(env, "unknown canvas flags");
         p->canvas = true;
+        p->guardExit = (flags & kCanvasGuardExit) != 0;
     }
     static void frameEvery(wasm_exec_env_t env, int32_t beats) {
         if (beats < 1 || beats > kMaxFrameBeats) {

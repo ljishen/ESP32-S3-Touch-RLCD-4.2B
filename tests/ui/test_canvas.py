@@ -61,11 +61,30 @@ def test_canvas(sim):
     sim.advance(1000)
     frames = json.loads(sim.request("perf").split(" ", 1)[1])["frames"]
     assert frames == 0, f"frames presented in 1 s of a canvas that does not change: {frames}"
+    # It guards its exit: the first pull up only shows the hint, which goes
+    # after a while; a second pull while it shows goes home.
+    sim.swipe(200, 297, 200, 140, 200)
+    sim.advance(300)
+    expect(sim, scene="app", app=APP_ID, exitHint=True)
+    shot(sim, "exit-hint")
+    sim.advance(2500)
+    expect(sim, scene="app", exitHint=False)
+    sim.swipe(200, 297, 200, 140, 200)
+    sim.advance(300)
+    sim.swipe(200, 297, 200, 140, 200)
+    sim.advance(800)
+    expect(sim, scene="home", exitHint=False)
+    sim.request("open " + APP_ID)
+    sim.advance(600)
     # A screen it pushes is a list again, under the status bar.
     sim.tap(380, 280)
     sim.advance(600)
     expect(sim, screen="seen", statusBar=True)
     shot(sim, "pushed")
+    # The list does not guard: one pull goes back to the canvas.
+    sim.swipe(2, 150, 300, 150, 200)
+    sim.advance(600)
+    expect(sim, statusBar=False, exitHint=False)
     sim.key("home")
     sim.advance(600)
     expect(sim, scene="home", statusBar=True)

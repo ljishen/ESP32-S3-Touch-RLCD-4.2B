@@ -62,6 +62,7 @@ TEST(wasm_level3_canvas_frames_record_their_drawing) {
     wasm::Page page;
     CHECK(app->build(0, page));
     CHECK(page.canvas);
+    CHECK(page.guardExit);
     CHECK(page.sections.empty());
     wasm::Drawing drawing;
     const std::vector<wasm::DrawOp>& ops = drawing.ops;

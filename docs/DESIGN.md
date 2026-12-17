@@ -39,6 +39,7 @@ It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are F
 | Text entry | full screen below the status bar (from the top edge in Setup, which has none): Cancel and title bar 36, field, keyboard |
 | Alert | 264 wide card, radius 16, centred; buttons 40 high split by hairlines |
 | Banner | capsule 320 × 44 at y = 6, icon 24, two lines |
+| Exit hint (games) | paper capsule 24 high with a 1 px ink outline, `caption` text, 12 inset, 6 above the home indicator |
 | Live activity pill | ink capsule in the status bar, height 18, centred, 8 inset, paper `caption` text and 12 icon |
 | App icon | 54 × 54 squircle, ink fill with a 30 paper glyph; label `caption`, 4 below |
 | Home grid | pages of 4 columns × 2 rows, column pitch 92, row pitch 84, first icon at (35, 34); page dots at y = 196 to 201; dock at y = 214: 4 icons on a 376 × 68 radius-22 outlined platter |
@@ -94,6 +95,6 @@ Interaction never waits for animation: a new touch during a transition retargets
 
 **Assistant.** A plate rises from the bottom with a live waveform and the transcript; the screen behind stays visible. It dismisses itself when the conversation ends.
 
-**Games (installed apps, level 3).** The game has the whole screen, without a status bar or navigation bar; the home indicator stays at the bottom, and the edge gestures go home and back as in any app. Leaving the game, or covering it with another screen, stops its frames; the status bar comes back on the next screen. Without a touch it locks after the auto-lock time, as any app does.
+**Games (installed apps, level 3).** The game has the whole screen, without a status bar or navigation bar; the home indicator stays at the bottom, and the edge gestures go home and back as in any app. A game may guard its exit: then the first pull up from the bottom, or in from the left where there is a screen to go back to, only shows "再滑一次退出 / Swipe Again to Exit" (from the left "再滑一次返回 / Swipe Again to Go Back") above the home indicator for 2 s, and a second pull while it shows goes through. Leaving the game, or covering it with another screen, stops its frames; the status bar comes back on the next screen. Without a touch it locks after the auto-lock time, as any app does.
 
 **Setup.** First boot: "你好 / Hello", language, Wi-Fi, done.

@@ -1,6 +1,7 @@
 // The status bar over Home and apps: time, live activity pill, indicators.
 #include <algorithm>
 
+#include "core/l10n.h"
 #include "gfx/icons.h"
 #include "gfx/typography.h"
 #include "hal/hal.h"
@@ -179,6 +180,26 @@ void HomeIndicator::draw(gfx::Canvas& c) {
     }
     bool onInk = ink * 2 > frame.w / 2 * frame.h;
     c.fillRoundRect(bounds(), frame.h / 2, onInk ? gfx::kPaper : gfx::kInk);
+}
+
+namespace {
+constexpr int kExitHintHeight = 24;
+constexpr int kExitHintGap = 6;  // above the home indicator
+}  // namespace
+
+ExitHint::ExitHint()
+    : ui::View({0, m::kScreenHeight - m::kHomeIndicatorBottomInset - m::kHomeIndicatorHeight - kExitHintGap - kExitHintHeight,
+                m::kScreenWidth, kExitHintHeight}) {}
+
+void ExitHint::draw(gfx::Canvas& c) {
+    std::string_view text =
+        back ? L("再滑一次返回", "Swipe Again to Go Back") : L("再滑一次退出", "Swipe Again to Exit");
+    const gfx::Font& font = gfx::type::caption;
+    int w = font.width(text) + 2 * 12;
+    core::Rect capsule{(frame.w - w) / 2, 0, w, frame.h};
+    c.fillRoundRect(capsule, frame.h / 2, gfx::kPaper);
+    c.strokeRoundRect(capsule, frame.h / 2);
+    c.drawTextBox(capsule, text, font, gfx::Align::Center);
 }
 
 }  // namespace sys::shell

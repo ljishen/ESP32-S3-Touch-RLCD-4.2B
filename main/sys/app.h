@@ -117,6 +117,11 @@ void setChromeHidden(bool hidden);
 // Hides the status bar only, over the current app (a game's canvas); the home
 // indicator stays. Reset when the app leaves the foreground.
 void setStatusBarHidden(bool hidden);
+// Over the current app (a game's canvas): a pull up from the bottom edge (Home)
+// or in from the left (Back) only shows a hint the first time; another while
+// the hint shows (kExitHintMs) goes through. Reset when the app leaves the foreground.
+void setExitGuard(bool guarded);
+inline constexpr uint32_t kExitHintMs = 2000;
 
 // Counts as a touch for auto-lock: call while something the user is watching would
 // be cut off by StandBy (a slideshow). Playback of audio does not need it.

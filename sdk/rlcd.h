@@ -253,7 +253,11 @@ int rlcd_banner_n(const char* title, int title_len, const char* message, int mes
  * down from the top-right corner (Control Center) is the system's.
  * rlcd_frame and rlcd_touch may navigate and ask questions as rlcd_event does.
  * The screen locks after the auto-lock time without a touch, as in any app.
- * `flags` is 0. */
+ * With RLCD_CANVAS_GUARD_EXIT in `flags` the first pull from the bottom edge,
+ * or from the left where there is a screen to go back to, only shows a hint
+ * to pull again, and a second while the hint shows goes through: a game
+ * played near the edges is not left by accident. */
+enum { RLCD_CANVAS_GUARD_EXIT = 1 };
 enum { RLCD_TOUCH_DOWN = 0, RLCD_TOUCH_MOVE = 1, RLCD_TOUCH_UP = 2, RLCD_TOUCH_CANCEL = 3 };
 enum { RLCD_PAPER = 0, RLCD_INK = 1 };                                  /* colours */
 enum { RLCD_TEXT_SMALL = 0, RLCD_TEXT_BODY = 1, RLCD_TEXT_TITLE = 2 };  /* 12, 16 and 20 px */

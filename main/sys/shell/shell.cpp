@@ -65,6 +65,7 @@ public:
     void onHomeLayoutChanged(std::function<void()> changed) { home_.onLayoutChanged = std::move(changed); }
     void setChromeHidden(bool hidden);
     void setStatusBarHidden(bool hidden);
+    void setExitGuard(bool guarded);
     void noteActivity() { lastInput_ = hal::millis(); }
 
     // --- shell.h ---
@@ -111,6 +112,7 @@ private:
     shell::StatusBar statusBar_;
     ui::ModalHost modals_;
     shell::HomeIndicator indicator_;
+    shell::ExitHint exitHint_;
     shell::StandByView standby_;
     shell::BannerView banner_;
     shell::ControlCenter cc_;
@@ -126,6 +128,11 @@ private:
     bool appActive_ = false;   // the app's top screen has been told it is visible
     bool chromeHidden_ = false;
     bool statusBarHidden_ = false;  // the app's: the indicator stays
+    // A game's guard on the home and back pulls: a pull while the hint shows goes
+    // through, any other only shows the hint.
+    bool exitGuard_ = false;
+    sys::TimerId exitHintTimer_ = 0;  // while the hint shows
+    bool guardHolds(Edge edge);
 
     // StandBy: 0 = covering the screen, 1 = lifted away above it, -1 = below it.
     ui::Animated lift_;
@@ -182,7 +189,8 @@ Shell* gShell = nullptr;
 Shell::Shell() : ui::View(kScreen), language_(core::language()) {
     modals_.frame = kScreen;
     for (ui::View* layer : std::initializer_list<ui::View*>{&home_, &appLayer_, &statusBar_, &modals_,
-                                                            &indicator_, &standby_, &banner_, &cc_, &assistant_,
+                                                            &indicator_, &exitHint_, &standby_, &banner_, &cc_,
+                                                            &assistant_,
                                                             &ringing_}) {
         add(layer);
     }
@@ -234,6 +242,7 @@ void Shell::syncScene() {
     statusBar_.hidden = !chrome || banner_.showing() || (atHome() && home_.editing()) ||
                         (appShows && statusBarHidden_);
     indicator_.hidden = !chrome;
+    exitHint_.hidden = !chrome || !appShows || exitHintTimer_ == 0;
     modals_.hidden = covered;
     standby_.hidden = setup_ != nullptr || (!locked_ && std::fabs(lift_.value()) >= 1);
     // Leaving (sinking back below Home, or lifting away after an unlock), it takes no
@@ -283,6 +292,7 @@ void Shell::closeApp() {
 void Shell::leaveApp() {
     modals_.dismissAll();
     chromeHidden_ = statusBarHidden_ = false;
+    setExitGuard(false);
     if (nav_ != nullptr) nav_->cancelBackSwipe();
 }
 
@@ -420,6 +430,36 @@ void Shell::setStatusBarHidden(bool hidden) {
     syncScene();
 }
 
+void Shell::setExitGuard(bool guarded) {
+    exitGuard_ = guarded;
+    if (!guarded && exitHintTimer_ != 0) {
+        sys::cancel(exitHintTimer_);
+        exitHintTimer_ = 0;
+    }
+    syncScene();
+}
+
+// True when a guarded game keeps this pull: the first shows the hint, and a
+// second while it shows goes through.
+bool Shell::guardHolds(Edge edge) {
+    if (!exitGuard_ || !inApp() || (edge != Edge::Bottom && edge != Edge::Left)) return false;
+    // At the app's root there is nothing to go back to: no hint for that.
+    if (edge == Edge::Left && (backStack() == nullptr || backStack()->depth() < 2)) return false;
+    if (exitHintTimer_ != 0) {
+        sys::cancel(exitHintTimer_);
+        exitHintTimer_ = 0;
+        syncScene();
+        return false;
+    }
+    exitHint_.back = edge == Edge::Left;
+    exitHintTimer_ = sys::after(kExitHintMs, [this] {
+        exitHintTimer_ = 0;
+        syncScene();
+    });
+    syncScene();
+    return true;
+}
+
 void Shell::finishSetup() {
     if (setup_ == nullptr) return;
     svc::settings::setBool(svc::settings::key::kSetupDone, true);
@@ -499,6 +539,7 @@ bool Shell::canBegin(Edge edge) {
         return false;
     }
     if (setup_ != nullptr && edge != Edge::Left) return false;
+    if (guardHolds(edge)) return false;
     switch (edge) {
         case Edge::Bottom:
             if (locked_) {
@@ -809,6 +850,7 @@ void Shell::describe(console::Fields& f) {
     f.text("standbyStatus", standby_.model().statusIcon);
     f.flag("statusBar", !statusBar_.hidden);
     f.flag("homeIndicator", !indicator_.hidden);
+    f.flag("exitHint", !exitHint_.hidden);
     f.text("pill", statusBar_.pillIcon());
     auto player = svc::audio::snapshot();
     f.flag("playing", player.state == svc::audio::PlayState::Playing || player.state == svc::audio::PlayState::Loading);
@@ -845,6 +887,10 @@ void setChromeHidden(bool hidden) {
 
 void setStatusBarHidden(bool hidden) {
     if (gShell != nullptr) gShell->setStatusBarHidden(hidden);
+}
+
+void setExitGuard(bool guarded) {
+    if (gShell != nullptr) gShell->setExitGuard(guarded);
 }
 
 void noteUserActivity() {

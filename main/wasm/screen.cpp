@@ -287,7 +287,11 @@ public:
         if (app == nullptr || app->stopped()) return;
         Page page;
         if (!app->build(screen_, page)) return quit(*s_);
-        if (page.canvas) return makeCanvas();
+        if (page.canvas) {
+            guardExit_ = page.guardExit;
+            if (hidBar_) sys::setExitGuard(guardExit_);  // rebuilt while it shows
+            return makeCanvas();
+        }
         setTitle(std::move(page.title));
         for (SectionSpec& section : page.sections) {
             b.section(std::move(section.header), std::move(section.footer));
@@ -304,7 +308,8 @@ private:
     Drawing next_;               // the frame being drawn, compared with the canvas's
     sys::TimerId frames_ = 0;    // the next frame
     uint32_t lastFrameMs_ = 0;   // 0 before the first frame since the screen appeared
-    bool hidBar_ = false;        // this screen hid the status bar
+    bool hidBar_ = false;        // this screen hid the status bar and set the exit guard
+    bool guardExit_ = false;     // the canvas asked for RLCD_CANVAS_GUARD_EXIT
     std::optional<core::Point> pendingMove_;  // the last move not yet sent
     bool touching_ = false;    // the app has a touch's Down and not its end
     bool cancelOwed_ = false;  // the app has a touch the canvas lost
@@ -325,7 +330,10 @@ private:
     // moves: in a back swipe NavStack would take a push or pop as the swipe
     // given up (in a slide it would only cut the slide short).
     void startFrames() {
-        if (!hidBar_) sys::setStatusBarHidden(true);
+        if (!hidBar_) {
+            sys::setStatusBarHidden(true);
+            sys::setExitGuard(guardExit_);
+        }
         hidBar_ = true;
         if (frames_ != 0) return;
         lastFrameMs_ = 0;
@@ -339,7 +347,10 @@ private:
         next_ = {};
         pendingMove_.reset();
         if (std::exchange(touching_, false)) cancelOwed_ = true;
-        if (hidBar_) sys::setStatusBarHidden(false);
+        if (hidBar_) {
+            sys::setStatusBarHidden(false);
+            sys::setExitGuard(false);
+        }
         hidBar_ = false;
     }
     bool still() const { return s_->shown == this && (nav() == nullptr || !nav()->transitioning()); }

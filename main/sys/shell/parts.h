@@ -99,6 +99,15 @@ public:
     static core::Rect pressRect();
 };
 
+// Over a game that guards its exit, after a first pull from the edge: a capsule
+// above the home indicator that says to pull again, to leave or (`back`) to go back.
+class ExitHint : public ui::View {
+public:
+    ExitHint();
+    void draw(gfx::Canvas& c) override;
+    bool back = false;
+};
+
 // --- Home -------------------------------------------------------------------------
 // A set of app icons that open their app when tapped: one page of the grid, or the
 // dock. A long press asks Home to edit; while Home edits, a movable icon follows

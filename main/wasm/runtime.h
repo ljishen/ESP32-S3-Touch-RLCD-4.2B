@@ -158,10 +158,12 @@ struct SectionSpec {
 struct Page {
     std::string title;
     std::vector<SectionSpec> sections;
-    bool canvas = false;  // rlcd_canvas: a game's screen, drawn each frame
+    bool canvas = false;     // rlcd_canvas: a game's screen, drawn each frame
+    bool guardExit = false;  // RLCD_CANVAS_GUARD_EXIT
 };
 
 // Level 3's numbers, as sdk/rlcd.h gives them to apps: they never change.
+inline constexpr int32_t kCanvasGuardExit = 1;  // RLCD_CANVAS_GUARD_EXIT
 inline constexpr int32_t kPaper = 0, kInk = 1;  // RLCD_PAPER, RLCD_INK
 enum class TouchPhase : int32_t { Down = 0, Move = 1, Up = 2, Cancel = 3 };  // RLCD_TOUCH_*
 
