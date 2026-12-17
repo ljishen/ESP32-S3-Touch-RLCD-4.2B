@@ -150,10 +150,12 @@ private:
             break;
         }
         case DrawOp::Kind::Sprite: {
-            // A sprite set again since the frame draws as it is now; the next
-            // frame's op has its new version, so the canvas redraws then anyway.
+            // A sprite set again since the frame draws as it is now, unless it
+            // grew past the size the frame's drawing was counted at (set larger
+            // in a touch, say): then it is left out until the next frame, which
+            // may not come while the canvas slides away.
             App::Sprite s = app_.sprite(op.c);
-            if (s.bits == nullptr) break;
+            if (s.bits == nullptr || s.width > op.textAt || s.height > op.textLen) break;
             static_assert(kMaxSpriteSize < kReach);
             c.drawBitmap({s.bits, s.width, s.height}, edge(op.a), edge(op.b), p);
             break;

@@ -101,6 +101,18 @@ TEST(wasm_level3_canvas_rules_stop_the_app) {
     CHECK_EQ(breaks(10), "sprite size out of 1 to " + std::to_string(wasm::kMaxSpriteSize));
     CHECK_EQ(breaks(11), std::string("sprite bits not (w + 7) / 8 * h bytes"));
     CHECK_EQ(breaks(12), std::string("sprite 0 set again after it was drawn in this frame"));
+    // 20 lines of 300 rows: 20 x (RLCD_DRAW_NS_CALL + 300 RLCD_DRAW_NS_LINE_ROW) over the budget, 19 under.
+    static_assert(20 * (RLCD_DRAW_NS_CALL + 300 * RLCD_DRAW_NS_LINE_ROW) > wasm::kFrameDrawBudgetNs);
+    static_assert(19 * (RLCD_DRAW_NS_CALL + 300 * RLCD_DRAW_NS_LINE_ROW) <= wasm::kFrameDrawBudgetNs);
+    CHECK_EQ(breaks(13), "drawing of a frame over " + std::to_string(wasm::kFrameDrawBudgetNs / 1'000'000) + " ms");
+    CHECK_EQ(breaks(14), std::string());
+    // Off to the side, the lines are still counted by their rows; empty fills cost a call each.
+    CHECK_EQ(breaks(15), "drawing of a frame over " + std::to_string(wasm::kFrameDrawBudgetNs / 1'000'000) + " ms");
+    CHECK_EQ(breaks(16), std::string());
+    // A sprite 1 pixel wide is counted by its rows (measured: 512 of 1 x 128 drew in 39 ms).
+    static_assert(RLCD_MIN_DRAW_CALLS * (RLCD_DRAW_NS_CALL + 128 * (RLCD_DRAW_NS_SPRITE_ROW + RLCD_DRAW_NS_SPRITE_PIXEL)) >
+                  wasm::kFrameDrawBudgetNs);
+    CHECK_EQ(breaks(17), "drawing of a frame over " + std::to_string(wasm::kFrameDrawBudgetNs / 1'000'000) + " ms");
     std::string error;
     CHECK(wasm::App::load(bytes("canvas_without_frame.wasm"), error) == nullptr);
     CHECK_EQ(error, std::string("makes a canvas without rlcd_frame(i32, i32)"));
@@ -266,11 +278,22 @@ TEST(wasm_level3_canvas_draws_sprites) {
     // At (-4, 290): its right half shows, its right edge at x 3.
     CHECK(rig.canvas.get(3, 293));
     CHECK(!rig.canvas.get(1, 293));
-    // Set again filled, it is drawn anew though the frame's calls are the same.
+    // Set again filled at the same size, it is drawn as it is now even before
+    // the next frame, and drawn anew though the frame's calls are the same.
     rig.stage.tap(200, 150);
+    rig.draw();
+    CHECK(rig.canvas.get(13, 13));
     rig.run(2 * sys::kFrameMs);
     rig.draw();
     CHECK(rig.canvas.get(13, 13));
+    // Set larger, it is left out until a frame draws it: the last frame's
+    // drawing was counted at the old size.
+    rig.stage.tap(380, 280);
+    rig.draw();
+    CHECK(!rig.canvas.get(10, 10));
+    rig.run(2 * sys::kFrameMs);
+    rig.draw();
+    CHECK(rig.canvas.get(20, 20));
 }
 
 TEST(wasm_level3_canvas_gets_the_last_move_before_a_frame) {

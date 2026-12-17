@@ -259,14 +259,55 @@ struct Natives {
         }
         app(env).frameBeats_ = beats;
     }
-    // A drawing call: inside rlcd_frame, at most kMaxDrawCalls, ink or paper.
+    // Rows of the canvas from `top` to `bottom` (exclusive), whatever the
+    // columns: a shape off to the side is still walked row by row (gfx clips
+    // lines and circles by rows only).
+    static int64_t rowsOn(int64_t top, int64_t bottom) {
+        return std::max<int64_t>(0, std::min<int64_t>(bottom, RLCD_CANVAS_HEIGHT) - std::max<int64_t>(top, 0));
+    }
+    // What the system will spend drawing `op`, as rlcd.h's RLCD_DRAW_NS_* count it.
+    static uint64_t drawNs(const App& a, const DrawOp& op) {
+        int64_t y = op.b, rows = 0, perRow = 0;
+        switch (op.kind) {
+        case DrawOp::Kind::Fill:
+        case DrawOp::Kind::FrameRect:
+            rows = op.c > 0 ? rowsOn(y, y + op.d) : 0, perRow = RLCD_DRAW_NS_FILL_ROW;
+            break;
+        case DrawOp::Kind::Line:
+            rows = rowsOn(std::min<int64_t>(y, op.d), std::max<int64_t>(y, op.d) + 1);
+            perRow = RLCD_DRAW_NS_LINE_ROW;
+            break;
+        case DrawOp::Kind::Disc:
+        case DrawOp::Kind::Ring:
+            rows = rowsOn(y - op.c, y + op.c + 1);
+            perRow = op.kind == DrawOp::Kind::Disc ? RLCD_DRAW_NS_DISC_ROW : RLCD_DRAW_NS_RING_ROW;
+            break;
+        case DrawOp::Kind::Text:
+            rows = op.textLen, perRow = RLCD_DRAW_NS_TEXT_BYTE;
+            break;
+        case DrawOp::Kind::Sprite: {
+            const App::SpriteSlot& slot = a.sprites_->slots[op.c];
+            rows = rowsOn(y, y + slot.height);
+            perRow = RLCD_DRAW_NS_SPRITE_ROW + int64_t{slot.width} * RLCD_DRAW_NS_SPRITE_PIXEL;
+            break;
+        }
+        }
+        return RLCD_DRAW_NS_CALL + static_cast<uint64_t>(rows * perRow);
+    }
+    // A drawing call: inside rlcd_frame, at most kMaxDrawCalls and
+    // kFrameDrawBudgetNs, ink or paper.
     static bool draw(wasm_exec_env_t env, DrawOp op, int32_t color) {
-        Drawing* draws = app(env).draws_;
+        App& a = app(env);
+        Drawing* draws = a.draws_;
         if (draws == nullptr) return fail(env, "drawing outside rlcd_frame"), false;
         if (draws->ops.size() >= kMaxDrawCalls) {
             return fail(env, "more than " + std::to_string(kMaxDrawCalls) + " drawing calls in a frame"), false;
         }
         if (color != kPaper && color != kInk) return fail(env, "unknown colour"), false;
+        a.drawNs_ += drawNs(a, op);
+        if (a.drawNs_ > kFrameDrawBudgetNs) {
+            return fail(env, "drawing of a frame over " + std::to_string(kFrameDrawBudgetNs / 1'000'000) + " ms"), false;
+        }
         op.ink = color == kInk;
         draws->ops.push_back(op);
         return true;
@@ -331,7 +372,9 @@ struct Natives {
             return fail(env, "sprite " + std::to_string(id) + " is not set");
         }
         App::SpriteSlot& slot = a.sprites_->slots[id];
-        if (draw(env, {.kind = DrawOp::Kind::Sprite, .a = x, .b = y, .c = id, .d = static_cast<int32_t>(slot.version)},
+        if (draw(env,
+                 {.kind = DrawOp::Kind::Sprite, .a = x, .b = y, .c = id, .d = static_cast<int32_t>(slot.version),
+                  .textAt = slot.width, .textLen = slot.height},
                  color)) {
             slot.drawnInFrame = a.frames_;
         }
@@ -666,6 +709,7 @@ bool App::frame(int32_t screen, int32_t ms, Drawing& out) {
     out.text.reserve(kPsramBytes);
     ++frames_;
     draws_ = &out;
+    drawNs_ = 0;
     uint32_t argv[2] = {static_cast<uint32_t>(screen), static_cast<uint32_t>(ms)};
     bool ok = call(In::Frame, "rlcd_frame", 2, argv, kFrameBudget);
     draws_ = nullptr;

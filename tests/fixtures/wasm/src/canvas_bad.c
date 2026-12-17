@@ -4,7 +4,11 @@
  * canvas with unknown flags, 7 draws a disc of radius RLCD_MAX_RADIUS + 1,
  * 8 draws sprite 3, never set, 9 sets sprite RLCD_MIN_SPRITES, 10 sets one
  * RLCD_MIN_SPRITE_SIZE + 1 wide, 11 sets one with a byte too few, 12 sets
- * sprite 0 again after drawing it. Screen 0 is a well-behaved canvas. */
+ * sprite 0 again after drawing it, 13 draws 20 lines from top to bottom, over
+ * RLCD_MIN_FRAME_DRAW_US as RLCD_DRAW_NS_* count them, 15 the same 20 lines
+ * left of the canvas, 17 draws a 1 x 128 sprite RLCD_MIN_DRAW_CALLS times,
+ * counted by its rows. Screens 0, 14 (19 such lines, under it) and 16 (120
+ * empty full-height fills) are well-behaved canvases. */
 #include "rlcd.h"
 
 RLCD_EXPORT("rlcd_build") void rlcd_build(int screen) {
@@ -30,6 +34,24 @@ RLCD_EXPORT("rlcd_frame") void rlcd_frame(int screen, int ms) {
         rlcd_sprite_set(0, 1, 1, bits);
         rlcd_sprite(0, 0, 0, RLCD_INK);
         rlcd_sprite_set(0, 1, 1, bits);
+    }
+    if (screen == 13 || screen == 14) {
+        for (int i = 0; i < (screen == 13 ? 20 : 19); ++i) rlcd_line(i, 0, 399 - i, RLCD_CANVAS_HEIGHT - 1, RLCD_INK);
+        return;
+    }
+    if (screen == 15) {
+        for (int i = 0; i < 20; ++i) rlcd_line(-100 - i, 0, -100, RLCD_CANVAS_HEIGHT - 1, RLCD_INK);
+        return;
+    }
+    if (screen == 17) {
+        static const unsigned char tall[128];
+        rlcd_sprite_set(1, 1, 128, tall);
+        for (int i = 0; i < RLCD_MIN_DRAW_CALLS; ++i) rlcd_sprite(1, i % 400, 0, RLCD_INK);
+        return;
+    }
+    if (screen == 16) {
+        for (int i = 0; i < 120; ++i) rlcd_fill(i, 0, 0, RLCD_CANVAS_HEIGHT, RLCD_INK);
+        return;
     }
     rlcd_ring(200, 150, 20, RLCD_INK);
 }

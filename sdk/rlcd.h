@@ -63,16 +63,19 @@
 #define RLCD_BANNER_INTERVAL_MS 10000
 #define RLCD_MAX_ROUTES 8
 
-/* Level 3 (games) adds four, on the same terms:
+/* Level 3 (games) adds five, on the same terms:
  *
  *   RLCD_MIN_FRAME_INSTRUCTIONS  instructions in one call of rlcd_frame or
  *                                rlcd_touch
  *   RLCD_MIN_DRAW_CALLS          drawing calls in one rlcd_frame
+ *   RLCD_MIN_FRAME_DRAW_US       the system's drawing of one rlcd_frame, in
+ *                                microseconds as RLCD_DRAW_NS_* count it
  *   RLCD_MIN_SPRITES             sprites, ids 0 to RLCD_MIN_SPRITES - 1
  *   RLCD_MIN_SPRITE_SIZE         pixels of a sprite's width and of its height
  */
 #define RLCD_MIN_FRAME_INSTRUCTIONS 100000
 #define RLCD_MIN_DRAW_CALLS 512
+#define RLCD_MIN_FRAME_DRAW_US 20000
 #define RLCD_MIN_SPRITES 64
 #define RLCD_MIN_SPRITE_SIZE 128
 
@@ -85,6 +88,20 @@
 #define RLCD_FRAME_MS 31
 #define RLCD_FRAME_SAVE_INTERVAL_MS 5000
 #define RLCD_MAX_RADIUS 4096
+
+/* What the system counts for drawing a call, measured on the device (each
+ * rounded up): one call, then for each row of the canvas from the call's top
+ * to its bottom, whatever its columns (none for an empty fill or frame_rect),
+ * by kind; text by the byte; a sprite by the row and by the pixel of its width
+ * on each of those rows. */
+#define RLCD_DRAW_NS_CALL 5000
+#define RLCD_DRAW_NS_FILL_ROW 600 /* fill and frame_rect */
+#define RLCD_DRAW_NS_LINE_ROW 3400
+#define RLCD_DRAW_NS_DISC_ROW 1900
+#define RLCD_DRAW_NS_RING_ROW 3000
+#define RLCD_DRAW_NS_TEXT_BYTE 12000
+#define RLCD_DRAW_NS_SPRITE_ROW 600
+#define RLCD_DRAW_NS_SPRITE_PIXEL 40
 
 #endif
 
@@ -282,7 +299,9 @@ RLCD_IMPORT("rlcd_ui_v3", "text") void rlcd_text_n(int x, int y, const char* tex
  * any call; rlcd_sprite draws it, in rlcd_frame, with its top-left at (x, y):
  * the 1 bits in `color`, the 0 bits leave what is under them. Like the other
  * calls it is drawn after rlcd_frame returns, so a sprite drawn in a frame may
- * not be set again in that frame: that stops the app. */
+ * not be set again in that frame: that stops the app. Set again in another
+ * call, it shows as it is now where the last frame drew it, unless it is wider
+ * or taller than then: that one is left out until the next frame draws it. */
 RLCD_IMPORT("rlcd_ui_v3", "sprite_set") void rlcd_sprite_set_n(int id, int w, int h, const void* bits, int len);
 RLCD_IMPORT("rlcd_ui_v3", "sprite") void rlcd_sprite(int id, int x, int y, int color);
 

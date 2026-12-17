@@ -36,8 +36,9 @@
 //   module rlcd_ui_v3 (API level 3, games)
 //     canvas(flags)                                    in rlcd_build: the screen is a canvas
 //     frame_every(beats)                               rlcd_frame every 1 to kMaxFrameBeats beats
-//     fill(x, y, w, h, color) | frame_rect(...)        in rlcd_frame only, at most kMaxDrawCalls:
-//     line(x0, y0, x1, y1, color)                      kept as DrawOps and drawn after it returns
+//     fill(x, y, w, h, color) | frame_rect(...)        in rlcd_frame only, at most kMaxDrawCalls
+//     line(x0, y0, x1, y1, color)                      and kFrameDrawBudgetNs: kept as DrawOps and
+//                                                      drawn after it returns
 //     disc(cx, cy, r, color) | ring(cx, cy, r, color)
 //     text(x, y, text, len, size, color)
 //     sprite_set(id, w, h, bits, len)                  any call, kept until set again; not in
@@ -113,6 +114,10 @@ inline constexpr int32_t kIcons = 16;                // row2 icons 1 to kIcons (
 // which leaves the beat the drawing, the present and the network their time.
 inline constexpr int kFrameBudget = 100'000;
 inline constexpr size_t kMaxDrawCalls = 512;  // per frame
+// The drawing of a frame on the UI thread, as RLCD_DRAW_NS_* count it: about
+// two thirds of a beat. Without it 512 full-screen lines took the board 505 ms
+// a frame, all that time without a touch or a gesture.
+inline constexpr uint64_t kFrameDrawBudgetNs = 20'000'000;
 inline constexpr int32_t kMaxFrameBeats = 32;
 inline constexpr int32_t kTextSizes = 3;      // RLCD_TEXT_SMALL to RLCD_TEXT_TITLE
 // rlcd_save in rlcd_frame or rlcd_touch, which come at the frame rate: a game
@@ -125,6 +130,7 @@ inline constexpr size_t kMaxSpriteBytes = (kMaxSpriteSize + 7) / 8 * kMaxSpriteS
 static_assert(kCallBudget >= RLCD_MIN_INSTRUCTIONS);
 static_assert(kFrameBudget >= RLCD_MIN_FRAME_INSTRUCTIONS);
 static_assert(kMaxDrawCalls >= RLCD_MIN_DRAW_CALLS);
+static_assert(kFrameDrawBudgetNs >= uint64_t{RLCD_MIN_FRAME_DRAW_US} * 1000);
 static_assert(kMaxSprites >= RLCD_MIN_SPRITES);
 static_assert(kMaxSpriteSize >= RLCD_MIN_SPRITE_SIZE);
 static_assert(kMaxMemoryPages >= RLCD_MIN_MEMORY_PAGES);
@@ -175,7 +181,9 @@ struct DrawOp {
     uint8_t size = 0;  // Text: RLCD_TEXT_*
     // x, y, w, h | x0, y0, x1, y1 | cx, cy, r | x, y | x, y, id, the sprite's version
     int32_t a = 0, b = 0, c = 0, d = 0;
-    uint32_t textAt = 0, textLen = 0;   // Text: its bytes in Drawing::text
+    // Text: its bytes in Drawing::text. Sprite: the width and height it was
+    // counted at for the draw budget, which a later sprite_set may exceed.
+    uint32_t textAt = 0, textLen = 0;
     bool operator==(const DrawOp&) const = default;
 };
 
@@ -296,6 +304,7 @@ private:
     bool hasTouch_ = false;
     int importLevel_ = 1;
     Drawing* draws_ = nullptr;  // set during rlcd_frame only
+    uint64_t drawNs_ = 0;       // of this frame's drawing, as RLCD_DRAW_NS_* count it
     // Sprites, in one allocation made at the first rlcd_sprite_set: its size
     // takes it to PSRAM, so an app without sprites holds none of it.
     struct SpriteSlot {
