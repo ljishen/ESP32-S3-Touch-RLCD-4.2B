@@ -43,7 +43,7 @@ public:
 
 private:
     ui::EmptyState empty_;
-    std::vector<svc::audio::Track> tracks_;
+    std::shared_ptr<const svc::audio::Library> library_ = svc::audio::library();
     // Lengths learned as songs are played: the service knows a file's duration
     // only once it has been opened.
     std::map<std::string, uint32_t> durations_;

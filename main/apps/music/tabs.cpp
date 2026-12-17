@@ -55,7 +55,7 @@ LibraryTab::LibraryTab()
 }
 
 const char* LibraryTab::emptyKind() const {
-    return !tracks_.empty() ? "" : card_ ? "nosongs" : "nocard";
+    return !library_->tracks.empty() ? "" : card_ ? "nosongs" : "nocard";
 }
 
 void LibraryTab::setBottomClearance(int clearance) {
@@ -77,7 +77,8 @@ void LibraryTab::tick(uint32_t) {
 void LibraryTab::sync() {
     version_ = audio::version();
     audio::NowPlaying now = audio::snapshot();
-    std::vector<audio::Track> tracks = audio::library();
+    const std::shared_ptr<const audio::Library> library = audio::library();
+    const std::vector<audio::Track>& tracks = library->tracks;
     bool card = audio::cardPresent();
 
     bool learned = false;
@@ -86,14 +87,14 @@ void LibraryTab::sync() {
         learned = known != now.durationMs;
         known = now.durationMs;
     }
-    bool listChanged = !sameTracks(tracks, tracks_) || card != card_;
+    bool listChanged = !sameTracks(tracks, library_->tracks) || library->cut != library_->cut || card != card_;
     if (synced_ && !learned && !listChanged && Current::of(now) == Current::of(now_)) return;
     synced_ = true;
     now_ = std::move(now);
-    tracks_ = std::move(tracks);
+    library_ = library;
     card_ = card;
 
-    bool empty = tracks_.empty();
+    bool empty = tracks.empty();
     empty_.title = card_ ? L("没有歌曲", "No Songs") : L("未插入存储卡", "No SD Card");
     empty_.message = L("将 MP3 文件放入存储卡的 music 文件夹。", "Put MP3 files in the music folder on the SD card.");
     if (largeTitle == empty) {
@@ -117,10 +118,15 @@ void LibraryTab::layout() {
 }
 
 void LibraryTab::build(ui::ListBuilder& b) {
-    for (const Section& section : sectionsOf(tracks_)) {
-        b.section(section.album);
+    const std::vector<Section> sections = sectionsOf(library_->tracks);
+    const std::string limit = std::to_string(audio::kMaxTracks);
+    for (const Section& section : sections) {
+        const bool cut = &section == &sections.back() && library_->cut;
+        b.section(section.album, !cut ? ""
+                                      : L("歌曲太多，只列出前 ", "Too many songs: only the first ") + limit +
+                                            L(" 首。", " are listed."));
         for (int index = section.first; index < section.first + section.count; ++index) {
-            const audio::Track& track = tracks_[static_cast<size_t>(index)];
+            const audio::Track& track = library_->tracks[static_cast<size_t>(index)];
             bool current = now_.source == Source::Library && now_.index == index;
             ui::Row row{.title = track.title, .subtitle = track.artist, .onTap = [index] { activate(Source::Library, index); }};
             if (auto known = durations_.find(track.path); known != durations_.end()) row.value = clockText(known->second);

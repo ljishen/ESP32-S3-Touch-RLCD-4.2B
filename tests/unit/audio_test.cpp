@@ -105,7 +105,7 @@ TEST(audio_library_scan) {
     boot({"10 - Ten.mp3", "2 - Two.MP3", "1 - One.mp3", "notes.txt", "cover.jpg", "Album B/02 Second.mp3",
           "Album B/01 First.mp3", "Album A/Song.mp3", "Album A/deeper/Hidden.mp3", ".trash/Gone.mp3"});
     CHECK(audio::cardPresent());
-    const std::vector<audio::Track> tracks = audio::library();
+    const std::vector<audio::Track> tracks = audio::library()->tracks;
     const char* expected[][3] = {{"1 - One.mp3", "One", ""},       {"2 - Two.MP3", "Two", ""},
                                  {"10 - Ten.mp3", "Ten", ""},      {"Album A/Song.mp3", "Song", "Album A"},
                                  {"Album B/01 First.mp3", "First", "Album B"},
@@ -122,16 +122,32 @@ TEST(audio_library_scan) {
     const uint32_t before = audio::version();
     audio::rescan();
     run(0);
-    CHECK_EQ(audio::library().size(), 7u);
+    CHECK_EQ(audio::library()->tracks.size(), 7u);
     CHECK(audio::version() != before);
     host::setSdPresent(false);
     run(11000);
     CHECK(!audio::cardPresent());
-    CHECK(audio::library().empty());
+    CHECK(audio::library()->tracks.empty());
     host::setSdPresent(true);
     run(11000);
     CHECK(audio::cardPresent());
-    CHECK_EQ(audio::library().size(), 7u);
+    CHECK_EQ(audio::library()->tracks.size(), 7u);
+}
+
+TEST(audio_library_is_cut_at_its_limit) {
+    boot({"Zoo/Last.mp3"});
+    for (size_t i = 1; i < audio::kMaxTracks; ++i) addFile("/sd/music/" + std::to_string(i) + ".mp3");
+    audio::rescan();
+    run(0);
+    CHECK_EQ(audio::library()->tracks.size(), audio::kMaxTracks);
+    CHECK(!audio::library()->cut);  // exactly full
+    addFile("/sd/music/0.mp3");
+    audio::rescan();
+    run(0);
+    CHECK_EQ(audio::library()->tracks.size(), audio::kMaxTracks);
+    CHECK(audio::library()->cut);
+    CHECK_EQ(audio::library()->tracks.front().title, std::string("0"));
+    CHECK_EQ(audio::library()->tracks.back().album, std::string(""));  // the album's song is the one left out
 }
 
 TEST(audio_no_card) {
@@ -141,7 +157,7 @@ TEST(audio_no_card) {
     svc::notify::begin();
     audio::begin();
     CHECK(!audio::cardPresent());
-    CHECK(audio::library().empty());
+    CHECK(audio::library()->tracks.empty());
     audio::playTrack(0);
     CHECK(audio::snapshot().source == Source::None);
     // With no music, play falls back to the last radio station.

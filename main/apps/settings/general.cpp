@@ -356,8 +356,9 @@ public:
             for (int i = 0, n = svc::photos::count(); i < n; ++i) {
                 if (svc::photos::item(i).kind == svc::photos::Kind::Card) ++pictures;
             }
+            const auto library = svc::audio::library();
             b.row({.title = L("音乐", "Music"),
-                   .value = counted(svc::audio::library().size(), " 首", " song")});
+                   .value = (library->cut ? L("超过 ", "Over ") : "") + counted(library->tracks.size(), " 首", " song")});
             b.row({.title = L("照片", "Photos"), .value = counted(static_cast<size_t>(pictures), " 张", " picture")});
         }
     }

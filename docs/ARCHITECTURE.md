@@ -114,7 +114,7 @@ Each service is a singleton with `begin()`, a mutex-protected state, `snapshot()
 | `Weather` | Open-Meteo forecast, air quality, geocoding, IP location; AMap place search with the user's key |
 | `Climate` | indoor temperature and humidity, 7-day history on `/data` |
 | `Battery` | level, charging, low power mode |
-| `Audio` | volume, system sounds, media playback (files and radio) |
+| `Audio` | volume, system sounds, media playback (files and radio); the songs in `/sd/music`, at most `kMaxTracks` |
 | `Alarms` | alarms with repeat days and snooze, timer, stopwatch |
 | `Assistant` | XiaoZhi voice assistant: activation, WebSocket session, MCP tools |
 | `Update` | manifest check, download, verify, apply, rollback confirmation |

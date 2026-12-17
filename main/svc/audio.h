@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +19,13 @@ struct Track {
     std::string title;   // from the file name
     std::string artist;  // may be empty
     std::string album;   // subfolder name, empty for files directly in /sd/music
+};
+// The Music list takes the UI thread 0.1 ms a song to build, as the app opens, and 1 KB of
+// PSRAM a song.
+inline constexpr size_t kMaxTracks = 1000;
+struct Library {
+    std::vector<Track> tracks;
+    bool cut = false;  // the card holds more than kMaxTracks
 };
 struct Station {
     std::string name;  // localized
@@ -53,8 +61,9 @@ void adjustVolume(int percent);
 // not leave an alarm silent.
 void setVolumeFloor(int percent);
 
-// Songs on the card in natural order: loose files first, then each album folder.
-std::vector<Track> library();
+// Songs on the card in natural order: loose files first, then each album folder. Never
+// null, and shared rather than copied: copying 500 songs took the UI thread 30 ms.
+std::shared_ptr<const Library> library();
 bool cardPresent();
 // Reads the card again in the background; also happens when a card appears.
 void rescan();

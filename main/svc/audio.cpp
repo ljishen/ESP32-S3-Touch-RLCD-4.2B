@@ -59,7 +59,7 @@ constexpr StationDef kStations[] = {
 constexpr int kStationCount = static_cast<int>(std::size(kStations));
 
 struct State {
-    std::vector<Track> tracks;
+    std::shared_ptr<const Library> library = std::make_shared<Library>();
     bool card = false;
     bool scanning = false;
 
@@ -115,7 +115,7 @@ int orderPositionLocked() {
 // Rebuilds the play order. When shuffling, `first` leads so that the track being
 // played is not repeated before every other one has had its turn.
 void buildOrderLocked(int first) {
-    g.order.resize(g.tracks.size());
+    g.order.resize(g.library->tracks.size());
     std::iota(g.order.begin(), g.order.end(), 0);
     if (!g.shuffle || g.order.empty()) return;
     for (size_t i = g.order.size() - 1; i > 0; --i) {
@@ -128,13 +128,13 @@ void buildOrderLocked(int first) {
 }
 
 std::string sourceLocked() {
-    if (g.source == Source::Library) return g.tracks[static_cast<size_t>(g.index)].path;
+    if (g.source == Source::Library) return g.library->tracks[static_cast<size_t>(g.index)].path;
     return kStations[g.index].url;
 }
 
 std::string titleLocked() {
     if (g.source == Source::Radio) return L(kStations[g.index].nameZh, kStations[g.index].nameEn);
-    return g.source == Source::Library ? g.tracks[static_cast<size_t>(g.index)].title : "";
+    return g.source == Source::Library ? g.library->tracks[static_cast<size_t>(g.index)].title : "";
 }
 
 void ensureMonitor();
@@ -184,7 +184,7 @@ void playLocked() {
         }
     } else if (g.source != Source::None) {
         startLocked();
-    } else if (!g.tracks.empty()) {
+    } else if (!g.library->tracks.empty()) {
         selectLocked(Source::Library, g.order.front());
     } else {
         selectLocked(Source::Radio, std::clamp(settings::getInt(key::kLastStation), 0, kStationCount - 1));
@@ -243,7 +243,7 @@ void monitor() {
     } else if (status.state == hal::media::State::Failed) {
         // One unreadable file should not end the music; two in a row probably
         // means the card is gone.
-        const bool skip = g.source == Source::Library && !std::exchange(g.skipped, true) && g.tracks.size() > 1;
+        const bool skip = g.source == Source::Library && !std::exchange(g.skipped, true) && g.library->tracks.size() > 1;
         if (!skip || !stepLocked(+1, g.repeat != Repeat::Off)) {
             stopLocked(status.error.empty() ? L("无法播放", "Cannot play") : status.error);
         }
@@ -267,47 +267,53 @@ void ensureMonitor() {
 
 // ---- Library -------------------------------------------------------------
 
-void addFolder(const std::string& dir, const std::string& album, std::vector<Track>& out,
+// Returns false when a song had no place left in `out`.
+bool addFolder(const std::string& dir, const std::string& album, std::vector<Track>& out,
                std::vector<std::string>* subfolders) {
     std::vector<hal::fs::Entry> entries;
-    if (!hal::fs::list(dir, entries)) return;
+    if (!hal::fs::list(dir, entries)) return true;
     std::sort(entries.begin(), entries.end(),
               [](const hal::fs::Entry& a, const hal::fs::Entry& b) { return core::collation::naturalLess(a.name, b.name); });
     for (const hal::fs::Entry& entry : entries) {
         if (entry.directory) {
             if (subfolders != nullptr && !entry.name.starts_with(".")) subfolders->push_back(entry.name);
         } else if (isMp3(entry.name)) {
+            if (out.size() == kMaxTracks) return false;
             Track track = trackFromFileName(entry.name);
             track.path = dir + "/" + entry.name;
             track.album = album;
             out.push_back(std::move(track));
         }
     }
+    return true;
 }
 
 // Blocking: reads the card.
 void scan() {
-    std::vector<Track> tracks;
+    auto found = std::make_shared<Library>();
     const bool card = hal::fs::mountSd();
     if (card) {
         std::vector<std::string> albums;
-        addFolder(kMusicDir, "", tracks, &albums);
-        for (const std::string& album : albums) addFolder(std::string(kMusicDir) + "/" + album, album, tracks, nullptr);
+        found->cut = !addFolder(kMusicDir, "", found->tracks, &albums);
+        for (size_t i = 0; i < albums.size() && !found->cut; ++i) {
+            found->cut = !addFolder(std::string(kMusicDir) + "/" + albums[i], albums[i], found->tracks, nullptr);
+        }
     }
     std::lock_guard lock(gMutex);
     g.scanning = false;
     g.card = card;
-    const std::string playing = g.source == Source::Library && g.index >= 0 ? g.tracks[static_cast<size_t>(g.index)].path : "";
-    g.tracks = std::move(tracks);
+    const std::string playing = g.source == Source::Library && g.index >= 0 ? g.library->tracks[static_cast<size_t>(g.index)].path : "";
+    g.library = std::move(found);
+    const std::vector<Track>& tracks = g.library->tracks;
     if (g.source == Source::Library) {
         // Keep following the song being played if it is still there.
-        const auto it = std::find_if(g.tracks.begin(), g.tracks.end(), [&](const Track& t) { return t.path == playing; });
-        if (it == g.tracks.end()) {
+        const auto it = std::find_if(tracks.begin(), tracks.end(), [&](const Track& t) { return t.path == playing; });
+        if (it == tracks.end()) {
             stopLocked("");
             g.source = Source::None;
             g.index = -1;
         } else {
-            g.index = static_cast<int>(it - g.tracks.begin());
+            g.index = static_cast<int>(it - tracks.begin());
         }
     }
     buildOrderLocked(g.index);
@@ -392,9 +398,9 @@ NowPlaying snapshot() {
         now.title = titleLocked();
         now.subtitle = L(station.aboutZh, station.aboutEn);
     } else if (g.source == Source::Library) {
-        now.count = static_cast<int>(g.tracks.size());
+        now.count = static_cast<int>(g.library->tracks.size());
         now.title = titleLocked();
-        now.subtitle = g.tracks[static_cast<size_t>(g.index)].artist;
+        now.subtitle = g.library->tracks[static_cast<size_t>(g.index)].artist;
     }
     if (g.waiting) now.state = PlayState::Paused;
     if (!g.loaded) return now;
@@ -452,9 +458,9 @@ void setVolumeFloor(int percent) {
     hal::audio::setVolume(std::max(volumeLocked(), percent));
 }
 
-std::vector<Track> library() {
+std::shared_ptr<const Library> library() {
     std::lock_guard lock(gMutex);
-    return g.tracks;
+    return g.library;
 }
 
 bool cardPresent() {
@@ -479,7 +485,7 @@ std::vector<Station> stations() {
 
 void playTrack(int index) {
     std::lock_guard lock(gMutex);
-    if (index < 0 || index >= static_cast<int>(g.tracks.size())) return;
+    if (index < 0 || index >= static_cast<int>(g.library->tracks.size())) return;
     g.skipped = false;
     if (g.shuffle) buildOrderLocked(index);
     selectLocked(Source::Library, index);
