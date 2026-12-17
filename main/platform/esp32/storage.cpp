@@ -101,11 +101,7 @@ void storageInit() {
     config.format_if_mount_failed = true;  // first boot, or the partition held something else
     config.max_files = 4;
     config.allocation_unit_size = CONFIG_WL_SECTOR_SIZE;
-    esp_err_t fat = esp_vfs_fat_spiflash_mount_rw_wl(kDataRoot, "storage", &config, &dataVolume);
-    // A device updated over the air from the earlier LVGL firmware (v2, v3) keeps
-    // its partition table, where the same 2 MB are a raw data partition called "assets". The
-    // mount looks a partition up by label alone and formats what is not FAT.
-    if (fat == ESP_ERR_NOT_FOUND) fat = esp_vfs_fat_spiflash_mount_rw_wl(kDataRoot, "assets", &config, &dataVolume);
+    const esp_err_t fat = esp_vfs_fat_spiflash_mount_rw_wl(kDataRoot, "storage", &config, &dataVolume);
     if (fat != ESP_OK) {
         dataVolume = WL_INVALID_HANDLE;
         ESP_LOGE(kTag, "%s is unavailable: %s", kDataRoot, esp_err_to_name(fat));

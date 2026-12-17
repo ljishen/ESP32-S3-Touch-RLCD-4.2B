@@ -207,7 +207,7 @@ Simulator flags: `--demo`, `--fresh` (first boot), `--unbound` (assistant not bo
 
 ## Storage
 
-Partition table: `nvs` (settings, known networks, alarms, assistant binding), two OTA slots, `storage` (2 MB FAT with wear levelling, mounted at `/data`: climate history, installed apps; a device updated over the air from the earlier LVGL firmware (v2, v3) keeps its old table, where this partition is called `assets`, and it is mounted from there), `model` (wake-word model). The microSD card mounts at `/sd`: `/sd/music` (MP3), `/sd/photos` (JPEG, PNG).
+Partition table: `nvs` (settings, known networks, alarms, assistant binding), two OTA slots, `storage` (2 MB FAT with wear levelling, mounted at `/data`: climate history, installed apps), `model` (wake-word model). The microSD card mounts at `/sd`: `/sd/music` (MP3), `/sd/photos` (JPEG, PNG).
 
 ## Build
 
