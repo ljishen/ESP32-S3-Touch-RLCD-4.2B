@@ -1,8 +1,8 @@
 /* rlcd.h: the system interface of an installed app, for C compiled to
  * WebAssembly. Build with tools/build_wasm.sh; the device side, with the
  * limits it enforces, is main/wasm/runtime.h. What API level 2 adds is marked
- * "level 2", and level 3 (a canvas, for games) "level 3": an app that uses
- * them says "api": 2 or 3 in its manifest.json.
+ * "level 2", and level 3 (a canvas, for games, and the date and time)
+ * "level 3": an app that uses them says "api": 2 or 3 in its manifest.json.
  *
  * An app defines two functions and the system calls them:
  *
@@ -63,7 +63,7 @@
 #define RLCD_BANNER_INTERVAL_MS 10000
 #define RLCD_MAX_ROUTES 8
 
-/* Level 3 (games) adds five, on the same terms:
+/* Level 3 adds six, on the same terms, all but the last for games:
  *
  *   RLCD_MIN_FRAME_INSTRUCTIONS  instructions in one call of rlcd_frame or
  *                                rlcd_touch
@@ -72,12 +72,15 @@
  *                                microseconds as RLCD_DRAW_NS_* count it
  *   RLCD_MIN_SPRITES             sprites, ids 0 to RLCD_MIN_SPRITES - 1
  *   RLCD_MIN_SPRITE_SIZE         pixels of a sprite's width and of its height
+ *   RLCD_MIN_ZONE_CALLS          calls of rlcd_utc_offset and rlcd_local_date
+ *                                together in one call
  */
 #define RLCD_MIN_FRAME_INSTRUCTIONS 100000
 #define RLCD_MIN_DRAW_CALLS 512
 #define RLCD_MIN_FRAME_DRAW_US 20000
 #define RLCD_MIN_SPRITES 64
 #define RLCD_MIN_SPRITE_SIZE 128
+#define RLCD_MIN_ZONE_CALLS 128
 
 /* Level 3's fixed rules: the canvas covers the whole screen, frames come on
  * the system's beat of RLCD_FRAME_MS (or every few beats, rlcd_frame_every),
@@ -309,6 +312,43 @@ RLCD_IMPORT("rlcd_ui_v3", "sprite") void rlcd_sprite(int id, int x, int y, int c
  * about 24 days), and 32 random bits. */
 RLCD_IMPORT("rlcd_sys_v3", "millis") int rlcd_millis(void);
 RLCD_IMPORT("rlcd_sys_v3", "random") int rlcd_random(void);
+/* Level 3, rlcd_sys_v3, also for apps without a canvas. The time: seconds since
+ * 1970-01-01 in UTC, 0 while the device's clock is not set. It can jump, either
+ * way, when the clock is set: count durations with rlcd_millis. The user's time
+ * zone: how many seconds its local time is ahead of UTC at the moment `time`,
+ * daylight time included, for times from 1970 to 9999. An app that asks more
+ * than RLCD_MIN_ZONE_CALLS times in one call may be stopped. */
+RLCD_IMPORT("rlcd_sys_v3", "time") long long rlcd_time(void);
+RLCD_IMPORT("rlcd_sys_v3", "utc_offset") int rlcd_utc_offset(long long time);
+
+typedef struct {
+    int year, month, day; /* month and day from 1 */
+    int weekday;          /* 0 is Sunday */
+    int hour, minute, second;
+} rlcd_date;
+
+/* The date and time of day in the user's time zone at `time`, as rlcd_time
+ * gives it, from 1970 to 9999: an earlier or later one gives wrong fields. A
+ * year starts in March here, so the leap day is its last. */
+static inline rlcd_date rlcd_local_date(long long time) {
+    rlcd_date d;
+    long long local = time + rlcd_utc_offset(time);
+    int days = (int)(local / 86400), rest = (int)(local % 86400);
+    if (rest < 0) --days, rest += 86400; /* west of UTC on 1970-01-01 */
+    d.hour = rest / 3600;
+    d.minute = rest / 60 % 60;
+    d.second = rest % 60;
+    d.weekday = (days + 11) % 7; /* 1970-01-01 was a Thursday */
+    int z = days + 719468; /* since 0000-03-01 */
+    int in_era = z % 146097;
+    int year = (in_era - in_era / 1460 + in_era / 36524 - in_era / 146096) / 365;
+    int in_year = in_era - (365 * year + year / 4 - year / 100);
+    int month = (5 * in_year + 2) / 153;
+    d.day = in_year - (153 * month + 2) / 5 + 1;
+    d.month = month < 10 ? month + 3 : month - 9;
+    d.year = z / 146097 * 400 + year + (d.month <= 2 ? 1 : 0);
+    return d;
+}
 
 static inline int rlcd_strlen(const char* s) {
     int n = 0;

@@ -390,6 +390,19 @@ struct Natives {
         hal::sys::random(&bits, sizeof bits);
         return static_cast<int32_t>(bits);
     }
+    static int64_t time(wasm_exec_env_t env) {
+        App& a = app(env);
+        return a.services_.time ? a.services_.time() : 0;
+    }
+    static int32_t utcOffset(wasm_exec_env_t env, int64_t utc) {
+        App& a = app(env);
+        if (a.zoneCalls_++ >= kMaxZoneCalls) {
+            fail(env, "asks for the time zone more than " + std::to_string(kMaxZoneCalls) + " times in one call");
+            return 0;
+        }
+        constexpr int64_t kLatest = 253'402'300'799;  // the end of 9999: the calendar's year is an int
+        return a.services_.utcOffset ? a.services_.utcOffset(std::clamp<int64_t>(utc, 0, kLatest)) : 0;
+    }
 
     static int32_t language(wasm_exec_env_t) { return core::language() == core::Language::English ? 1 : 0; }
     // Lines past kMaxLogLines in one call are dropped.
@@ -444,6 +457,8 @@ NativeSymbol kUi3[] = {
 NativeSymbol kSys3[] = {
     {"millis", reinterpret_cast<void*>(Natives::millis), "()i", nullptr},
     {"random", reinterpret_cast<void*>(Natives::random), "()i", nullptr},
+    {"time", reinterpret_cast<void*>(Natives::time), "()I", nullptr},
+    {"utc_offset", reinterpret_cast<void*>(Natives::utcOffset), "(I)i", nullptr},
 };
 
 // Once it succeeds. A pool that could not be had (PSRAM was short) is tried
@@ -658,7 +673,7 @@ App::~App() {
 bool App::call(In in, const char* name, uint32_t argc, uint32_t* argv, int budget) {
     if (stopped()) return false;
     wasm_function_inst_t f = wasm_runtime_lookup_function(instance_, name);
-    logs_ = storageCalls_ = 0;
+    logs_ = storageCalls_ = zoneCalls_ = 0;
     in_ = in;
     // The budget is per call, so an app that loops forever stops within one.
     wasm_runtime_set_instruction_count_limit(env_, budget);

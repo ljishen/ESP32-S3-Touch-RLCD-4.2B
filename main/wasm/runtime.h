@@ -46,6 +46,9 @@
 //     sprite(id, x, y, color)                          in rlcd_frame only, as the calls above
 //   module rlcd_sys_v3 (API level 3)
 //     millis() -> ms since boot | random() -> 32 bits
+//     time() -> UTC seconds (i64), 0 while the clock is not set
+//     utc_offset(time) -> seconds the zone in Settings is ahead of UTC at that time (an i64)
+//                                                      (kMaxZoneCalls a call)
 //   exports
 //     rlcd_build(screen)                               screen 0 is the app's root
 //     rlcd_event(screen, row id, value)                a tap (value 0) or a switch (0 or 1)
@@ -106,6 +109,9 @@ inline constexpr size_t kMaxSaveBytes = 8 * 1024;    // an app's saved data
 // kMaxSaveBytes, so the instruction budget alone would let a loop of them hold
 // the UI thread for seconds.
 inline constexpr int kMaxStorageCalls = 64;
+// Calls of utc_offset in one call: each takes the board up to 0.1 ms, so the
+// instruction budget alone would let a loop of them hold the UI thread for seconds.
+inline constexpr int kMaxZoneCalls = 128;
 inline constexpr size_t kMaxMenuOptions = 4;   // with a title, the most ui::ActionSheet fits on screen
 inline constexpr uint32_t kMinTimerMs = RLCD_TIMER_MIN_MS;
 inline constexpr uint32_t kBannerIntervalMs = RLCD_BANNER_INTERVAL_MS;
@@ -139,6 +145,7 @@ static_assert(kMaxSections >= RLCD_MIN_SECTIONS);
 static_assert(kMaxRows >= RLCD_MIN_ROWS);
 static_assert(kMaxSaveBytes >= RLCD_MIN_SAVE_BYTES);
 static_assert(kMaxStorageCalls >= RLCD_MIN_STORAGE_CALLS);
+static_assert(kMaxZoneCalls >= RLCD_MIN_ZONE_CALLS);
 static_assert(kMaxMenuOptions >= RLCD_MIN_MENU_OPTIONS);
 static_assert(core::kMaxAppRoutes == RLCD_MAX_ROUTES);
 
@@ -223,6 +230,8 @@ struct Services {
     std::function<bool(std::vector<uint8_t>& out)> load;  // false when nothing is saved
     std::function<void(uint32_t ms)> timer;               // 0 cancels
     std::function<void(std::string title, std::string message)> banner;
+    std::function<int64_t()> time{};                      // UTC seconds, 0 while unset
+    std::function<int(int64_t utc)> utcOffset{};
 };
 
 // Takes the runtime's pool (kPoolBytes in one block of PSRAM) and starts the
@@ -297,6 +306,7 @@ private:
     size_t rows_ = 0;
     int logs_ = 0;  // log lines in this call
     int storageCalls_ = 0;  // save and load in this call
+    int zoneCalls_ = 0;     // utc_offset in this call
     std::optional<std::vector<uint8_t>> saved_;  // what it saved or loaded last: the flash is read once
     std::vector<Request> requests_;
     In in_ = In::None;

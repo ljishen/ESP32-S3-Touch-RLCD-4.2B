@@ -12,11 +12,13 @@
 #include <utility>
 #include <vector>
 
+#include "core/datetime.h"
 #include "core/l10n.h"
 #include "gfx/icons.h"
 #include "gfx/typography.h"
 #include "hal/hal.h"
 #include "svc/appdata.h"
+#include "svc/clock.h"
 #include "svc/files.h"
 #include "svc/notify.h"
 #include "sys/app.h"
@@ -625,6 +627,8 @@ Services servicesFor(const std::shared_ptr<Session>& session, uint32_t dataEpoch
         if (!title.empty() && title != name) name += " · " + title;
         svc::notify::post({.icon = "bell_fill", .title = std::move(name), .message = std::move(message)});
     };
+    services.time = [] { return svc::clock::valid() ? svc::clock::now() : 0; };
+    services.utcOffset = [](int64_t utc) { return core::utcOffsetSeconds(svc::clock::zone(), utc); };
     return services;
 }
 

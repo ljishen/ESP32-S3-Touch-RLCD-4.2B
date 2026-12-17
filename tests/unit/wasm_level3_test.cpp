@@ -345,3 +345,33 @@ TEST(wasm_level3_canvas_draws_only_on_itself) {
     rig.nav.endBackSwipe(0);
     rig.stage.settle();
 }
+
+TEST(wasm_level3_tells_the_time_in_the_users_zone) {
+    const auto shown = [](const char* zone, int64_t now, const char* row) {
+        Rig rig("clock.wasm");  // resets the host: the clock and the zone are set after it
+        svc::settings::setString(svc::settings::key::kTimeZone, zone);
+        host::setWallClock(now);
+        rig.nav.top()->listScreen()->reload();
+        return rig.seen(row);
+    };
+    const int64_t evening = 1796688000 + 13 * 3600 + 4 * 60 + 50;
+    CHECK_EQ(shown("Asia/Shanghai", evening, "now"), std::string("2026-12-08 2 21:04:50 28800"));
+    CHECK_EQ(shown("Asia/Shanghai", 0, "unset"), std::string("1970-01-01 4 08:00:00 28800"));
+    CHECK_EQ(shown("Asia/Shanghai", 946684800, "now"), std::string("?"));  // 2000: the RTC was never set
+    CHECK_EQ(shown("America/New_York", evening, "winter"), std::string("2026-12-07 1 19:00:00 -18000"));
+    CHECK_EQ(shown("America/New_York", evening, "summer"), std::string("2026-07-08 3 08:00:00 -14400"));
+    CHECK_EQ(shown("America/New_York", evening, "epoch"), std::string("1969-12-31 3 19:00:00 -18000"));
+    CHECK_EQ(shown("Europe/London", evening, "leap day"), std::string("2000-02-29 2 00:00:00 0"));
+    CHECK_EQ(shown("Europe/London", evening, "last"), std::string("9999-12-31 5 23:59:59 0"));
+    CHECK_EQ(shown("Asia/Shanghai", evening, "never"), std::string("28800"));
+}
+
+TEST(wasm_level3_zone_lookups_are_counted_per_call) {
+    std::string error;
+    std::unique_ptr<wasm::App> app = wasm::App::load(bytes("clock.wasm"), error);
+    CHECK(app != nullptr);
+    CHECK(app->event(0, 1, wasm::kMaxZoneCalls));
+    CHECK(app->event(0, 1, wasm::kMaxZoneCalls));  // counted anew
+    CHECK(!app->event(0, 1, wasm::kMaxZoneCalls + 1));
+    CHECK_EQ(app->error(), std::string("asks for the time zone more than 128 times in one call"));
+}
