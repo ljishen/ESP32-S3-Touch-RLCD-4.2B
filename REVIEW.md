@@ -96,8 +96,8 @@ Conventions: C++20, no exceptions, no RTTI).
 
 ## Time
 
-- Internally UTC epoch seconds `int64_t`; the RTC holds UTC (`rtc_utc` flag in `svc/clock.cpp` for v2/v3 devices
-  whose RTC held local time). Convert with `clock::toLocal` only for display and alarm matching.
+- Internally UTC epoch seconds `int64_t`; the RTC holds UTC. Convert with `clock::toLocal` only for display and
+  alarm matching.
 - Alarms must survive DST gaps, clock jumps and late ticks: `svc/alarms.cpp` checks every `kTickMs = 30 s` and looks
   back `kLateSeconds = 60` so a skipped local minute still rings once (`firedMinute`). A change to matching needs a
   host test across a DST transition and a backwards clock set.
@@ -122,9 +122,9 @@ Conventions: C++20, no exceptions, no RTTI).
   falls back to it. Code that looks up a partition by label must handle both tables.
 - `storageInit` never erases NVS on init failure (it holds Wi-Fi credentials). Adding `nvs_flash_erase` is `important`.
 - NVS namespaces and keys are a stored format: keys in `svc/settings.h` `namespace key` (NVS keys are at most 15
-  characters), `alarms`/`list`, `clock`/`rtc_utc`, network `known`. Renaming a key, changing a value's type or
-  meaning, or deleting a migration needs a stated reason; a saved index into a table (`radio_last` into the station
-  list) changes meaning when the table is reordered and the commit must say so.
+  characters), `alarms`/`list`, network `known`. Renaming a key, changing a value's type or meaning, or deleting a
+  migration needs a stated reason; a saved index into a table (`radio_last` into the station list) changes meaning
+  when the table is reordered and the commit must say so.
 - Rollback: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`; `svc/update.cpp` confirms the image after `kConfirmAfterMs = 10 s`.
   Anything that can crash later than that on every boot bricks into a reset loop with no rollback.
 - `sdkconfig` is not tracked; only `sdkconfig.defaults`. Release = `PROJECT_VER` in `CMakeLists.txt` + tag `vX.Y.Z`

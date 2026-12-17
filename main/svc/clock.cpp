@@ -7,7 +7,6 @@
 #include "hal/device.h"
 #include "hal/hal.h"
 #include "hal/net.h"
-#include "hal/storage.h"
 #include "svc/settings.h"
 #include "sys/runtime.h"
 
@@ -21,8 +20,6 @@ constexpr uint32_t kSyncTimeoutMs = 15000;
 constexpr uint32_t kDailyMs = 24 * 60 * 60 * 1000;
 // After a failed sync: sooner than the daily one, or a clock that is off stays off all day.
 constexpr uint32_t kRetryMs = 5 * 60 * 1000;
-constexpr const char* kStore = "clock";
-constexpr const char* kRtcIsUtcKey = "rtc_utc";
 
 std::mutex gMutex;
 Snapshot gState;
@@ -30,10 +27,6 @@ std::atomic<uint32_t> gVersion{0};
 sys::TimerId gDailyTimer = 0;
 sys::TimerId gRetryTimer = 0;
 sys::TimerId gMinuteTimer = 0;
-// The earlier LVGL firmware (v2, v3) kept local time in the RTC. It holds UTC from the
-// first time this firmware writes it, which this flag (also in the store) records.
-// Delete when no device is expected to upgrade directly from it.
-std::atomic<bool> gRtcIsUtc{false};
 
 void changed() {
     gVersion.fetch_add(1);
@@ -49,13 +42,9 @@ void armMinuteTimer() {
     gMinuteTimer = sys::after(static_cast<uint32_t>(kMinuteMs - hal::clock::nowMs() % kMinuteMs), armMinuteTimer);
 }
 
-void writeRtc(int64_t utc) {
-    if (hal::rtc::write(utc) && !gRtcIsUtc.exchange(true)) hal::kv::setInt(kStore, kRtcIsUtcKey, 1);
-}
-
 void setClock(int64_t utc) {
     hal::clock::set(utc);
-    writeRtc(utc);
+    hal::rtc::write(utc);
     // The clock is set from the UI thread or a worker; timers belong to the UI thread.
     sys::post(armMinuteTimer);
 }
@@ -72,20 +61,9 @@ int64_t utcFromLocal(const core::DateTime& localTime) {
 }  // namespace
 
 void begin() {
-    int64_t flag = 0;
-    gRtcIsUtc = hal::kv::getInt(kStore, kRtcIsUtcKey, flag) && flag != 0;
+    // After a restart (an update, erasing all content and settings) the clock still runs.
     int64_t rtc = 0;
-    if (hal::clock::now() != 0) {
-        // The clock kept running through a restart (an update, a reset of all
-        // settings): what the RTC holds can be replaced, whatever it meant.
-        if (!gRtcIsUtc) writeRtc(hal::clock::now());
-    } else if (hal::rtc::read(rtc)) {
-        if (!gRtcIsUtc) {
-            rtc = utcFromLocal(core::toCivil(rtc));
-            writeRtc(rtc);
-        }
-        hal::clock::set(rtc);
-    }
+    if (hal::clock::now() == 0 && hal::rtc::read(rtc)) hal::clock::set(rtc);
     {
         std::lock_guard lock(gMutex);
         gState = Snapshot{};

@@ -3,7 +3,6 @@
 #include "core/l10n.h"
 #include "hal/device.h"
 #include "hal/net.h"
-#include "hal/storage.h"
 #include "platform/host/host.h"
 #include "sim_run.h"
 #include "svc/clock.h"
@@ -25,10 +24,8 @@ void boot() {
     settings::begin();
 }
 
-// A cold start with an RTC this firmware has written: the time `utc`, in UTC.
 void bootWithRtc(int64_t utc, bool valid) {
     boot();
-    hal::kv::setInt("clock", "rtc_utc", 1);
     host::setRtc(utc, valid);
 }
 
@@ -66,43 +63,6 @@ TEST(clock_starts_from_the_rtc) {
     bootWithRtc(946684800, true);  // year 2000: the RTC was never set
     clk::begin();
     CHECK(!clk::valid());
-}
-
-TEST(clock_reads_an_older_firmwares_rtc_as_local_time_once) {
-    // The earlier LVGL firmware (v2, v3) left the local time in the RTC: 21:04:50 in Shanghai.
-    boot();
-    host::setRtc(kNow + 8 * 3600, true);
-    clk::begin();
-    CHECK_EQ(clk::now(), kNow);
-    int64_t rtc = 0, flag = 0;
-    CHECK(hal::rtc::read(rtc));
-    CHECK_EQ(rtc, kNow);  // rewritten as UTC
-    CHECK(hal::kv::getInt("clock", "rtc_utc", flag));
-    CHECK_EQ(flag, int64_t{1});
-
-    // In the zone that is set, with its daylight time: 08:00 in New York in July.
-    boot();
-    settings::setString(key::kTimeZone, "America/New_York");
-    host::setRtc(1783512000 - 4 * 3600, true);
-    clk::begin();
-    CHECK_EQ(clk::now(), int64_t{1783512000});
-
-    // The clock ran through the restart into this firmware: it replaces the RTC's.
-    boot();
-    host::setRtc(kNow + 8 * 3600, true);
-    host::setWallClock(kNow);
-    clk::begin();
-    CHECK_EQ(clk::now(), kNow);
-    CHECK(hal::rtc::read(rtc));
-    CHECK_EQ(rtc, kNow);
-    CHECK(hal::kv::getInt("clock", "rtc_utc", flag));
-
-    // Any later write marks it too: setting the time by hand, or from the network.
-    boot();
-    clk::begin();
-    CHECK(!hal::kv::getInt("clock", "rtc_utc", flag));
-    clk::setManual({2026, 12, 8, 21, 4, 50, 0});
-    CHECK(hal::kv::getInt("clock", "rtc_utc", flag));
 }
 
 TEST(clock_local_time_and_text) {
