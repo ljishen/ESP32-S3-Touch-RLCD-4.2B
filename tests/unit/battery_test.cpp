@@ -186,6 +186,21 @@ TEST(battery_follows_a_board_trace_with_the_radio_playing) {
     replay("unplug_radio_replug.csv", 188579, 394796, 86, 92);
 }
 
+TEST(battery_external_power_outlasts_the_charging) {
+    boot(4017);
+    CHECK(!battery::snapshot().external);
+    host::setBatteryMillivolts(4160);  // the cable goes in
+    runFor(60000);
+    CHECK(battery::snapshot().external);
+    host::setBatteryMillivolts(4115);  // full: the charger stops
+    runFor(120000);
+    CHECK(!battery::snapshot().charging);
+    CHECK(battery::snapshot().external);
+    host::setBatteryMillivolts(4050);  // the cable comes out
+    runFor(120000);
+    CHECK(!battery::snapshot().external);
+}
+
 TEST(battery_charging_ends_when_the_voltage_sinks_from_its_peak) {
     boot(4017);
     host::setBatteryMillivolts(4160);  // the cable goes in

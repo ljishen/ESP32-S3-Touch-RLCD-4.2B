@@ -52,8 +52,9 @@ public:
     void build(ui::ListBuilder& b) override {
         shown_ = assistant::snapshot();
         bool enabled = svc::settings::getBool(key::kAssistantEnabled);
-        b.section({}, L("长按侧边按钮或主屏幕指示条，即可开始对话。",
-                        "Hold the side button or the home indicator to start talking."));
+        b.section({}, L("长按侧边按钮或主屏幕指示条，即可开始对话。使用电池时，待机显示期间不会语音唤醒。",
+                        "Hold the side button or the home indicator to start talking. "
+                        "On battery, the wake word does not work in StandBy."));
         b.row({.title = L("语音助手", "Assistant"),
                .accessory = ui::Accessory::toggle(enabled, [](bool on) {
                    svc::settings::setBool(key::kAssistantEnabled, on);

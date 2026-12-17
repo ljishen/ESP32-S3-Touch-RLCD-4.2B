@@ -34,6 +34,10 @@ constexpr int kSettleMillivolts = 40;
 // Only the first reading after boot, which has no earlier one to step from. In the
 // trace the board read 4131..4170 mV while charging and at most 4044 mV on battery.
 constexpr int kChargerMillivolts = 4100;
+// The voltage cannot tell a full cell on USB, no longer charging, from a full one on
+// battery. From here up (about 92 %) a cell counts as on USB, so the wake word keeps
+// working on a desk; one unplugged full counts so too until it has sunk below.
+constexpr int kExternalMillivolts = 4060;
 // How far charging lifts the reading above the cell's resting voltage, for a boot
 // already on the charger: the trace's plateau (4140) less the resting level (4017).
 constexpr int kBootLiftMillivolts = 120;
@@ -163,6 +167,7 @@ bool ingest(bool ok, int millivolts) {
             s.levelMillivolts = average(s);
         }
     }  // Rising: the level before the rise until it is confirmed either way
+    out.external = out.charging || average(s) >= kExternalMillivolts;
     out.valid = true;
     if (out.percent <= kLowEnterPercent) out.low = true;
     if (out.percent >= kLowExitPercent) out.low = false;

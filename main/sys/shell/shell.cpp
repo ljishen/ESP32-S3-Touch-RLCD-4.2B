@@ -236,6 +236,7 @@ void Shell::syncScene() {
     // Leaving (sinking back below Home, or lifting away after an unlock), it takes no
     // new taps: they reach what is under it.
     standby_.enabled = locked_;
+    svc::assistant::setAwake(!locked_);
     standby_.frame.y = -static_cast<int>(std::lround(std::clamp(lift_.value(), -1.0f, 1.0f) * m::kScreenHeight));
     invalidate();
 }

@@ -113,10 +113,10 @@ Each service is a singleton with `begin()`, a mutex-protected state, `snapshot()
 | `Network` | Wi-Fi scan, join, known networks, connection state |
 | `Weather` | Open-Meteo forecast, air quality, geocoding, IP location; AMap place search with the user's key |
 | `Climate` | indoor temperature and humidity, 7-day history on `/data` |
-| `Battery` | level, charging, low power mode |
+| `Battery` | level, charging, on external power or not, low power mode |
 | `Audio` | volume, system sounds, media playback (files and radio); the songs in `/sd/music`, at most `kMaxTracks` |
 | `Alarms` | alarms with repeat days and snooze, timer, stopwatch |
-| `Assistant` | XiaoZhi voice assistant: activation, WebSocket session, MCP tools |
+| `Assistant` | XiaoZhi voice assistant: activation, WebSocket session, MCP tools; the wake word, which on battery is heard only past StandBy, as listening keeps the chip out of light sleep |
 | `Update` | manifest check, download, verify, apply, rollback confirmation |
 | `Photos` | built-in pictures and the JPEG and PNG files in `/sd/photos`, decode and dither |
 | `Notify` | banners and live activities posted by other services |

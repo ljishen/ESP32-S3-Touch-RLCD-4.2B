@@ -97,6 +97,7 @@ Session s;
 // UI thread only.
 sys::TimerId gHousekeeping = 0, gWakePoll = 0;
 bool gWakeArmed = false;
+bool gAwake = true;  // until the shell says otherwise
 bool gPumping = false;  // pump() comes back by itself: one is enough, and two would share the session
 
 bool reached(uint32_t since, uint32_t interval) {
@@ -511,11 +512,12 @@ void pump() {
 void applyWakeWord() {
     bool armed = settings::getBool(key::kAssistantEnabled) && settings::getBool(key::kWakeWord) &&
                  !battery::lowPowerMode();
+    const bool attended = gAwake || battery::snapshot().external;
     {
         std::lock_guard lock(gMutex);
         // Armed through a conversation too: the platform listens for the wake word
         // while the uplink is closed, so the user can talk over the reply.
-        armed = armed && g.binding.bound();
+        armed = armed && g.binding.bound() && (attended || g.conversing);
     }
     if (armed == gWakeArmed) return;
     gWakeArmed = armed;
@@ -579,6 +581,10 @@ void begin() {
     network::onConnected(housekeeping);
     gHousekeeping = sys::every(kHousekeepingMs, housekeeping);
     housekeeping();
+}
+
+void setAwake(bool awake) {
+    if (std::exchange(gAwake, awake) != awake) applyWakeWord();
 }
 
 Snapshot snapshot() {

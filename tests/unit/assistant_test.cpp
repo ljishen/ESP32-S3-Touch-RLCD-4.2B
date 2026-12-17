@@ -745,6 +745,41 @@ void speak(const char* heard, int frames) {
     CHECK(assistant::snapshot().state == State::Speaking);
 }
 
+TEST(assistant_wake_word_in_standby_needs_external_power) {
+    boot(boundReply());
+    svc::settings::setBool(key::kSetupDone, true);
+    const auto heard = [] {
+        host::triggerWakeWord();
+        run(300);
+        return assistant::inConversation();
+    };
+    const auto reads = [](int millivolts) {
+        host::setBatteryMillivolts(millivolts);
+        svc::battery::begin();
+        run(1100);
+    };
+    assistant::setAwake(false);
+    reads(3900);
+    CHECK(!heard());  // StandBy on battery
+    reads(4140);
+    CHECK(heard());  // StandBy on USB
+    // Power goes away during the conversation: the wake word still cuts a reply short, until the end.
+    reads(3900);
+    pushHello();
+    run(40);
+    speak("讲个故事", 100);
+    CHECK(heard());
+    run(1000);
+    CHECK(assistant::snapshot().state != assistant::State::Speaking);
+    assistant::dismiss();
+    run(1100);
+    CHECK(!heard());
+    assistant::setAwake(true);
+    CHECK(heard());  // past StandBy on battery
+    assistant::dismiss();
+    run(100);
+}
+
 TEST(assistant_wake_word_interrupts_the_reply) {
     boot(boundReply());
     svc::settings::setBool(key::kSetupDone, true);

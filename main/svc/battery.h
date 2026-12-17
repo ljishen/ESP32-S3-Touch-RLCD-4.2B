@@ -12,6 +12,9 @@ struct Snapshot {
     // The charger is pushing current into the cell (its CHG LED is on), inferred from
     // the voltage. Once it stops, a full cell on USB reads like one on battery.
     bool charging = false;
+    // Charging, or so full that it may be on USB with the charger stopped: also true
+    // while a full cell that was unplugged is above about 92 %.
+    bool external = false;
     bool low = false;           // <= 10 %, until it is back at >= 13 %
     bool lowPowerMode = false;  // the user's setting, or forced by `low`
 };

@@ -32,6 +32,9 @@ struct Snapshot {
 };
 
 void begin();
+// Whether someone may be using the device: past StandBy. On battery the wake word is
+// heard only then, as listening keeps the chip out of light sleep.
+void setAwake(bool awake);
 Snapshot snapshot();
 uint32_t version();
 
