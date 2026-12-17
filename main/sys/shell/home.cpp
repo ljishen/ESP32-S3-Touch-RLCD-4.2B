@@ -8,9 +8,11 @@
 #include "gfx/typography.h"
 #include "hal/storage.h"
 #include "svc/clock.h"
+#include "svc/store.h"
 #include "sys/runtime.h"
 #include "sys/shell/parts.h"
 #include "sys/ui_loop.h"
+#include "ui/controls/alert.h"
 #include "ui/controls/control_metrics.h"
 #include "ui/controls/draw_util.h"
 #include "ui/metrics.h"
@@ -52,6 +54,8 @@ constexpr uint32_t kJiggleMs = 125;   // a step of the icons' wobble
 constexpr int kDoneY = 4;             // Done, in the status bar's place
 constexpr int kEdgeTurnPx = 24;       // a dragged icon this near a side turns the page
 constexpr uint32_t kEdgeTurnMs = 600; // after waiting there this long
+constexpr int kBadgeInset = 4;        // a removable icon's badge: its centre, in from the corner
+constexpr float kBadgeRadius = 9;     // its size
 
 // A checker in the icon's shape: OR-ed over a pressed icon it greys the glyph and
 // leaves the paper around the squircle alone.
@@ -207,6 +211,13 @@ void HomeIcons::draw(gfx::Canvas& c) {
         }
         drawAppIcon(c, rect, *icon.app);
         if (static_cast<int>(i) == pressed_ && press_.active()) c.drawBitmap(pressMask().asBitmap(), rect.x, rect.y);
+        if (editing_ && icon.removable) {
+            // Paper with an ink ring: it reads on the ink icon and on the paper round it.
+            float cx = static_cast<float>(rect.x + kBadgeInset), cy = static_cast<float>(rect.y + kBadgeInset);
+            c.fillCircle(cx, cy, kBadgeRadius, gfx::kPaper);
+            c.strokeCircle(cx, cy, kBadgeRadius, gfx::kInk, 2);
+            c.fillRect({rect.x + kBadgeInset - 4, rect.y + kBadgeInset - 1, 8, 2});
+        }
         if (!labels_) continue;
         int slack = (m::kHomeColumnPitch - rect.w) / 2;
         c.drawTextBox({rect.x - slack, rect.bottom() + m::kAppLabelGap, m::kHomeColumnPitch,
@@ -222,13 +233,27 @@ core::Rect HomeIcons::target(size_t i) const {
     return target;
 }
 
+// A badge is smaller than a finger: its target is a whole touch target round it,
+// and comes before the icons' (it reaches a little into the label above).
+core::Rect HomeIcons::badgeTarget(size_t i) const {
+    const core::Rect& rect = icons_[i].rect;
+    int half = m::kMinTouchTarget / 2;
+    return {rect.x + kBadgeInset - half, rect.y + kBadgeInset - half, m::kMinTouchTarget, m::kMinTouchTarget};
+}
+
 void HomeIcons::touch(const ui::TouchEvent& e) {
     using Phase = ui::TouchEvent::Phase;
     if (e.phase == Phase::Down) {
         pressed_ = -1;
-        held_ = dragging_ = false;
+        held_ = dragging_ = badgeDown_ = false;
         for (size_t i = 0; i < icons_.size(); ++i) {
             if (target(i).contains(e.pos)) pressed_ = static_cast<int>(i);
+        }
+        for (size_t i = 0; editing_ && i < icons_.size(); ++i) {
+            if (icons_[i].removable && badgeTarget(i).contains(e.pos)) {
+                pressed_ = static_cast<int>(i);
+                badgeDown_ = true;
+            }
         }
         emptyDown_ = editing_ && pressed_ < 0;
         if (pressed_ >= 0 && !editing_) {
@@ -274,8 +299,12 @@ void HomeIcons::touch(const ui::TouchEvent& e) {
             owner_.drag(Phase::Down, *dragged_, {origin.x, origin.y, rect.w, rect.h}, toScreen(e.start));
             owner_.drag(Phase::Move, *dragged_, {}, toScreen(e.pos));
         } else if (e.phase != Phase::Move) {
-            pressed_ = -1;  // a tap on an icon while editing does nothing
-            held_ = false;
+            // A tap on an icon while editing does nothing; on its badge, it asks to remove the app.
+            const AppInfo* app = icons_[pressed_].app;
+            bool badge = badgeDown_ && e.phase == Phase::Up;
+            pressed_ = -1;
+            held_ = badgeDown_ = false;
+            if (badge) owner_.tappedBadge(*app);
         }
         return;
     }
@@ -393,6 +422,8 @@ void HomeView::reload() {
     bool onAllApps = !pages_.empty() && showsAllApps();
     int shown = pager_.page();
     if (layout_.reconcile(apps())) saveLayout(layout_.json());
+    removable_.clear();
+    for (const svc::store::Installed& app : svc::store::installed()) removable_.push_back(app.id);
     if (dragged_ != nullptr && findApp(dragged_->id) != dragged_) {
         // The table was rebuilt under the drag: the app went, or is another row now.
         dragged_ = nullptr;
@@ -451,7 +482,9 @@ void HomeView::place() {
         }
         std::vector<HomeIcons::Placed> icons;
         for (size_t slot = 0; slot < ids.size() && static_cast<int>(slot) < HomeLayout::kSlots; ++slot) {
-            if (ids[slot] != nullptr) icons.push_back({ids[slot], slotRect(static_cast<int>(slot))});
+            if (ids[slot] == nullptr) continue;
+            bool removable = std::find(removable_.begin(), removable_.end(), ids[slot]->id) != removable_.end();
+            icons.push_back({ids[slot], slotRect(static_cast<int>(slot)), removable});
         }
         pages_[p]->set(std::move(icons));
     }
@@ -530,6 +563,21 @@ void HomeView::held() {
 
 void HomeView::tappedEmpty() {
     endEditing();
+}
+
+void HomeView::tappedBadge(const AppInfo& app) {
+    ui::Alert::show(std::string(L("删除“", "Remove \"")) + app.name() + L("”？", "\"?"),
+                    L("应用和它保存的数据都会被删除。", "The app and the data it saved are deleted."),
+                    {{.label = L("取消", "Cancel"), .role = ui::AlertButton::Role::Cancel},
+                     {.label = L("删除", "Remove"),
+                      .role = ui::AlertButton::Role::Destructive,
+                      .action = [id = std::string(app.id)] {
+                          // The store does one thing at a time: an install, an update or a check may be on.
+                          if (!svc::store::remove(id)) {
+                              ui::Alert::show(L("商店正忙", "The Store Is Busy"),
+                                              L("等它做完手上的事再删除。", "Remove the app when it has finished."));
+                          }
+                      }}});
 }
 
 void HomeView::drag(ui::TouchEvent::Phase phase, const AppInfo& app, core::Rect icon, core::Point finger) {

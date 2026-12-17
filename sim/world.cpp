@@ -1,6 +1,7 @@
 #include "world.h"
 
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 
@@ -10,6 +11,7 @@
 #include "hal/storage.h"
 #include "hal/hal.h"
 #include "platform/host/host.h"
+#include "svc/store.h"
 #include "sys/app.h"
 #include "sys/console.h"
 #include "ui/controls/alert.h"
@@ -55,6 +57,11 @@ hal::http::Response serve(const hal::http::Request& request) {
         response.body = fixture("ip_uapis.json");
     } else if (has("ipapi.co")) {
         response.body = fixture("ip_ipapi.json");
+    } else if (url.starts_with(svc::store::kReleaseUrl)) {
+        // The store's release: the signed catalog and the package the unit tests use.
+        std::string name = url.substr(std::strlen(svc::store::kReleaseUrl));
+        response.body = fixture(("store/" + std::string(name.starts_with("catalog.") ? "" : "files/") + name).c_str());
+        if (response.body.empty()) response.status = 404;
     } else if (has("github.com")) {
         response.body = gManifest;  // empty: 404, no release published
     } else if (url == kImageUrl) {
@@ -180,6 +187,22 @@ void cmdInternet(const sys::console::Args& args, sys::console::Writer& out) {
     out.line("OK");
 }
 
+// `workers hold|release`: background jobs wait, as behind busy worker threads,
+// until released; then they run in the order they came.
+void cmdWorkers(const sys::console::Args& args, sys::console::Writer& out) {
+    if (args.size() != 2 || (args[1] != "hold" && args[1] != "release")) {
+        out.line("ERR usage: workers hold|release");
+        return;
+    }
+    // Still held while they run, so what they post queues behind them.
+    host::holdWorkers(true);
+    if (args[1] == "release") {
+        while (host::heldWorkers() > 0) host::runHeldWorker();
+        host::holdWorkers(false);
+    }
+    out.line("OK");
+}
+
 // `media duration MS | loading MS | fail [TEXT]`: the fake player's file length, how
 // long a source buffers before it plays, and a failure of what is playing now.
 // `card in|out`: the microSD card (noticed at the audio service's next poll).
@@ -245,6 +268,7 @@ void registerCommands() {
     sys::console::registerCommand("app", cmdApp);
     sys::console::registerCommand("battery", cmdBattery);
     sys::console::registerCommand("internet", cmdInternet);
+    sys::console::registerCommand("workers", cmdWorkers);
 }
 
 }  // namespace world

@@ -102,12 +102,14 @@ public:
 // --- Home -------------------------------------------------------------------------
 // A set of app icons that open their app when tapped: one page of the grid, or the
 // dock. A long press asks Home to edit; while Home edits, a movable icon follows
-// the finger (Home draws and places it) and a tap off the icons ends editing.
+// the finger (Home draws and places it), a removable one shows a badge that asks
+// Home to remove it, and a tap off the icons ends editing.
 class HomeIcons : public ui::View {
 public:
     struct Placed {
         const AppInfo* app;
         core::Rect rect;  // in this view's coordinates
+        bool removable = false;  // while editing, with a badge
     };
     // What the icons hand over to Home.
     class Owner {
@@ -117,6 +119,7 @@ public:
         // (Move), dropped (Up) or let go (Cancel); `finger` is on screen.
         virtual void drag(ui::TouchEvent::Phase phase, const AppInfo& app, core::Rect icon, core::Point finger) = 0;
         virtual void tappedEmpty() = 0;  // while editing, a tap off the icons
+        virtual void tappedBadge(const AppInfo& app) = 0;  // while editing
 
     protected:
         ~Owner() = default;
@@ -140,6 +143,7 @@ public:
 
 private:
     core::Rect target(size_t i) const;
+    core::Rect badgeTarget(size_t i) const;
     void cancelHold();
 
     Owner& owner_;
@@ -153,6 +157,7 @@ private:
     bool dragging_ = false;  // a drag is under way
     const AppInfo* dragged_ = nullptr;
     bool emptyDown_ = false;
+    bool badgeDown_ = false;  // pressed_ was pressed on its badge
     TimerId hold_ = 0;
     ui::PressHighlight press_;
 };
@@ -212,6 +217,7 @@ public:
 private:
     ui::ScrollView pager_{ui::ScrollView::Axis::Horizontal};
     std::vector<std::unique_ptr<HomeIcons>> pages_;
+    std::vector<std::string> removable_;  // what the store installed: ids it can remove
     HomeAllApps allApps_;
     ui::PageDots dots_;
     HomeIcons dock_{*this, false};
@@ -239,6 +245,7 @@ private:
     void held() override;
     void drag(ui::TouchEvent::Phase phase, const AppInfo& app, core::Rect icon, core::Point finger) override;
     void tappedEmpty() override;
+    void tappedBadge(const AppInfo& app) override;
 };
 
 // --- StandBy ----------------------------------------------------------------------

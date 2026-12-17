@@ -30,6 +30,7 @@ ICONS = {**GRID, **DOCK}
 SLOT0 = GRID["calendar"]
 # Editing Home: Done, in the status bar's place at the top right.
 DONE = (356, 18)
+REMOVE_STORAGE = tempfile.mkdtemp(prefix="shell-remove-")
 # The editing test keeps /data here, to read home.json.
 EDIT_STORAGE = tempfile.mkdtemp(prefix="shell-edit-")
 # All Apps: the centre of its list's row `i` (56 px rows under a 40 px title, from y = 20).
@@ -324,8 +325,8 @@ def test_home_all_apps(sim):
     expect(sim, scene="app", app="clock")
 
 
-def home_json():
-    with open(os.path.join(EDIT_STORAGE, "data", "home.json")) as f:
+def home_json(storage=EDIT_STORAGE):
+    with open(os.path.join(storage, "data", "home.json")) as f:
         return json.load(f)["pages"]
 
 
@@ -480,6 +481,51 @@ def test_home_edit(sim):
     sim.advance(400)
     expect(sim, homeEditing=False)
     assert home_json() == [["home", "calendar", "calculator", "store"], ["photos"]], home_json()
+
+
+def test_home_remove(sim):
+    """While Home edits, what the store installed has a badge that removes it."""
+    sim.request("set autolock 0")
+    sim.advance(3000)  # online
+    for verb in ("refresh", "install example.counter"):
+        assert sim.request(f"store {verb}") == "OK"
+        sim.advance(3000)
+    expect(sim, storePhase="idle", storeFailure="none", storeInstalled="example.counter@1.0.0")
+    counter, badge = (154, 145), (131, 122)  # the sixth slot; its icon's corner is at (127, 118)
+    sim.request("home")
+    sim.advance(600)
+    sim.hold(*SLOT0, 700)
+    expect(sim, homeEditing=True)
+    shot(sim, "home_edit_badge")
+    # A built-in app has none: its corner is the icon's, and a tap there does nothing.
+    sim.tap(SLOT0[0] - 23, SLOT0[1] - 23)
+    expect(sim, overlay="none", homeEditing=True)
+    # Cancel keeps it; Remove removes it, and its place closes up while Home edits on.
+    sim.tap(*badge)
+    expect(sim, overlay="modal")
+    sim.tap(140, 185)
+    sim.advance(400)
+    expect(sim, overlay="none", storeInstalled="example.counter@1.0.0")
+    # One operation at a time: behind another, it says the store is busy.
+    sim.request("workers hold")
+    assert sim.request("store refresh") == "OK"
+    sim.tap(*badge)
+    sim.tap(265, 185)
+    sim.advance(400)
+    expect(sim, overlay="modal", storePhase="checking", storeInstalled="example.counter@1.0.0")
+    shot(sim, "home_remove_busy")
+    sim.tap(200, 185)  # OK
+    sim.request("workers release")
+    sim.advance(1000)
+    expect(sim, overlay="none", storePhase="idle")
+    sim.tap(*badge)
+    sim.tap(265, 185)
+    sim.advance(2000)
+    expect(sim, overlay="none", storeInstalled="", homeEditing=True)
+    assert home_json(REMOVE_STORAGE) == [["calendar", "photos", "home", "calculator", "store"]], home_json(REMOVE_STORAGE)
+    sim.tap(*DONE)
+    sim.tap(*counter)  # nothing there now
+    expect(sim, scene="home")
 
 
 def test_home_gesture(sim):
@@ -1274,6 +1320,7 @@ TESTS = [
     (test_home_and_apps, ()),
     (test_home_all_apps, ()),
     (test_home_edit, ("--storage", EDIT_STORAGE)),
+    (test_home_remove, ("--storage", REMOVE_STORAGE)),
     (test_home_gesture, ()),
     (test_standby_caught, ()),
     (test_tap_while_opening, ()),
