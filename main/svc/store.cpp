@@ -260,6 +260,27 @@ Failure fetch(const std::string& url, size_t size, size_t maxBytes, std::string&
     }
 }
 
+void eraseData(const std::string& id) {
+    appdata::erase(id);
+    files::removeTree(std::string(appdata::kAppDataDir) + "/" + id);  // anything else there
+}
+
+// Deletes what apps saved that are gone and cannot come back: revoked, with no other
+// version listed. The user has no way left to delete it. A developer's copy keeps its own.
+void sweepData(const Catalog& catalog) {
+    std::vector<hal::fs::Entry> saved;
+    hal::fs::list(appdata::kAppDataDir, saved);
+    const Index index = currentIndex();
+    for (const hal::fs::Entry& e : saved) {
+        struct stat info {};
+        const std::string copy = std::string(core::kAppsDir) + "/" + e.name;
+        if (!index.apps.contains(e.name) && catalog.find(e.name) == nullptr &&
+            ::stat(hal::fs::path(copy).c_str(), &info) != 0) {
+            eraseData(e.name);
+        }
+    }
+}
+
 Failure runRefresh() {
     std::string text, signature;
     if (Failure failure = fetch(std::string(kReleaseUrl) + "catalog.json", 0, kMaxCatalogBytes, text); failure != Failure::None) {
@@ -284,6 +305,7 @@ Failure runRefresh() {
         if (!commit(std::move(next))) return Failure::Storage;
     }
     if (revoked) installedChanged();
+    sweepData(catalog);
     std::lock_guard lock(gMutex);
     gData.catalog = std::move(catalog);
     gData.haveCatalog = true;
@@ -334,6 +356,7 @@ Failure runInstall(const std::string& id) {
     }
     {
         std::lock_guard lock(gMutex);
+        if (gCancel) return Failure::Cancelled;
         gData.phase = Phase::Installing;
         gData.progress = 1;
         bump();
@@ -357,9 +380,9 @@ Failure runInstall(const std::string& id) {
 Failure runRemove(const std::string& id) {
     Index next = currentIndex();
     if (next.apps.erase(id) == 0) return Failure::NotListed;  // not one the store installed
+    // First: power lost after it leaves an app to remove again, not data without an app.
+    eraseData(id);
     if (!commit(std::move(next))) return Failure::Storage;
-    appdata::erase(id);
-    files::removeTree(std::string(appdata::kAppDataDir) + "/" + id);  // anything else there
     installedChanged();
     return Failure::None;
 }
@@ -398,6 +421,7 @@ bool start(Phase phase, std::string id, std::function<Failure()> work) {
         gData.lastId = id;
         gData.busyId = std::move(id);
         gData.progress = 0;
+        gData.cancelling = false;
         gData.failure = Failure::None;
         bump();
     }
@@ -409,6 +433,7 @@ bool start(Phase phase, std::string id, std::function<Failure()> work) {
         std::lock_guard lock(gMutex);
         gBusy = false;
         gData.phase = Phase::Idle;
+        gData.cancelling = false;
         gData.busyId.clear();
         gData.failure = failure;
         bump();
@@ -558,7 +583,10 @@ void fetchScreenshot(const Listing& listing, size_t index, const FileRef& file,
 
 void cancel() {
     std::lock_guard lock(gMutex);
-    if (gBusy) gCancel = true;
+    if (gData.phase != Phase::Checking && gData.phase != Phase::Downloading) return;
+    gCancel = true;
+    gData.cancelling = true;
+    bump();
 }
 
 bool remove(const std::string& id) {

@@ -70,6 +70,7 @@ struct Snapshot {
     Phase phase = Phase::Idle;
     std::string busyId;               // the app being installed or removed
     float progress = 0;               // of the download, 0..1
+    bool cancelling = false;          // cancel() was asked; a connection being made ends first
     Failure failure = Failure::None;  // of the last operation
     std::string lastId;               // the app it was for; empty for a refresh
     bool haveCatalog = false;         // since boot
@@ -126,7 +127,9 @@ struct Screenshot {
 // or it is not a kScreenshotWidth x kScreenshotHeight binary PBM.
 void fetchScreenshot(const Listing& listing, size_t index, const FileRef& file,
                      std::function<void(std::shared_ptr<const Screenshot>)> done);
-// Stops a download at its next chunk or pause; the operation ends Cancelled
+// Stops a check or download at its next chunk or pause, or once the connection it
+// is making is made or given up (seconds), or its turn comes behind a firmware
+// download (minutes): Snapshot::cancelling until then. The operation ends Cancelled
 // with nothing installed. Writing to /data, once begun, is not stopped.
 void cancel();
 

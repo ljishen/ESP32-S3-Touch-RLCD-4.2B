@@ -129,6 +129,11 @@ public:
                 break;
             case State::Downloading: {
                 release(b, data, current);
+                if (data.cancelling) {
+                    b.section();
+                    b.row({.title = L("正在取消…", "Cancelling…"), .accessory = ui::Accessory::spinner()});
+                    break;
+                }
                 auto bar = std::make_unique<ui::ProgressBar>();
                 bar->frame.w = 120;
                 bar->setValue(data.progress);

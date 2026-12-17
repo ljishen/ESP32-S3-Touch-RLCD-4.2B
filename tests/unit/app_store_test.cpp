@@ -294,6 +294,7 @@ TEST(store_app_capsule_shows_the_download_and_cancels_it) {
     CHECK(rig.tapCapsule("Counter"));
     CHECK_EQ(rig.capsule("Counter"), std::string("<ring>"));
     CHECK(rig.tapCapsule("Counter"));
+    CHECK_EQ(rig.capsule("Counter"), std::string("<spinner>"));  // at once: a connection can take seconds to end
     host::runHeldWorker();
     rig.run(600);
     CHECK(st::snapshot().failure == st::Failure::Cancelled);
@@ -645,6 +646,7 @@ TEST(store_app_cancels_a_check_that_hangs) {
     rig.open();
     CHECK(rig.has("Checking…"));
     CHECK(rig.tap("Cancel"));
+    CHECK(rig.has("Cancelling…") && !rig.has("Cancel"));
     host::runHeldWorker();
     rig.run(600);
     CHECK(st::snapshot().failure == st::Failure::Cancelled);

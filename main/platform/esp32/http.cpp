@@ -160,6 +160,7 @@ const char* sendRequest(esp_http_client_handle_t client, const hal::http::Reques
     std::string body = request.body;
     std::string from = origin(request.url);
     for (int hop = 0;; ++hop) {
+        if (request.cancelled && request.cancelled()) return "cancelled";  // each connect can take seconds
         exchange.gzip = false;
         esp_http_client_set_method(client, method);
         if (esp_http_client_open(client, int(body.size())) != ESP_OK) return "connect failed";

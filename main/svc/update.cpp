@@ -56,6 +56,7 @@ void set(State state, Failure failure = Failure::None) {
         std::lock_guard lock(mutex);
         data.state = state;
         data.failure = failure;
+        data.cancelling = false;
     }
     changed();
 }
@@ -304,7 +305,14 @@ void install() {
                   [=] { set(outcome->state, outcome->failure); });
 }
 
-void cancel() { cancelRequested = true; }
+void cancel() {
+    {
+        std::lock_guard lock(mutex);
+        if (data.state != State::Downloading) return;
+        cancelRequested = data.cancelling = true;
+    }
+    changed();
+}
 
 void restart() {
     {

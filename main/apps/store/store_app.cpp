@@ -86,9 +86,10 @@ const char* failureFor(const st::Snapshot& s, const std::string& id) {
 
 // A refresh in progress, which Cancel stops: with no network it can take
 // kGiveUpMs before it fails.
-void checkingRows(ui::ListBuilder& b) {
-    b.row({.title = L("正在检查…", "Checking…"), .accessory = ui::Accessory::spinner()});
-    b.row(action(L("取消", "Cancel"), [] { st::cancel(); }));
+void checkingRows(ui::ListBuilder& b, const st::Snapshot& s) {
+    b.row({.title = s.cancelling ? L("正在取消…", "Cancelling…") : L("正在检查…", "Checking…"),
+           .accessory = ui::Accessory::spinner()});
+    if (!s.cancelling) b.row(action(L("取消", "Cancel"), [] { st::cancel(); }));
 }
 
 // The names of st::kCategories, in its order: a segment each.
@@ -208,7 +209,7 @@ bool canFetch(bool idle) {
 ui::Accessory actionFor(const st::Snapshot& s, const std::string& id, const st::Listing* listing, bool filled) {
     bool idle = s.phase == st::Phase::Idle;
     if (!idle && s.busyId == id) {
-        if (s.phase == st::Phase::Downloading) return ui::Accessory::progress(s.progress, [] { st::cancel(); });
+        if (s.phase == st::Phase::Downloading && !s.cancelling) return ui::Accessory::progress(s.progress, [] { st::cancel(); });
         return ui::Accessory::spinner();
     }
     const st::Installed* have = installedOf(s, id);
@@ -516,7 +517,7 @@ public:
         }
         if (s.phase == st::Phase::Checking) {
             b.section();
-            checkingRows(b);
+            checkingRows(b, s);
         } else if (have != nullptr && idle_) {
             b.section();
             b.row(action(L("删除应用", "Remove App"), [this] { confirmRemove(); }));
@@ -628,7 +629,7 @@ public:
             // Installed apps can still be opened and removed without one.
             b.section({}, failureFor(s, {}));
             if (checking) {
-                checkingRows(b);
+                checkingRows(b, s);
             } else {
                 b.row(action(L("重试", "Try Again"), [] { st::refresh(); }));
             }
@@ -680,7 +681,7 @@ public:
         }
         b.section({}, failureFor(s, {}));
         if (checking) {
-            checkingRows(b);
+            checkingRows(b, s);
         } else {
             b.row(action(L("再次检查", "Check Again"), [] {
                 icons().retry();

@@ -26,6 +26,7 @@ struct Snapshot {
     std::string notes;
     float progress = 0;           // 0..1 while Downloading
     uint32_t bytesPerSecond = 0;
+    bool cancelling = false;  // while Downloading: cancel() was asked; a connection being made ends first
     Failure failure = Failure::None;  // why state is Failed
     // What Settings badges: a newer release is known and not installed yet.
     bool available() const { return !version.empty() && state != State::ReadyToRestart; }
@@ -44,7 +45,8 @@ void check();
 // Downloads and verifies the available release. Ends in ReadyToRestart or Failed;
 // from Failed it can be called again.
 void install();
-// Stops a download; the state returns to Available.
+// Stops a download; the state returns to Available, after Snapshot::cancelling while
+// a connection is being made (seconds).
 void cancel();
 // Boots the installed release. Does nothing unless the state is ReadyToRestart.
 void restart();

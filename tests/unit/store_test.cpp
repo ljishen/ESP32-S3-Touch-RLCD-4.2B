@@ -698,6 +698,45 @@ TEST(store_remove_deletes_the_app_and_its_data) {
     CHECK(!device.exists("/data/apps/example.counter.1"));
 }
 
+// Power can go between the two steps: what is left must be an app to remove again, not data
+// the user cannot reach.
+TEST(store_remove_deletes_the_data_before_the_index_forgets_the_app) {
+    Device device;
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(device.install("example.counter") == store::Failure::None);
+    device.write("/data/appdata/example.counter/save-a", "saved");
+    // The index cannot be written: where the power would go.
+    for (const char* file : {"/data/store-a", "/data/store-b"}) {
+        stdfs::remove(device.root + file);
+        stdfs::create_directories(device.root + file + "/x");
+    }
+    CHECK(store::remove("example.counter"));
+    run(0);
+    CHECK(store::snapshot().failure == store::Failure::Storage);
+    CHECK_EQ(store::installed().size(), size_t{1});
+    CHECK(!device.exists("/data/appdata/example.counter"));
+}
+
+TEST(store_deletes_the_data_of_an_app_it_withdrew) {
+    Device device;
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(device.install("example.counter") == store::Failure::None);
+    device.write("/data/appdata/example.counter/save-a", "saved");
+    device.write("/data/appdata/owner.dev/save-a", "saved");
+    device.write("/data/apps/owner.dev/manifest.json", "{}");
+    device.write("/data/appdata/owner.gone/save-a", "saved");
+    device.release = "update";  // listed, and installed or not, its data stays
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(device.exists("/data/appdata/example.counter/save-a"));
+    CHECK(!device.exists("/data/appdata/owner.gone"));
+    CHECK(device.install("example.counter") == store::Failure::None);  // the version revoked next
+    device.release = "revoke";  // and lists no other version of it
+    CHECK(device.refresh() == store::Failure::None);
+    CHECK(store::installed().empty());
+    CHECK(!device.exists("/data/appdata/example.counter"));
+    CHECK(device.exists("/data/appdata/owner.dev/save-a"));  // a developer's copy keeps its data
+}
+
 TEST(store_runs_one_operation_at_a_time) {
     Device device;
     host::holdWorkers(true);

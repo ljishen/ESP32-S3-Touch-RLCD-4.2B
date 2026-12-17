@@ -507,6 +507,23 @@ TEST(update_cancel) {
     CHECK(update::snapshot().state == State::ReadyToRestart);
 }
 
+// The connection the worker is making ends first, which takes seconds; the page shows it at once.
+TEST(update_cancel_shows_before_the_connection_ends) {
+    Server server;
+    boot(server);
+    update::cancel();  // nothing to stop
+    CHECK(!update::snapshot().cancelling);
+    host::holdWorkers(true);
+    update::install();
+    CHECK(!update::snapshot().cancelling);
+    update::cancel();
+    CHECK(update::snapshot().state == State::Downloading && update::snapshot().cancelling);
+    host::runHeldWorker();
+    host::holdWorkers(false);
+    sys::runPending();
+    CHECK(update::snapshot().state == State::Available && !update::snapshot().cancelling);
+}
+
 TEST(update_refuses_offline) {
     Server server;
     boot(server);
