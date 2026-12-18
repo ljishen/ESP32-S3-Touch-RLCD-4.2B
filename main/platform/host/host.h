@@ -34,6 +34,7 @@ void setSdPresent(bool present);
 // Sensors.
 void setClimate(float temperatureC, float humidityPercent, bool ok = true);
 void setBatteryMillivolts(int millivolts);
+void setUsbHost(bool connected);  // hal::battery::usbHost
 
 // Wi-Fi: the visible networks and their passwords ("" = open). Joining succeeds
 // after `joinDelayMs` of virtual time if the password matches.

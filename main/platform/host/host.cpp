@@ -45,6 +45,7 @@ struct State {
     hal::climate::Reading climate{23.5f, 45.0f};
     bool climateOk = true;
     int batteryMillivolts = 3900;
+    bool usbHost = false;
 
     uint32_t randomState = 0x2545F491u;
     bool rebootRequested = false;
@@ -112,6 +113,10 @@ void setClimate(float temperatureC, float humidityPercent, bool ok) {
 
 void setBatteryMillivolts(int millivolts) {
     g.batteryMillivolts = millivolts;
+}
+
+void setUsbHost(bool connected) {
+    g.usbHost = connected;
 }
 
 size_t otaBytesWritten() {
@@ -274,6 +279,8 @@ bool readMillivolts(int& out) {
     out = g.batteryMillivolts;
     return true;
 }
+
+bool usbHost() { return g.usbHost; }
 
 }  // namespace battery
 

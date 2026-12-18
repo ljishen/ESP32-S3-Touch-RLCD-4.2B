@@ -310,6 +310,70 @@ TEST(battery_on_the_charger_at_boot) {
     CHECK(!battery::snapshot().charging);
 }
 
+// Under kChargerMillivolts a boot on the charger has no step to show it: a USB
+// host says VBUS is in, and a cell not full on it is charging.
+TEST(battery_on_a_usb_host_at_boot_charges_below_the_charger_reading) {
+    boot(3800);
+    host::setUsbHost(true);  // the host enumerates after the first reading
+    runFor(10000);
+    battery::Snapshot state = battery::snapshot();
+    CHECK(state.charging);
+    CHECK_EQ(state.percent, 23);  // 3800 less the lift: down from 53, read with it
+    // Booted on a host from the start.
+    host::reset();
+    settings::begin();
+    svc::notify::begin();
+    host::setUsbHost(true);
+    host::setBatteryMillivolts(3800);
+    battery::begin();
+    CHECK(battery::snapshot().charging);
+    CHECK_EQ(battery::snapshot().percent, 23);
+    // Nearly full on a host: maybe charged with the charger stopped, so not charging.
+    boot(4080);
+    host::setUsbHost(true);
+    runFor(10000);
+    CHECK(!battery::snapshot().charging);
+    CHECK(battery::snapshot().external);
+    // Rebooted after a charge, the cell sunk toward the charger's recharge threshold.
+    boot(4040);
+    host::setUsbHost(true);
+    runFor(10000);
+    CHECK(!battery::snapshot().charging);
+    // No host: a charger without data cannot be seen.
+    boot(3800);
+    runFor(10000);
+    CHECK(!battery::snapshot().charging);
+}
+
+// A host plugged in after boot on battery steps the reading in the sample it is seen:
+// the lift is measured from that step, and the level does not move.
+TEST(battery_a_usb_host_plugged_in_later_measures_the_lift) {
+    boot(3800);
+    runFor(30000);
+    const int before = battery::snapshot().percent;
+    host::setUsbHost(true);
+    host::setBatteryMillivolts(3944);
+    runFor(20000);
+    CHECK(battery::snapshot().charging);
+    CHECK_EQ(battery::snapshot().percent, before);
+}
+
+// A charge stopped short of full leaves the charger stopped on VBUS, the cell under
+// kHostChargingMillivolts: the host says nothing more.
+TEST(battery_a_usb_host_after_a_charge_does_not_restart_it) {
+    boot(4017);
+    host::setUsbHost(true);
+    host::setBatteryMillivolts(4160);
+    runFor(20000);
+    CHECK(battery::snapshot().charging);
+    host::setBatteryMillivolts(4110);
+    runFor(60000);  // the average sinks 40 mV below its peak
+    CHECK(!battery::snapshot().charging);
+    host::setBatteryMillivolts(3950);
+    runFor(60000);
+    CHECK(!battery::snapshot().charging);
+}
+
 TEST(battery_low_flag_has_hysteresis) {
     boot(3640);  // 15 %
     CHECK(!battery::snapshot().low);

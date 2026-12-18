@@ -32,6 +32,10 @@ bool read(Reading& out);
 namespace battery {
 // Battery terminal voltage in millivolts, median-filtered. Blocking, call from a worker.
 bool readMillivolts(int& out);
+// A USB host is sending the board start-of-frame packets, so VBUS is in. False on a
+// charger or power bank without data, which nothing on the board can see.
+// IDF keeps it as a flag a tick hook clears after about 3 ms without one.
+bool usbHost();
 }  // namespace battery
 
 namespace sys {

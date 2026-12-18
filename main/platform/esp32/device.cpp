@@ -8,6 +8,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "driver/usb_serial_jtag.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
@@ -231,6 +232,8 @@ bool readMillivolts(int& out) {
     out = samples[kBatterySamples / 2] * kBatteryDivider;
     return true;
 }
+
+bool usbHost() { return usb_serial_jtag_is_connected(); }
 
 }  // namespace battery
 

@@ -33,7 +33,13 @@ constexpr int kStepMillivolts = 60;
 constexpr int kSettleMillivolts = 40;
 // Only the first reading after boot, which has no earlier one to step from. In the
 // trace the board read 4131..4170 mV while charging and at most 4044 mV on battery.
+// Below it, a boot on the charger shows only through a USB host (hal::battery::usbHost).
 constexpr int kChargerMillivolts = 4100;
+// With VBUS in, a charger stopped on a full cell starts again once the cell sinks to
+// its recharge threshold, about 100 mV under full (4.12 V read here): reading under
+// this on a USB host, the charger is charging. Not measured on the board; between
+// this and kChargerMillivolts a boot on the charger is not seen.
+constexpr int kHostChargingMillivolts = 4000;
 // The voltage cannot tell a full cell on USB, no longer charging, from a full one on
 // battery. From here up (about 92 %) a cell counts as on USB, so the wake word keeps
 // working on a desk; one unplugged full counts so too until it has sunk below.
@@ -82,6 +88,7 @@ struct State {
     int shownMillivolts = 0;     // the voltage at the last version bump
     int averageX16 = 0;          // running average of the readings, in 1/16 mV
     int levelMillivolts = 0;     // the average that last set the level
+    bool stepped = false;        // a rise or charging was seen since boot
 };
 
 std::mutex gMutex;
@@ -101,15 +108,20 @@ int average(const State& s) {
 
 // Returns true when charging ended without a step: the charger stopped (or the
 // cable came out while the current was already small) and the cell is relaxing.
-bool updatePhase(State& s, int millivolts, int priorAverage) {
+bool updatePhase(State& s, int millivolts, int priorAverage, bool usbHost) {
     const int previous = s.snapshot.millivolts;
     switch (s.phase) {
         case Phase::NotCharging:
-            if (!s.snapshot.valid) {
-                if (millivolts >= kChargerMillivolts) startCharging(s, millivolts, kBootLiftMillivolts);
-            } else if (millivolts - previous >= kStepMillivolts) {
+            // A cable put in now steps, and its lift is measured. Without a step the
+            // cable was in from boot: the host may enumerate after the first reading.
+            // A charge that stopped short of full (the charger's timer or a thermal
+            // stop) leaves VBUS in, so this holds only until the first step.
+            if (s.snapshot.valid && millivolts - previous >= kStepMillivolts) {
                 s.phase = Phase::Rising;
                 s.baselineMillivolts = priorAverage;
+            } else if (!s.stepped && ((usbHost && millivolts < kHostChargingMillivolts) ||
+                                      (!s.snapshot.valid && millivolts >= kChargerMillivolts))) {
+                startCharging(s, millivolts, kBootLiftMillivolts);
             }
             break;
         case Phase::Rising:
@@ -134,7 +146,7 @@ bool updatePhase(State& s, int millivolts, int priorAverage) {
 }
 
 // Returns whether what the snapshot shows changed.
-bool ingest(bool ok, int millivolts) {
+bool ingest(bool ok, int millivolts, bool usbHost) {
     std::lock_guard lock(gMutex);
     State& s = gState;
     if (!ok) return false;
@@ -142,7 +154,11 @@ bool ingest(bool ok, int millivolts) {
     const int priorAverage = average(s);
     s.averageX16 = before.valid ? s.averageX16 + ((millivolts * 16 - s.averageX16) >> kAverageShift) : millivolts * 16;
     const Phase was = s.phase;
-    const bool settled = updatePhase(s, millivolts, priorAverage);
+    const bool stepped = s.stepped;
+    const bool settled = updatePhase(s, millivolts, priorAverage, usbHost);
+    if (s.phase != Phase::NotCharging) s.stepped = true;
+    // On the charger since boot: the level shown so far was read with the lift.
+    const bool bootCharge = !stepped && s.phase == Phase::Charging;
     const bool unplugged = was == Phase::Charging && s.phase == Phase::NotCharging && !settled;
     if (unplugged || (was != Phase::Charging && s.phase == Phase::Charging)) s.averageX16 = millivolts * 16;
     Snapshot& out = s.snapshot;
@@ -154,7 +170,7 @@ bool ingest(bool ok, int millivolts) {
         // while the real lift shrinks, so the level stalls below the charge it gains:
         // the voltage alone cannot say how much went in.
         const int resting = percentFromMillivolts(average(s) - s.liftMillivolts);
-        out.percent = before.valid ? std::max(before.percent, resting) : resting;
+        out.percent = before.valid && !bootCharge ? std::max(before.percent, resting) : resting;
     } else if (s.phase == Phase::NotCharging) {
         // Charging ended by sinking: the cell relaxes from the charging voltage to its
         // resting one, and the level stays where charging left it until the average
@@ -181,12 +197,16 @@ void sample() {
     struct Reading {
         bool ok = false;
         int millivolts = 0;
+        bool usbHost = false;
     };
     auto reading = std::make_shared<Reading>();
-    sys::async([reading] { reading->ok = hal::battery::readMillivolts(reading->millivolts); },
+    sys::async([reading] {
+                   reading->ok = hal::battery::readMillivolts(reading->millivolts);
+                   reading->usbHost = hal::battery::usbHost();
+               },
                [reading] {
                    const bool wasLow = snapshot().low;
-                   const bool changed = ingest(reading->ok, reading->millivolts);
+                   const bool changed = ingest(reading->ok, reading->millivolts, reading->usbHost);
                    if (const Snapshot now = snapshot(); now.low && !wasLow && !now.charging) {
                        notify::post({.icon = "battery",
                                      .title = L("电量不足", "Low Battery"),
