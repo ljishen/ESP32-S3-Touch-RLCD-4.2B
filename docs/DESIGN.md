@@ -1,15 +1,15 @@
 # Design
 
-The interface follows the structure and manners of current iOS: StandBy, a Home Screen of rounded icons, navigation stacks with large titles, inset grouped lists, sheets, a floating tab bar, Control Center, banners, a live activity pill, and an assistant that appears over whatever is on screen. It is redrawn for a panel that has two colours, no backlight, and 119 pixels per inch.
+This document describes the visual rules, layout metrics, motion timings, and built-in screens for the Waveshare ESP32-S3-Touch-RLCD-4.2B (400 × 300 pixels, 1-bit black-and-white reflective LCD, no backlight, 119 ppi).
 
-It borrows conventions, not artwork. Type is Inter and Noto Sans SC, icons are Framework7 Icons, and nothing carries Apple's marks or names.
+The interface follows the structure and conventions of current iOS: StandBy, a Home Screen of rounded icons, navigation stacks with large titles, inset grouped lists, sheets, a floating tab bar, Control Center, banners, a live activity pill, and an assistant overlay. It borrows interaction conventions rather than artwork: the fonts are Inter and Noto Sans SC, icons come from Framework7 Icons, and nothing carries Apple's marks or names.
 
 ## What one bit changes
 
-- **Depth comes from shape and motion.** There is no translucency: a floating control is a capsule with a 1 px outline over paper; a modal layer dims what is behind it with a 50 % checker tone; a pressed control inverts.
-- **Grey is a texture.** Ordered-dither tones draw hairlines, slider tracks, dimming and disabled fills, but never text. A character no face has (outside GB 2312) is a small hollow square of its own width.
-- **Ink is the accent.** Where iOS uses a tint colour (a selected tab, a switch that is on, a primary button, today's date) this system uses solid ink with paper text.
-- **Dark appearance is the same frame inverted**, except photographs, which are drawn pre-inverted so they stay positive, and the dim behind a modal layer, which takes ink away instead of adding it so that it darkens there too.
+- **Depth comes from shape and motion.** There is no translucency. A floating control is a capsule with a 1 px outline over paper, a modal layer dims what is behind it with a 50 % checker tone, and a pressed control inverts.
+- **Grey is a texture.** Ordered-dither tones draw hairlines, slider tracks, dimming, and disabled fills, never text. Any character missing from the fonts (outside GB 2312) renders as a small hollow square of its own width.
+- **Ink is the accent.** Where iOS uses a tint colour—for a selected tab, a switch that is on, a primary button, or today's date—this system uses solid ink with paper text.
+- **Dark appearance is the same frame inverted**, with two exceptions: photographs are drawn pre-inverted so they stay positive, and the dim behind a modal layer removes ink instead of adding it so that it still darkens.
 - **Everything moves.** The panel refreshes 32 times a second while anything moves, so transitions are real: screens slide, sheets rise, apps open from their icons, and content follows the finger and settles with a spring.
 
 ## Metrics (pixels)
@@ -65,36 +65,109 @@ Interaction never waits for animation: a new touch during a transition retargets
 
 ## Screens
 
-**StandBy.** No status bar. Three pages, swiped horizontally, with page dots that fade after 2 s:
+### StandBy
 
-1. *Widgets*: the time in `numeral96` (the largest that fits beside the widgets) on the left two thirds with the date above it; on the right a vertical stack of two widgets (weather: icon, temperature, condition, high/low; indoor: temperature and humidity). Tapping a widget opens its app. A running timer, the next alarm or now-playing replaces the date line.
-2. *Clock*: a full-screen face. Swipe vertically to change: Digital (`numeral120`), Analog (dial with hands and a seconds hand while awake), World (time, date, lunar date).
-3. *Photo*: one picture full screen with the time and date in a corner plate.
+StandBy has no status bar. Three pages are swiped horizontally, with page dots that fade after 2 s:
 
-**Home.** Status bar, pages of a 4 × 2 grid swiped horizontally with page dots under them, a fixed dock. A newly installed app goes after the last icon. A long press on an icon (the dock's too) starts editing: the grid's icons wobble, the status bar gives way to Done, and an empty page waits after the last. An icon dragged from the grid follows the finger while the others make room, and held at a side it turns the page; let go, it stays there, and the order is kept. The dock does not change. An app the store installed has a badge; a tap on it asks to remove the app and what it saved, as the Store does, and says so when the store is busy with something else. Done, a tap between the icons, the Home button or the home gesture ends editing, and so do 30 s without a touch, even with auto-lock off (not while it asks to remove an app; the icons hold still then); a page left empty goes. The last page is All Apps: every app, the dock's and the installed ones included, in a list by name; Chinese names by pinyin, filed with the Latin names under the same initial letter. A tap opens the app. Opening and closing zoom from the icon on the page showing, or from the middle of the screen when the app is on another page. Calendar's icon shows today's date; Clock's icon shows the current time. Touching an icon dims it; releasing launches with the zoom. Swipe up from the bottom raises StandBy from below, under the finger: let go past a quarter of the screen or with a flick up to stay on it, otherwise it sinks back.
+1. **Widgets:** The time sits on the left two thirds in `numeral96` (the largest that fits beside the widgets) with the date above it. A running timer, the next alarm, or now-playing replaces the date line. On the right is a vertical stack of two widgets: weather (icon, temperature, condition, high/low) and indoor climate (temperature and humidity). Tapping a widget opens its app.
+2. **Clock:** A full-screen clock face. Swipe vertically to switch between Digital (`numeral120`), Analog (dial with hands, plus a seconds hand while awake), and World (time, date, lunar date).
+3. **Photo:** One picture full screen with the time and date in a corner plate.
 
-**Clock.** Tab bar: Alarm, Stopwatch, Timer. Alarms are a large-title list of times with switches, with Edit and `+` in the bar; `+` or a row opens a full-height sheet: Cancel and Save, hour and minute wheels on the left, label and snooze rows (and Delete) on the right, the seven repeat days along the bottom. Stopwatch and Timer have no navigation bar, and their two 44 circular buttons sit either side of the tab bar: Lap/Reset left and Start/Stop right under a `numeral72` readout and the lap list (best and worst marked); Cancel left and Start/Pause right under hour, minute and second wheels with capsules for recent durations, then a ring that empties around the remaining time and the time it ends.
+### Home
 
-**Calendar.** Month grid, Monday first, lunar day or festival beneath each number, today in an ink circle. No navigation bar: the header is the month and year in `title` with a chevron, which opens a sheet of year and month wheels, and an outlined Today capsule on the right. Swipe left/right for months. Rows are 34 high in a six-week month (22 circle) and 40 or 51 otherwise (24 circle). A detail line under a hairline shows the selected day's lunar date, solar term and festival, and how many days away it is.
+Home shows the status bar, horizontally swiped pages of a 4 × 2 icon grid with page dots underneath, and a fixed dock. A newly installed app goes after the last icon. Calendar's icon shows today's date, and Clock's icon shows the current time.
 
-**Weather.** City and condition, the temperature in `numeral72`, high/low; an hourly strip that scrolls sideways; a 7-day list with range bars; cards for air quality, humidity, wind, UV, sunrise and sunset. The city is automatic or picked by search.
+- **Launching and StandBy:** Touching an icon dims it; releasing launches the app with a zoom from its icon on the visible page, or from the middle of the screen when the app is on another page. Closing reverses the zoom. Swiping up from the bottom raises StandBy from below under the finger: releasing past a quarter of the screen or flicking up keeps it open, otherwise it sinks back.
+- **Editing:** A long press on any icon (including the dock's) starts editing. The grid's icons wobble, the status bar gives way to Done, and an empty page waits after the last. Dragging an icon from the grid moves it under the finger while other icons make room; holding it at a side turns the page, and letting go keeps the new order. The dock does not change. Apps installed from the store show a removal badge; tapping it asks to remove the app and its saved data (as the Store does), or reports if the store is busy with another operation. Editing ends on Done, a tap between icons, the Home button, the home gesture, or 30 s without a touch even when auto-lock is off (except while the removal confirmation is shown, when icons hold still). Any page left empty is removed.
+- **All Apps:** The page after the grid pages lists every app—dock and installed apps included—by name. Chinese names are sorted by pinyin and filed with Latin names under the same initial letter. Tapping a row opens the app.
 
-**Photos.** A three-column grid of thumbnails; tap for full screen, swipe between, tap to toggle chrome, an action to use the picture on StandBy.
+### Clock
 
-**Music.** Tab bar: Library (songs on the card), Radio (stations). A mini player sits above the tab bar; tapping it raises Now Playing: title, artist, scrubber, previous/play/next, volume.
+Clock uses a tab bar with three tabs: Alarm, Stopwatch, and Timer.
 
-**Home (indoor climate).** Current temperature and humidity with a comfort note, then day/week charts with min and max.
+- **Alarm:** A large-title list of alarm times with switches, plus Edit and `+` in the navigation bar. Tapping `+` or a row opens a full-height sheet with Cancel and Save, hour and minute wheels on the left, label and snooze rows (and Delete) on the right, and the seven repeat days along the bottom.
+- **Stopwatch:** No navigation bar. Under a `numeral72` readout and the lap list (best and worst marked), two 44 circular buttons sit on either side of the tab bar: Lap/Reset on the left and Start/Stop on the right.
+- **Timer:** No navigation bar. Hour, minute, and second wheels sit above capsules for recent durations; while running, a ring empties around the remaining time and the time it ends. Two 44 circular buttons sit on either side of the tab bar: Cancel on the left and Start/Pause on the right.
 
-**Calculator.** No navigation bar. The number in `numeral48` (`numeral34` when that does not fit), right-aligned 8 above the keypad; five columns by four rows of circular keys: digits, point and backspace on the left three columns, the four operators and `=` in ink in the fourth, C/AC, ± and % in the fifth. The pending operator turns from ink to a heavy outline.
+### Calendar
 
-**Store.** Large title, a search field and, when the catalog sorts its apps into categories, a segmented control of All and the categories it uses (Tools, Work, Games, Life, in that order); then a grouped list of the catalog's apps, then the installed apps no longer in the store. The field raises the text entry; its text keeps the apps whose Chinese or English name holds it, in either case, within the segment shown (the apps no longer in the store are under All alone), and a row says when none is found. Return with the field emptied shows every app again. Each is an app row: its icon (outlined until it has been fetched; an app no longer in the store shows its package's), its name, and under it the subtitle the catalog gives (else the version and size; the installed version for an app no longer in the store, or that it needs a newer system), with a capsule: outlined Get or Update installs it there and then, filled Open opens it once the app table has it. While it downloads the capsule is a ring that fills round a stop square, and a tap on it cancels; a spinner while it installs or is removed. Get and Update are drawn dotted while another operation runs. Check Again at the bottom, and the reason under it when the last try failed. While it checks, a spinner and Cancel take Check Again's place; until a check has worked since boot, the list holds only Try Again and the installed apps. The rest of a row opens the app's page, laid out as the App Store's: no bar title; the icon, the name, the subtitle and the main action (filled Get, Update or Open, the ring or the spinner, as the row's capsule); under the action the reason an install or a removal of this app failed, or that it needs a newer system; a strip of version, size and developer (the first part of the id); What's New with the version beside it, and the Description, both loaded as the page opens ("Loading…" until then, a line saying so when they cannot be); Preview when the app has screenshots, which shows them full screen and a page each, as Photos shows a picture: no bars until a tap brings the status and navigation bars (with Back) over the top on a paper band, and another takes them away; the page dots on a paper capsule at the bottom when there are two or more; a spinner until a screenshot comes, a line saying so when it cannot; then the installed version when it is not the catalog's, and Remove App at the bottom, which asks first.
+Calendar displays a month grid starting on Monday, with the lunar day or festival beneath each number and today in an ink circle. Swipe left or right to change months.
 
-**Settings.** Large title, grouped list: Wi-Fi, Sounds, Focus (Do Not Disturb with schedule), Display (appearance, StandBy, auto-lock), Assistant, Weather, Battery, General (About with Licences, Software Update, Date & Time, Language & Region, Storage, Reset). A language change takes effect at once: the app on screen is rebuilt in the new language where the user was (Settings stays on Language & Region, tabbed apps on their tab).
+- **Header:** No navigation bar; the header shows the month and year in `title` with a chevron (tapping it opens a sheet with year and month wheels) and an outlined Today capsule on the right.
+- **Grid and detail:** Rows are 34 high in a six-week month (22 circle) and 40 or 51 otherwise (24 circle). A detail line under a hairline shows the selected day's lunar date, solar term and festival, and how many days away it is.
 
-**Control Center.** A dimmed overlay with tiles: Wi-Fi, Do Not Disturb, Dark, Low Power as round toggles; a tall volume slider; now playing with transport; timer and alarm shortcuts.
+### Weather
 
-**Assistant.** A plate rises from the bottom with a live waveform and the transcript; the screen behind stays visible. It dismisses itself when the conversation ends.
+Weather shows the city and condition, current temperature in `numeral72` with high/low, a horizontally scrolling hourly strip, a 7-day list with range bars, and cards for air quality, humidity, wind, UV, sunrise, and sunset. The city is chosen automatically or picked by search.
 
-**Games (installed apps, level 3).** The game has the whole screen, without a status bar or navigation bar; the home indicator stays at the bottom, and the edge gestures go home and back as in any app. A game may guard its exit: then the first pull up from the bottom, or in from the left where there is a screen to go back to, only shows "再滑一次退出 / Swipe Again to Exit" (from the left "再滑一次返回 / Swipe Again to Go Back") above the home indicator for 2 s, and a second pull from the same edge while it shows goes through. Leaving the game, or covering it with another screen, stops its frames; the status bar comes back on the next screen. Without a touch it locks after the auto-lock time, as any app does.
+### Photos
 
-**Setup.** First boot: "你好 / Hello", language, Wi-Fi, done.
+Photos shows a three-column grid of thumbnails. Tapping opens a photo full screen; from there you can swipe between pictures, tap to toggle the chrome, or set the picture for StandBy.
+
+### Music
+
+Music has a tab bar with Library (songs on the card) and Radio (stations). A mini player sits above the tab bar; tapping it raises Now Playing with the title, artist, scrubber, previous/play/next controls, and volume.
+
+### Home (indoor climate)
+
+Displays current temperature and humidity with a comfort note, followed by day and week charts with min and max values.
+
+### Calculator
+
+Calculator has no navigation bar. The readout is in `numeral48` (`numeral34` when that does not fit), right-aligned 8 above the keypad.
+
+The keypad is five columns by four rows of circular keys:
+- Left three columns: digits, decimal point, and backspace.
+- Fourth column: the four operators and `=` in ink (the pending operator turns from ink to a heavy outline).
+- Fifth column: C/AC, ±, and %.
+
+### Store
+
+#### Catalog list and filtering
+
+The Store screen has a large title, a search field, and—when the catalog sorts its apps into categories—a segmented control with All followed by the categories it uses (Tools, Work, Games, Life, in that order). Below them is a grouped list of the catalog's apps, followed by any installed apps no longer in the store.
+
+- **Search:** Tapping the search field opens full-screen text entry. Entered text filters the visible segment to apps whose Chinese or English name contains it (case-insensitive); apps no longer in the store appear under All alone. A row states when nothing matches, and returning with the field emptied shows every app again.
+- **Check Again:** Sits at the bottom of the list, with the failure reason below it if the last attempt failed. While checking, a spinner and Cancel replace Check Again. Until a check succeeds after boot, the list shows only Try Again and the installed apps.
+
+#### App rows
+
+Each row displays the app's icon (outlined until fetched; an app no longer in the store shows its package's icon), its name, a subtitle line (the catalog subtitle, or else version and size; for an app no longer in the store, its installed version or a note that it needs a newer system), and a trailing action capsule:
+
+- Outlined **Get** or **Update** installs the app immediately; both are drawn dotted while another operation is running.
+- Filled **Open** launches the app once the app table includes it.
+- During download, the capsule becomes a ring filling around a stop square (tapping it cancels); during installation or removal, it shows a spinner.
+
+#### App page
+
+Tapping anywhere else on a row opens the app's page, laid out like the App Store with no bar title:
+
+- **Header:** Icon, name, subtitle, and main action (filled Get, Update, or Open, ring, or spinner, matching the row's capsule). Any install or removal failure for that app, or a note that it needs a newer system, appears under the action.
+- **Facts and text:** A three-cell strip showing version, size, and developer (the first part of the id), followed by What's New (with its version beside it) and Description. Both texts load when the page opens ("Loading…" until ready, or an error line if they cannot be loaded).
+- **Preview:** Shown when the app has screenshots. Opening a preview shows screenshots full screen, one page each, matching the Photos viewer: bars are hidden until a tap reveals the status and navigation bars (with Back) on a paper band, and another tap hides them. Page dots appear on a paper capsule at the bottom when there are two or more screenshots; each shows a spinner until loaded, or a line saying so when it cannot load.
+- **Footer:** Shows the installed version when it differs from the catalog's, and a Remove App button at the bottom that asks for confirmation first.
+
+### Settings
+
+Settings has a large title and a grouped list: Wi-Fi, Sounds, Focus (Do Not Disturb with schedule), Display (appearance, StandBy, auto-lock), Assistant, Weather, Battery, and General (About with Licences, Software Update, Date & Time, Language & Region, Storage, Reset).
+
+A language change takes effect immediately: the active app is rebuilt in the new language in place (Settings stays on Language & Region, and tabbed apps stay on their current tab).
+
+### Control Center
+
+Control Center is a dimmed overlay with round toggle tiles (Wi-Fi, Do Not Disturb, Dark, Low Power), a tall volume slider, now-playing transport controls, and timer and alarm shortcuts.
+
+### Assistant
+
+A plate rises from the bottom showing a live waveform and the transcript while the screen behind stays visible. It dismisses itself when the conversation ends.
+
+### Games (installed apps, level 3)
+
+Level-3 games take the whole screen without a status bar or navigation bar. The home indicator remains at the bottom, and edge gestures go home and back as in any app.
+
+- **Exit guard:** A game may guard its exit. On the first pull up from the bottom—or in from the left when there is a screen to go back to—the system shows "再滑一次退出 / Swipe Again to Exit" (or "再滑一次返回 / Swipe Again to Go Back" from the left) above the home indicator for 2 s. A second pull from the same edge while the hint is visible goes through.
+- **Lifecycle:** Leaving the game or covering it with another screen stops its frames, and the status bar returns on the next screen. Without touches, the device locks after the auto-lock interval like any app.
+
+### Setup
+
+On first boot, Setup walks through "你好 / Hello", language selection, Wi-Fi setup, and completion.
