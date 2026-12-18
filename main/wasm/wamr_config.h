@@ -26,3 +26,29 @@
 // (wasm/runtime.cpp), not the system heap.
 #define BH_MALLOC wasm_runtime_malloc
 #define BH_FREE wasm_runtime_free
+
+// App::compile (wasm/runtime.cpp) loads with wasm_binary_freeable and frees the
+// module's file when it returns. WAMR then copies names and data segments into
+// the pool, and the fast interpreter runs its own translated code; these
+// options would keep pointers into the freed file instead (the classic
+// interpreter running the file in place, a lazy JIT compiling from it after
+// the load, custom sections, the debugger's view of the file, GC string
+// literals). The interpreter, JIT and GC conditions are those of WAMR's own
+// wasm_runtime_is_underlying_binary_freeable.
+// config.h fills in WAMR's defaults first; its guard keeps it to this once.
+#include "../../third_party/wamr/core/config.h"
+#if WASM_ENABLE_INTERP != 0 && WASM_ENABLE_FAST_INTERP == 0
+#error "wasm_binary_freeable needs the fast interpreter: the classic one runs the module's file in place"
+#endif
+#if (WASM_ENABLE_JIT != 0 || WASM_ENABLE_FAST_JIT != 0) && WASM_ENABLE_LAZY_JIT != 0
+#error "wasm_binary_freeable: a lazy JIT compiles from the module's file after App::compile frees it"
+#endif
+#if WASM_ENABLE_LOAD_CUSTOM_SECTION != 0
+#error "wasm_binary_freeable: custom sections point into the module's file, which App::compile frees"
+#endif
+#if WASM_ENABLE_DEBUG_INTERP != 0
+#error "wasm_binary_freeable: the debugger reads the module's file, which App::compile frees"
+#endif
+#if WASM_ENABLE_GC != 0 && WASM_ENABLE_STRINGREF != 0
+#error "wasm_binary_freeable: GC string literals point into the module's file, which App::compile frees"
+#endif

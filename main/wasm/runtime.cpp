@@ -564,6 +564,7 @@ std::unique_ptr<App> App::compile(std::vector<uint8_t> bytes, std::string& error
     // the pool, and the file's bytes go when this returns. A module of
     // kMaxModuleBytes kept them in PSRAM while it ran, two of them while apps
     // switched: the least free PSRAM fell to 3.93 MB on the board.
+    // wasm/wamr_config.h refuses to build with the options that need the file kept.
     LoadArgs args{};
     args.wasm_binary_freeable = true;
     app->module_ = wasm_runtime_load_ex(bytes.data(), static_cast<uint32_t>(bytes.size()), &args, why, sizeof why);
