@@ -592,6 +592,23 @@ def test_home_remove(sim):
     sim.advance(2000)
     expect(sim, overlay="none", storeInstalled="", homeEditing=True)
     assert home_json(REMOVE_STORAGE) == [["photos", "home", "calendar", "calculator", "store"]], home_json(REMOVE_STORAGE)
+    # An install under a finger that then lifts where it is: the drop was aimed
+    # behind the last icon, and that is now the new app, not Store.
+    sim.touch("down", *GRID["home"])  # Calendar, third now
+    sim.advance(60)
+    for i in range(1, 11):
+        sim.touch("move", 246 + 92 * i // 10, 61 + 84 * i // 10)
+        sim.advance(20)
+    assert sim.request("store install example.counter") == "OK"
+    sim.advance(3000)
+    expect(sim, storePhase="idle", storeFailure="none", storeInstalled="example.counter@1.0.0", homeEditing=True)
+    sim.touch("up", 338, 145)
+    sim.advance(500)
+    assert home_json(REMOVE_STORAGE) == [["photos", "home", "calculator", "store", "example.counter", "calendar"]], \
+        home_json(REMOVE_STORAGE)
+    assert sim.request("store remove example.counter") == "OK"
+    sim.advance(2000)
+    expect(sim, storeInstalled="", homeEditing=True)
     sim.tap(*DONE)
     sim.tap(*counter)  # nothing there now
     expect(sim, scene="home")
