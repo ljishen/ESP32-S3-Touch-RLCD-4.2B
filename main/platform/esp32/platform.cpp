@@ -194,9 +194,10 @@ void wakeUi() {
 
 void sleep(uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
 
-void worker(std::function<void()> fn) {
+void worker(std::function<void()> fn, bool first) {
     auto* job = new std::function<void()>(std::move(fn));
-    xQueueSend(workQueue, &job, portMAX_DELAY);
+    if (first) xQueueSendToFront(workQueue, &job, portMAX_DELAY);
+    else xQueueSend(workQueue, &job, portMAX_DELAY);
 }
 
 void compute(std::function<void()> fn) {

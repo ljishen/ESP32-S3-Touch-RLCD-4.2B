@@ -153,14 +153,15 @@ void drain(const std::string& id) {
 }  // namespace
 
 uint32_t open(const std::string& id) {
-    hal::worker([id] {
-        std::lock_guard files(gFiles);
-        const size_t room = roomFor(id);
-        std::lock_guard lock(gMutex);
-        gEntries[id].room = room;
-    });
     std::lock_guard lock(gMutex);
     return gEntries[id].epoch;
+}
+
+void measure(const std::string& id) {
+    std::lock_guard files(gFiles);
+    const size_t room = roomFor(id);
+    std::lock_guard lock(gMutex);
+    gEntries[id].room = room;
 }
 
 bool save(const std::string& id, std::vector<uint8_t> data, uint32_t epoch) {

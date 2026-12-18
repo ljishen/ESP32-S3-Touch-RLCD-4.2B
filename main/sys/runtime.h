@@ -19,6 +19,8 @@ void cancel(TimerId id);
 // Runs `work` on a worker thread, then `done` on the UI thread.
 // On the simulator both run inline, in order.
 void async(std::function<void()> work, std::function<void()> done = {});
+// As async, ahead of the work waiting for a worker: for what the user waits on.
+void asyncFirst(std::function<void()> work, std::function<void()> done = {});
 // As async, for work that is an HTTP transfer. hal::http does one at a time, so
 // these run one after the other: one that waits for another, for minutes behind a
 // firmware download, does not hold the second worker meanwhile.

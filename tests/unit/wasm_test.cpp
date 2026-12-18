@@ -363,7 +363,7 @@ TEST(wasm_loading_row_waits_for_a_slow_compile) {
     host::advance(100);
     sys::runPending();
     CHECK_EQ(titles(*root), std::string("正在载入…|"));
-    // The read, then the compile it starts, and appdata::open's own job.
+    // The read, then the compile it starts.
     while (host::heldWorkers() > 0) {
         host::runHeldWorker();
         sys::runPending();

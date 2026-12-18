@@ -706,8 +706,10 @@ std::unique_ptr<ui::Screen> makeRoot(std::shared_ptr<const Package> package) {
     // The file is read on a worker, then compiled on hal::compute's task, whose
     // stack is in PSRAM and so must not touch the flash. A module of
     // kMaxModuleBytes took 90 ms to read on the board, a stall of the opening
-    // zoom on the UI thread. Until both are done the root shows the app's name,
-    // and a "Loading…" row once that takes a while.
+    // zoom on the UI thread. The read goes ahead of the work already waiting
+    // for a worker (a photo decode, a save), which the user is not watching.
+    // Until both are done the root shows the app's name, and a "Loading…" row
+    // once that takes a while.
     struct Compiled {
         std::vector<uint8_t> bytes;
         std::unique_ptr<App> app;
@@ -749,9 +751,10 @@ std::unique_ptr<ui::Screen> makeRoot(std::shared_ptr<const Package> package) {
                 if (session->root != nullptr && session->root != session->shown) session->root->reload();
             });
     };
-    sys::async(
-        [compiled, launch, path = package->dir + "/app.wasm"] {
+    sys::asyncFirst(
+        [compiled, launch, id = package->id, path = package->dir + "/app.wasm"] {
             if (gLaunches != launch) return;  // another app opened meanwhile
+            svc::appdata::measure(id);  // in this job, so the app cannot save before it
             if (!svc::files::read(path, kMaxModuleBytes, compiled->bytes)) {
                 compiled->error = "app.wasm missing or larger than " + std::to_string(kMaxModuleBytes / 1024) + " KiB";
             }

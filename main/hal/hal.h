@@ -21,8 +21,9 @@ uint32_t millis();
 void waitForUi(uint32_t timeoutMs);
 // Thread-safe: makes a pending or future waitForUi() return.
 void wakeUi();
-// Runs fn on a background worker thread (inline on the host).
-void worker(std::function<void()> fn);
+// Runs fn on a background worker thread (inline on the host). `first`: ahead of
+// the jobs waiting for a worker, though still after those running.
+void worker(std::function<void()> fn, bool first = false);
 // Runs fn on a thread of its own for work that only computes in memory
 // (compiling an installed app), so it never waits behind the workers. Its stack
 // is in PSRAM: fn must not touch the flash (no /data, settings or update).

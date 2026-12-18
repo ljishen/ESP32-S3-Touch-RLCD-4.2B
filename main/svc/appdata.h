@@ -16,8 +16,11 @@ inline constexpr const char* kAppDataDir = "/data/appdata";
 
 // Called when the app is opened. Returns its epoch, which moves on at each erase(): a
 // running app saves with the one it got here, so an app removed while it runs cannot
-// write its data back. Also has the room for its saves measured.
+// write its data back.
 uint32_t open(const std::string& id);
+// Measures the room /data has for the app's saves. Blocking, call from a worker,
+// before the app first runs: until then save() takes any size.
+void measure(const std::string& id);
 // Replaces the app's saved data; false, and nothing saved, when `epoch` is
 // not the current one or /data had no room for it when the app was opened or
 // last saved. A save made while an earlier one is still being written replaces

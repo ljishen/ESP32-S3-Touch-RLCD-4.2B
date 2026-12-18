@@ -21,7 +21,7 @@ void setWallClock(int64_t utc); // hal::clock
 void setRtc(int64_t utc, bool valid);
 
 // Background work: hal::worker runs a job inline, unless held: then jobs queue up
-// as they do behind a busy worker thread, and runHeldWorker() runs the oldest.
+// as they do behind a busy worker thread, and runHeldWorker() runs the next.
 void holdWorkers(bool hold);
 size_t heldWorkers();
 void runHeldWorker();

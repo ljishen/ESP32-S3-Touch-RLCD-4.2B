@@ -312,7 +312,7 @@ TEST(appdata_refuses_a_save_that_has_no_room) {
         CHECK(hal::fs::space("/data", space));
         std::ofstream(root + "/data/full").close();
         stdfs::resize_file(root + "/data/full", space.freeBytes - bytes);
-        svc::appdata::open("a.b");  // measures again
+        svc::appdata::measure("a.b");
     };
     std::vector<uint8_t> out;
     leave(8192);  // a file and its directories take three clusters

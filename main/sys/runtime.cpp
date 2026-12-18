@@ -152,7 +152,11 @@ void queueTransfer(std::function<void()> job) {
 }  // namespace
 
 void async(std::function<void()> work, std::function<void()> done) {
-    runAsync(hal::worker, std::move(work), std::move(done));
+    runAsync([](std::function<void()> job) { hal::worker(std::move(job)); }, std::move(work), std::move(done));
+}
+
+void asyncFirst(std::function<void()> work, std::function<void()> done) {
+    runAsync([](std::function<void()> job) { hal::worker(std::move(job), true); }, std::move(work), std::move(done));
 }
 
 void transfer(std::function<void()> work, std::function<void()> done) {

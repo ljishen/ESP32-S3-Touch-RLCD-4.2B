@@ -168,8 +168,10 @@ void wakeUi() {}
 
 void sleep(uint32_t ms) { host::advance(ms); }
 
-void worker(std::function<void()> fn) {
-    if (g.holdWorkers) {
+void worker(std::function<void()> fn, bool first) {
+    if (g.holdWorkers && first) {
+        g.heldWorkers.push_front(std::move(fn));
+    } else if (g.holdWorkers) {
         g.heldWorkers.push_back(std::move(fn));
     } else {
         fn();

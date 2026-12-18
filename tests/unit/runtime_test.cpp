@@ -139,6 +139,19 @@ TEST(runtime_async_runs_work_then_done) {
     CHECK_EQ(log, std::string("wd.x123"));
 }
 
+TEST(runtime_async_first_goes_ahead_of_the_waiting_work) {
+    host::reset();
+    std::string log;
+    host::holdWorkers(true);
+    sys::async([&] { log += 'a'; });
+    sys::async([&] { log += 'b'; });
+    sys::asyncFirst([&] { log += 'F'; }, [&] { log += 'D'; });
+    while (host::heldWorkers() > 0) host::runHeldWorker();
+    host::holdWorkers(false);
+    sys::runPending();
+    CHECK_EQ(log, std::string("FabD"));
+}
+
 TEST(runtime_transfers_run_one_after_the_other) {
     host::reset();
     std::string log;
