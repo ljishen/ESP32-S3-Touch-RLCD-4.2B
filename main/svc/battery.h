@@ -8,7 +8,7 @@ namespace svc::battery {
 struct Snapshot {
     bool valid = false;         // at least one reading succeeded
     int percent = 0;
-    int millivolts = 0;
+    int millivolts = 0;         // updated when the reading moves by 10 mV or more
     // The charger is pushing current into the cell (its CHG LED is on), inferred
     // from the voltage: from a plug until the reading falls out of the charger's band.
     bool charging = false;
@@ -20,6 +20,8 @@ struct Snapshot {
     bool external = false;
     bool low = false;           // <= 10 %, until it is back at >= 13 %
     bool lowPowerMode = false;  // the user's setting, or forced by `low`
+
+    bool operator==(const Snapshot&) const = default;
 };
 
 // Takes the first reading and schedules the rest.

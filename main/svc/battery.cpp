@@ -30,22 +30,33 @@ constexpr uint32_t kSampleMs = 10 * 1000;
 // battery_test.cpp has the times the user saw the CHG LED go on and off.
 //
 // A plug lifts the reading in one sample: +63 and +69 mV on a nearly full cell
-// under a light load, +114 and +144 mV under a heavy one. A heavy load that stops
-// on battery lifts it as much (the radio's unplug fell 66 mV more than an idle
-// one), so a rise counts as a plug only with a USB host, or where only a cable
-// reads (kCableMillivolts).
-constexpr int kStepMillivolts = 40;
-// The charge ends in one sample, from where the charger holds the cell
-// (4155..4173 mV read) to where a full cell rests on the cable (4137..4146):
-// 27 mV under a light load, 12 mV in the older radio trace. On the cable a
-// reading moves by 9 mV at most from one sample to the next. The charge ends at a
-// fall of this much below the average, or when the average is in the charger's
-// band and the reading lands in the full band, as the 12 mV fall did.
+// under a light load, +114 and +144 mV under a heavy one. A charger put back on a
+// full cell lifts it from where the unplug left it (4116..4119 mV after a few
+// minutes, 4125..4131 in the first 75 s) to its band (4155 mV and up): 36 mV and
+// more once the cell has relaxed, less before. A heavy load that
+// stops on battery lifts it as much (the radio's unplug fell 66 mV more than an
+// idle one), so a rise counts as a plug only with a USB host, or where only a
+// cable reads (kCableMillivolts). On the cable a rise that is not a charge
+// reached 15 mV (the radio playing).
+constexpr int kStepMillivolts = 30;
+// While the charger holds the cell the reading stays level or creeps up (to
+// 4155..4179 mV); when it stops, the reading falls in one sample (27 and 21 mV
+// under a light load, 12 mV in the older radio trace) and the cell then relaxes
+// for minutes, to 4137..4146 mV on the cable. The charge ends at a fall of this
+// much below the highest the average reached in the charge, or when the reading
+// lands in the full band after the average was in the charger's, as the 12 mV
+// fall did. Against the average itself the fall shrinks as the average follows it
+// down: the 21 mV one was missed for 100 s at some sampling phases. Against the
+// highest reading, noise and a load's lift would count: on the cable a reading
+// moves by 9 mV at most from one sample to the next, and 15 mV with the radio.
 constexpr int kEndMillivolts = 20;
 constexpr int kChargingMillivolts = 4155;
 constexpr int kFullMillivolts = 4146;
-// Only a cable gives this much: a full cell read 4137 mV at least on it and
-// 4125 mV at most off it, just after an unplug under the board's own load.
+// Only a cable gives this much: a full cell read 4137 mV at least on it, and 4125
+// mV at most off it under the board's own load, but for a few readings of 4131 in
+// the 75 s after one unplug (loads_and_charge.csv). Readings come in 3 mV steps (the divider by
+// three) and the older traces booted on the cable at 4131, so no threshold parts
+// the two: external can show for a reading after an unplug.
 constexpr int kCableMillivolts = 4131;
 // Read at boot on a USB host and under this, the charger is charging: a charger
 // stopped on a full cell starts again once the cell sinks to its recharge
@@ -63,7 +74,13 @@ constexpr int kCableLiftMillivolts = 40;
 constexpr int kAverageShift = 2;  // weight of a new reading: 1 / (1 << shift)
 constexpr int kLowEnterPercent = 10;
 constexpr int kLowExitPercent = 13;
-// A redraw for a voltage change only when the two-decimal volts shown could change.
+// Outside this the ADC or the divider failed: a cell the protection has not cut
+// off reads above 2.5 V, and no charger takes it over 4.5 V. A reading near 0 mV
+// would otherwise raise the low-battery banner and force low power mode.
+constexpr int kPlausibleMinMillivolts = 2500;
+constexpr int kPlausibleMaxMillivolts = 4500;
+// The voltage is updated only when it moves this much: a redraw for less would
+// mostly be for noise, and the page shows two decimals of volts.
 constexpr int kShownMillivolts = 10;
 
 // The cell's voltage under the board's own load against its level, 0..100. The
@@ -91,7 +108,7 @@ struct State {
     bool host = false;      // the host flag, the majority of the same three
     int averageX16 = 0;     // running average of the readings, in 1/16 mV
     int liftMillivolts = 0; // while charging: what the cable lifted the reading by
-    int shownMillivolts = 0;  // the voltage at the last version bump
+    int peakMillivolts = 0; // while charging: the highest average of the charge
 };
 
 std::mutex gMutex;
@@ -105,9 +122,9 @@ int median(int a, int b, int c) {
 
 // Returns whether what the snapshot shows changed.
 bool ingest(bool ok, int raw, bool rawHost) {
+    if (!ok || raw < kPlausibleMinMillivolts || raw > kPlausibleMaxMillivolts) return false;
     std::lock_guard lock(gMutex);
     State& s = gState;
-    if (!ok) return false;
     Snapshot& out = s.snapshot;
     const Snapshot before = out;
     if (!before.valid) {
@@ -139,8 +156,8 @@ bool ingest(bool ok, int raw, bool rawHost) {
         out.charging = millivolts >= kChargingMillivolts || (host && millivolts < kRechargeMillivolts);
         s.liftMillivolts = kChargeLiftMillivolts;
         reread = true;
-    } else if (out.charging && (average - millivolts >= kEndMillivolts ||
-                                (average >= kChargingMillivolts && millivolts <= kFullMillivolts))) {
+    } else if (out.charging && (s.peakMillivolts - millivolts >= kEndMillivolts ||
+                                (s.peakMillivolts >= kChargingMillivolts && millivolts <= kFullMillivolts))) {
         // The charger stopped, or the cable came out; the host flag and the level
         // the reading lands at below tell which. A host that only suspends stops its
         // packets and leaves the reading where it was.
@@ -148,6 +165,7 @@ bool ingest(bool ok, int raw, bool rawHost) {
         restart = true;
     }
     s.averageX16 = restart ? millivolts * 16 : s.averageX16 + ((millivolts * 16 - s.averageX16) >> kAverageShift);
+    s.peakMillivolts = out.charging ? std::max(s.peakMillivolts, (s.averageX16 + 8) / 16) : 0;
 
     out.external = out.charging || host || millivolts >= kCableMillivolts;
     const int lift = out.charging ? s.liftMillivolts : out.external ? kCableLiftMillivolts : 0;
@@ -159,15 +177,11 @@ bool ingest(bool ok, int raw, bool rawHost) {
     } else {
         out.percent = out.external ? std::max(out.percent, level) : std::min(out.percent, level);
     }
-    out.millivolts = millivolts;
+    if (!before.valid || std::abs(millivolts - out.millivolts) >= kShownMillivolts) out.millivolts = millivolts;
     out.valid = true;
     if (out.percent <= kLowEnterPercent) out.low = true;
     if (out.percent >= kLowExitPercent) out.low = false;
-    const bool changed = !before.valid || before.percent != out.percent || before.charging != out.charging ||
-                         before.external != out.external || before.low != out.low ||
-                         std::abs(millivolts - s.shownMillivolts) >= kShownMillivolts;
-    if (changed) s.shownMillivolts = millivolts;
-    return changed;
+    return out != before;
 }
 
 void sample() {

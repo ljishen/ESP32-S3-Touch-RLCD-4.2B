@@ -170,6 +170,19 @@ TEST(battery_keeps_the_last_reading_when_the_adc_fails) {
     CHECK_EQ(shown(), std::string("CE 70"));
 }
 
+// A divider or ADC that fails reads what no cell gives. Taken as a level, a reading
+// near 0 mV would raise the low-battery banner and force low power mode.
+TEST(battery_ignores_a_reading_no_cell_gives) {
+    boot(3900);
+    for (int mv : {300, 2400, 4600}) {
+        hold(mv, 3);
+        CHECK_MSG(shown() == "-- 70" && !battery::snapshot().low, "%s after %d mV", shown().c_str(), mv);
+        CHECK_EQ(battery::snapshot().millivolts, 3900);
+    }
+    boot(1000);
+    CHECK(!battery::snapshot().valid);
+}
+
 // --- Board traces ------------------------------------------------------------------
 
 namespace {
@@ -182,7 +195,8 @@ struct TracePoint {
 
 // tests/fixtures/battery: traces a diagnostic build recorded on the board, every
 // 2 s the median, lowest and highest of 16 readMillivolts calls (in mV at the cell)
-// and whether a USB host was attached.
+// and whether a USB host was attached; loads_and_charge.csv also has the load the
+// build ran (0 none, 1 the radio, 2 a 440 Hz tone).
 std::vector<TracePoint> loadTrace(const char* name) {
     const std::string here = __FILE__;
     std::ifstream file(here.substr(0, here.rfind('/')) + "/../fixtures/battery/" + name);
@@ -217,15 +231,9 @@ int settled(const std::vector<Span>& spans, uint32_t at, uint32_t latency) {
     return 0;
 }
 
-// Replays a board trace and checks what the service shows against when the
-// cable was in and when the charger charged. With `host` the service is also told
-// what the trace's host column says, as on a computer; without, as on a charger
-// with no data. The service reads every 10 s and takes the median of three: a
-// change shows within 30 s.
-void replay(const char* name, const std::vector<Span>& cable, const std::vector<Span>& charging, bool host) {
+void replayFrom(const std::vector<TracePoint>& trace, const char* name, const std::vector<Span>& cable,
+                const std::vector<Span>& charging, bool host, uint32_t externalMs, uint32_t chargingMs) {
     constexpr uint32_t kLatencyMs = 30000;
-    const std::vector<TracePoint> trace = loadTrace(name);
-    CHECK(trace.size() > 100);
     const char* how = host ? "host" : "no host";
     boot(trace[0].millivolts, host && trace[0].usb);
     int last = battery::snapshot().percent;
@@ -240,27 +248,43 @@ void replay(const char* name, const std::vector<Span>& cable, const std::vector<
         const battery::Snapshot state = battery::snapshot();
         const int onCable = settled(cable, at, kLatencyMs);
         const int charges = settled(charging, at, kLatencyMs);
-        if (charges >= 0) {
-            CHECK_MSG(state.charging == (charges == 1), "%s, %s: charging %d at %u ms", name, how, state.charging,
-                      unsigned(at));
+        if (const int settledCharging = settled(charging, at, chargingMs); settledCharging >= 0) {
+            CHECK_MSG(state.charging == (settledCharging == 1), "%s, %s, from %u ms: charging %d at %u ms", name, how,
+                      unsigned(trace[0].ms), state.charging, unsigned(at));
         }
-        if (onCable >= 0) {
-            CHECK_MSG(state.external == (onCable == 1), "%s, %s: external %d at %u ms", name, how, state.external,
-                      unsigned(at));
+        if (const int settledCable = settled(cable, at, externalMs); settledCable >= 0) {
+            CHECK_MSG(state.external == (settledCable == 1), "%s, %s, from %u ms: external %d at %u ms", name, how,
+                      unsigned(trace[0].ms), state.external, unsigned(at));
         }
-        if (onCable == 1 && charges == 0 && at >= kBootMs) {
-            CHECK_MSG(state.percent == 100, "%s, %s: %d %% full on the cable at %u ms", name, how, state.percent,
-                      unsigned(at));
+        if (onCable == 1 && charges == 0 && at - trace[0].ms >= kBootMs) {
+            CHECK_MSG(state.percent == 100, "%s, %s, from %u ms: %d %% full on the cable at %u ms", name, how,
+                      unsigned(trace[0].ms), state.percent, unsigned(at));
         }
         if (onCable == 0) {
-            CHECK_MSG(state.percent <= last, "%s, %s: %d %% after %d %% off the cable at %u ms", name, how,
-                      state.percent, last, unsigned(at));
+            CHECK_MSG(state.percent <= last, "%s, %s, from %u ms: %d %% after %d %% off the cable at %u ms", name,
+                      how, unsigned(trace[0].ms), state.percent, last, unsigned(at));
         }
         if (onCable == 1) {
-            CHECK_MSG(state.percent >= last, "%s, %s: %d %% after %d %% on the cable at %u ms", name, how,
-                      state.percent, last, unsigned(at));
+            CHECK_MSG(state.percent >= last, "%s, %s, from %u ms: %d %% after %d %% on the cable at %u ms", name,
+                      how, unsigned(trace[0].ms), state.percent, last, unsigned(at));
         }
         last = state.percent;
+    }
+}
+
+// Replays a board trace and checks what the service shows against when the
+// cable was in and when the charger charged. With `host` the service is also told
+// what the trace's host column says, as on a computer; without, as on a charger
+// with no data. The service reads every 10 s and takes the median of three: a
+// change shows within 30 s (`externalMs` for the cable, `chargingMs` for the
+// charger). The trace has a row every
+// 2 s, so each of the five phases of the service's reading against it is replayed.
+void replay(const char* name, const std::vector<Span>& cable, const std::vector<Span>& charging, bool host,
+            uint32_t externalMs = 30000, uint32_t chargingMs = 30000) {
+    const std::vector<TracePoint> whole = loadTrace(name);
+    CHECK(whole.size() > 100);
+    for (size_t phase = 0; phase < 5; ++phase) {
+        replayFrom({whole.begin() + phase, whole.end()}, name, cable, charging, host, externalMs, chargingMs);
     }
 }
 
@@ -297,6 +321,22 @@ TEST(battery_follows_a_board_trace_with_the_radio_playing) {
     const std::vector<Span> charging = {{394796, 536931}};
     replay("unplug_radio_replug.csv", cable, charging, true);
     replay("unplug_radio_replug.csv", cable, charging, false);
+}
+
+// 2026-12-18 on today's firmware, the screen on: full on a USB host; unplugged at
+// 16:42:59 (108.6 s); on battery the radio from 234 s to 414 s, a 440 Hz tone from
+// 594 s to 773 s and the radio again from 954 s to 1134 s, each moving the reading
+// 15 mV at most; plugged at 17:05:07 (1436.5 s), the LED on; the LED off at 17:14
+// (the reading fell 21 mV at 17:14:02, 1972 s) and the cell resting at 4146..4158
+// mV. Off the cable a full cell read 4131 mV now and then until 75 s after the
+// unplug, which only a cable gives elsewhere. The end's fall reached 20 mV under
+// the charge's highest average at the first reading of 4155 or less, 45 s after
+// the LED at one sampling phase.
+TEST(battery_follows_a_board_trace_of_loads_and_a_charge) {
+    const std::vector<Span> cable = {{0, 108622}, {1436531, kEnd}};
+    const std::vector<Span> charging = {{1436531, 1972000}};
+    replay("loads_and_charge.csv", cable, charging, true, 80000, 50000);
+    replay("loads_and_charge.csv", cable, charging, false, 80000, 50000);
 }
 
 // --- The cable goes in and comes out -----------------------------------------------------
@@ -355,6 +395,24 @@ TEST(battery_a_charger_without_data_plug_end_unplug) {
     for (int mv = 4120; mv >= 4095; mv -= 1) read(mv);  // the cell relaxes
     hold(4095, 12);
     CHECK_EQ(shown(), std::string("-- 99"));
+}
+
+// The charger back a few minutes after an unplug from full: the reading had fallen
+// only 18..21 mV and relaxed a little more, and rises into the charger's band.
+TEST(battery_a_quick_replug_shows_charging) {
+    for (bool usb : {true, false}) {
+        boot(4142, usb);
+        hold(4142, 12);
+        host::setUsbHost(false);
+        read(4124);
+        read(4124);
+        hold(4122, 6);
+        CHECK_EQ(shown(), std::string("-- 100"));
+        host::setUsbHost(usb);
+        read(4157);
+        read(4157);
+        CHECK_MSG(shown() == "CE 100", "%s, %s", shown().c_str(), usb ? "host" : "no host");
+    }
 }
 
 TEST(battery_unplug_mid_charge_is_seen_at_the_next_reading) {
@@ -491,6 +549,31 @@ TEST(battery_a_charger_stopped_short_of_full) {
         CHECK(!battery::snapshot().charging);
         CHECK_EQ(battery::snapshot().external, usb);
     }
+}
+
+// The radio playing on the cable lifts the reading 15 mV, and its stop lets it
+// down as much; one reading in the charger's band on the way up, then one 9 mV
+// lower, is noise. Neither ends a charge.
+TEST(battery_a_load_or_one_high_reading_while_charging_does_not_end_it) {
+    boot(4100, true);
+    hold(4100, 3);
+    read(4164);
+    read(4164);
+    hold(4164, 12);
+    hold(4179, 18);  // three minutes of radio
+    hold(4164, 12);  // it stops
+    CHECK_EQ(shown(), std::string("CE 100"));
+    boot(3800, true);
+    hold(3800, 3);
+    read(3930);
+    read(3930);
+    for (int mv = 3932; mv <= 4140; mv += 2) read(mv);
+    read(4155);
+    read(4155);
+    read(4146);
+    read(4146);
+    hold(4146, 6);
+    CHECK(battery::snapshot().charging);
 }
 
 // --- Booting on the cable --------------------------------------------------------------
