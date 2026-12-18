@@ -45,6 +45,9 @@
  * (IDLE_BEATS - 1) beats late; a game being played never waits. */
 #define IDLE_AFTER_MS 2000
 #define IDLE_BEATS 4
+/* A game played without a pause is saved anyway after this long, one hitch
+ * (rlcd_frame) against all of it lost to a reset. */
+#define SAVE_AFTER_MS 60000
 
 /* Sprites: the glyphs, set by set, then the pictures of art.h. */
 #define SPRITE_ART (GLYPH_SETS * GLYPH_CHARS)
@@ -67,7 +70,7 @@ static const unsigned char kMagic[4] = {'2', '0', '4', '8'};
 static g_board board, undo_board;
 static int has_undo, won, over;
 static unsigned best;
-static int unsaved;
+static int unsaved, unsaved_ms;
 
 static int ask, ask_wait; /* the question the game will put, and for how long it has waited */
 
@@ -465,7 +468,7 @@ static void save(void) {
     s.best = best;
     s.has_undo = (unsigned char)has_undo;
     s.won = (unsigned char)won;
-    if (rlcd_save(&s, sizeof s) == 1) unsaved = 0;
+    if (rlcd_save(&s, sizeof s) == 1) unsaved = unsaved_ms = 0;
 }
 
 static int load(void) {
@@ -534,9 +537,14 @@ RLCD_EXPORT("rlcd_frame") void rlcd_frame(int screen, int ms) {
     } else if (still_ms < IDLE_AFTER_MS && (still_ms += ms) >= IDLE_AFTER_MS) {
         frame_every(IDLE_BEATS);
     }
-    /* A frame keeps a save at most every RLCD_FRAME_SAVE_INTERVAL_MS: one
+    /* A save waits for a still board, or SAVE_AFTER_MS: the system writes it
+     * to flash, and on the board an erase holds up the whole UI, game and
+     * system: frames of 25-97 ms beside saves, in 3 runs of 24 swipes, a jump
+     * in a slide but unseen on a still board.
+     * A frame keeps a save at most every RLCD_FRAME_SAVE_INTERVAL_MS: one
      * refused is tried again each frame until it is kept. */
-    save();
+    if (unsaved) unsaved_ms += ms;
+    if (still_ms >= IDLE_AFTER_MS || unsaved_ms >= SAVE_AFTER_MS) save();
 
     frame_ns = 0;
     frame_calls = 0;

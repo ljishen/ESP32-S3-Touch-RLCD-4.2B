@@ -172,6 +172,46 @@ def test_play_and_undo(game):
     assert not undone["has_undo"], f"undo: expected one step only, got {undone}"
 
 
+def test_saved_after_a_pause(game):
+    # On the board a save's flash erase holds up the whole UI for tens of ms
+    # (sdk/examples/2048/2048.c, rlcd_frame), so the game saves once it is still.
+    start = [1, 1, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 2]
+    game.write(start, score=0, best=40)
+    with game.sim() as sim:
+        open_game(sim)
+        # Past RLCD_FRAME_SAVE_INTERVAL_MS (sdk/rlcd.h, 5 s) of swipes, each
+        # well inside IDLE_AFTER_MS (2048.c, 2 s) of the one before.
+        for direction in ["left", "up", "right", "down"] * 3:
+            swipe(sim, direction)
+        played = game.read()
+        assert played["cells"] == start and played["score"] == 0, \
+            f"a save while the board moves: expected the board written at the start, got {played}"
+        sim.advance(2500)
+        paused = game.read()
+        assert paused["cells"] != start and paused["has_undo"], \
+            f"2.5 s still after the moves: expected them saved, got {paused}"
+        leave(sim)
+
+
+def test_saved_in_play_without_a_pause(game):
+    # SAVE_AFTER_MS (2048.c, 60 s): a reset loses no more than that.
+    start = [1, 1, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 2]
+    game.write(start, score=0, best=40)
+    directions = ["left", "up", "right", "down"]
+    with game.sim() as sim:
+        open_game(sim)
+        for i in range(100):  # swipe() takes 520 ms of the simulator's clock
+            swipe(sim, directions[i % 4])
+        played = game.read()
+        assert played["cells"] == start, f"52 s of play without a pause: expected no save yet, got {played}"
+        for i in range(20):
+            swipe(sim, directions[i % 4])
+        played = game.read()
+        assert played["cells"] != start and played["has_undo"], \
+            f"62 s of play without a pause: expected the moves saved, got {played}"
+        leave(sim)
+
+
 def test_new_game_asks_first(game):
     game.write([2, 1, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 3], score=4, best=4)
     with game.sim() as sim:
@@ -290,8 +330,9 @@ def main():
     for old in glob.glob(os.path.join(SHOTS, "*.png")):
         os.remove(old)
     os.makedirs(SHOTS, exist_ok=True)
-    tests = [test_new_game, test_play_and_undo, test_new_game_asks_first, test_game_over, test_win_and_keep_going,
-             test_undo_takes_back_the_win, test_heaviest_frame, test_store_screenshots]
+    tests = [test_new_game, test_play_and_undo, test_saved_after_a_pause, test_saved_in_play_without_a_pause,
+             test_new_game_asks_first, test_game_over, test_win_and_keep_going, test_undo_takes_back_the_win,
+             test_heaviest_frame, test_store_screenshots]
     for test in tests:
         game = Game()
         try:
