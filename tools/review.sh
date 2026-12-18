@@ -74,7 +74,7 @@ declare -a docs=() instr=() medium=() core=()
 for f in "${files[@]}"; do
     case $f in
         CLAUDE.md|AGENTS.md|REVIEW.md|docs/ARCHITECTURE.md|.claude/*|*/CLAUDE.md) instr+=("$f") ;;
-        main/*|components/*|third_party/*|sdkconfig.defaults|partitions.csv|CMakeLists.txt|dependencies.lock) core+=("$f") ;;
+        main/*|components/*|third_party/*|sdk/rlcd.h|sdkconfig.defaults|partitions.csv|CMakeLists.txt|dependencies.lock) core+=("$f") ;;
         tools/*|sim/*|tests/*|.github/*|.gitignore|*.sh|*.py|*.cpp|*.c|*.h|*.yml|*.json|*Makefile) medium+=("$f") ;;
         *.md|docs/*|assets/*|LICENSE|*.png|*.jpg|*.svg|*.pdf|*.csv|*.log|*.txt) docs+=("$f") ;;
         *) medium+=("$f") ;;
@@ -113,14 +113,16 @@ ncpu=$(nproc)
 echo "Files: ${#files[@]} (core ${#core[@]}, scripts-tests-config ${#medium[@]}, docs ${#docs[@]}, instructions ${#instr[@]})"
 echo "Review level: $level"
 echo
-if touched '^(main|sim|tests/unit|tests/fixtures|third_party)/|^tools/(env|idf)\.sh$'; then
+# sdk/: the firmware and the unit tests include sdk/rlcd.h, and the unit and
+# UI tests load the examples' files.
+if touched '^(main|sim|sdk|tests/unit|tests/fixtures|third_party)/|^tools/(env|idf)\.sh$'; then
     run_check unit tools/env.sh make -C sim -j"$ncpu" test
     [ $quick = 0 ] && run_check unit-asan tools/env.sh make -C sim -j"$ncpu" test-asan
 fi
-if [ $quick = 0 ] && touched '^(main|sim|tests/ui|tests/fixtures|third_party)/|^tools/(simctl|devctl|env|idf)\.(py|sh)$'; then
+if [ $quick = 0 ] && touched '^(main|sim|sdk|tests/ui|tests/fixtures|third_party)/|^tools/(simctl|devctl|env|idf)\.(py|sh)$'; then
     run_check ui tools/env.sh bash -c "make -C sim -j$ncpu sim && make -C sim test-ui"
 fi
-if [ $build = 1 ] && touched '^(main|components|third_party)/|^(sdkconfig\.defaults|partitions\.csv|CMakeLists\.txt|dependencies\.lock)$|^tools/(package_release\.py|env\.sh|idf\.sh)$'; then
+if [ $build = 1 ] && touched '^(main|components|third_party)/|^(sdk/rlcd\.h|sdkconfig\.defaults|partitions\.csv|CMakeLists\.txt|dependencies\.lock)$|^tools/(package_release\.py|env\.sh|idf\.sh)$'; then
     run_check idf-build tools/idf.sh build
     run_check package tools/env.sh python3 tools/package_release.py
 fi
@@ -203,7 +205,7 @@ if ! grep -q "container: $envimg\$" .github/workflows/ci.yml; then
 fi
 
 board="not needed"
-touched '^(main|components|third_party)/|^(sdkconfig\.defaults|partitions\.csv|dependencies\.lock)$' &&
+touched '^(main|components|third_party)/|^(sdk/rlcd\.h|sdkconfig\.defaults|partitions\.csv|dependencies\.lock)$' &&
     board="needed: tools/idf.sh -p /dev/ttyACM0 app-flash, then tools/env.sh python tests/board/test_board.py"
 echo
 echo "Board verification: $board"
