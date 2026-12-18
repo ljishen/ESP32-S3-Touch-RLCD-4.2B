@@ -550,6 +550,18 @@ TEST(update_refuses_on_low_battery) {
     CHECK_EQ(server.imageRequests, 0);
 }
 
+TEST(update_installs_on_low_battery_while_charging) {
+    Server server;
+    boot(server);
+    host::setBatteryMillivolts(3400);
+    host::setUsbHost(true);
+    svc::battery::begin();
+    CHECK(svc::battery::snapshot().low);
+    CHECK(svc::battery::snapshot().charging);
+    update::install();
+    CHECK(update::snapshot().failure != Failure::LowBattery);
+}
+
 TEST(update_confirms_the_running_image_after_ten_seconds) {
     host::reset();
     svc::settings::begin();

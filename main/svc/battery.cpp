@@ -21,48 +21,56 @@ namespace {
 
 constexpr uint32_t kSampleMs = 10 * 1000;
 
-// There is no charger status pin (the ETA6098's STAT only drives the CHG LED), so
-// "charging" means what the LED shows, the charger pushing current into the cell,
-// and is read off the voltage. While USB is in, the system runs from VBUS through
-// D1 and the cell carries no load: a charging cell sits well above its resting
-// voltage and the cable moves it in one step. A board trace (2 s medians): +144 mV
-// within one sample at plug-in, -96 mV at unplug, medians within +-6 mV otherwise.
-constexpr int kStepMillivolts = 60;
-// The charger stopped (full) or the cable came out while the current was already
-// small: the voltage sinks from where it peaked instead of stepping.
-constexpr int kSettleMillivolts = 40;
-// Only the first reading after boot, which has no earlier one to step from. In the
-// trace the board read 4131..4170 mV while charging and at most 4044 mV on battery.
-// Below it, a boot on the charger shows only through a USB host (hal::battery::usbHost).
-constexpr int kChargerMillivolts = 4100;
-// With VBUS in, a charger stopped on a full cell starts again once the cell sinks to
-// its recharge threshold, about 100 mV under full (4.12 V read here): reading under
-// this on a USB host, the charger is charging. Not measured on the board; between
-// this and kChargerMillivolts a boot on the charger is not seen.
-constexpr int kHostChargingMillivolts = 4000;
-// The voltage cannot tell a full cell on USB, no longer charging, from a full one on
-// battery. From here up (about 92 %) a cell counts as on USB, so the wake word keeps
-// working on a desk; one unplugged full counts so too until it has sunk below.
-constexpr int kExternalMillivolts = 4060;
-// How far charging lifts the reading above the cell's resting voltage, for a boot
-// already on the charger: the trace's plateau (4140) less the resting level (4017).
-constexpr int kBootLiftMillivolts = 120;
-// The board's median reading wanders by about +-6 mV, up to three points in the
-// middle of the curve (4 mV a point). The level comes from a running average (a
-// quarter of each new reading, about 40 s), which starts over at each step of the
-// cable. Off the charger the level only falls, or rises once the average is this
-// far above where it last set the level (a heavy load letting go), so it does not
-// flicker between two values.
+// There is no charger status pin (the ETA6098's STAT only drives the CHG LED) and
+// VBUS reaches no GPIO: the service has the cell's voltage and whether a USB host
+// sends start-of-frame packets. While the cable is in, the system runs from VBUS
+// through D1 and the cell carries no load. The constants come from board traces
+// (tests/fixtures/battery, each row the median of 16 reads within 2 s, which
+// hal::battery::readMillivolts now matches with one median of 80 samples);
+// battery_test.cpp has the times the user saw the CHG LED go on and off.
+//
+// A plug lifts the reading in one sample: +63 and +69 mV on a nearly full cell
+// under a light load, +114 and +144 mV under a heavy one. A heavy load that stops
+// on battery lifts it as much (the radio's unplug fell 66 mV more than an idle
+// one), so a rise counts as a plug only with a USB host, or where only a cable
+// reads (kCableMillivolts).
+constexpr int kStepMillivolts = 40;
+// The charge ends in one sample, from where the charger holds the cell
+// (4155..4173 mV read) to where a full cell rests on the cable (4137..4146):
+// 27 mV under a light load, 12 mV in the older radio trace. On the cable a
+// reading moves by 9 mV at most from one sample to the next. The charge ends at a
+// fall of this much below the average, or when the average is in the charger's
+// band and the reading lands in the full band, as the 12 mV fall did.
+constexpr int kEndMillivolts = 20;
+constexpr int kChargingMillivolts = 4155;
+constexpr int kFullMillivolts = 4146;
+// Only a cable gives this much: a full cell read 4137 mV at least on it and
+// 4125 mV at most off it, just after an unplug under the board's own load.
+constexpr int kCableMillivolts = 4131;
+// Read at boot on a USB host and under this, the charger is charging: a charger
+// stopped on a full cell starts again once the cell sinks to its recharge
+// threshold, about 100 to 160 mV under full. Estimated from the charger family's
+// datasheets, not measured on the board.
+constexpr int kRechargeMillivolts = 4000;
+// How far the cable lifts the reading above the cell's under the board's load:
+// charging, as the plugs near full measured it (63, 69 mV); with the charge over,
+// that less the end's fall (27 mV).
+constexpr int kChargeLiftMillivolts = 66;
+constexpr int kCableLiftMillivolts = 40;
+// The level follows a running average (a quarter of each new reading, about
+// 40 s), so that off the cable, where readings wander by +-9 mV, it does not step
+// down on the low ones.
 constexpr int kAverageShift = 2;  // weight of a new reading: 1 / (1 << shift)
-constexpr int kRiseMillivolts = 15;
 constexpr int kLowEnterPercent = 10;
 constexpr int kLowExitPercent = 13;
 // A redraw for a voltage change only when the two-decimal volts shown could change.
 constexpr int kShownMillivolts = 10;
 
-// Resting-voltage discharge curve of the Li-ion cell, 0..100. The curve is flat in
-// the middle and falls away below 3.6 V, which a straight line misreads by up to
-// 20 points. 4.12 V is what this board reads on a full cell.
+// The cell's voltage under the board's own load against its level, 0..100. The
+// curve is flat in the middle and falls away below 3.6 V, which a straight line
+// misreads by up to 20 points. The top is this board's: a full cell read 4095 to
+// 4125 mV for the first 8 minutes off the cable (100 %). Below that the points are
+// a generic Li-ion curve, not measured here.
 struct CurvePoint {
     int millivolts;
     int percent;
@@ -70,25 +78,20 @@ struct CurvePoint {
 constexpr CurvePoint kCurve[] = {
     {3300, 0},  {3500, 5},  {3600, 10}, {3640, 15}, {3670, 20}, {3690, 25}, {3710, 30},
     {3730, 35}, {3750, 40}, {3770, 45}, {3790, 50}, {3810, 55}, {3840, 60}, {3870, 65},
-    {3900, 70}, {3930, 75}, {3970, 80}, {4000, 85}, {4040, 90}, {4080, 95}, {4120, 100},
+    {3900, 70}, {3930, 75}, {3970, 80}, {4000, 85}, {4040, 90}, {4070, 95}, {4100, 100},
 };
-
-enum class Phase : uint8_t { NotCharging, Rising, Charging };
 
 struct State {
     Snapshot snapshot;
-    Phase phase = Phase::NotCharging;
-    // The average before the rise: the lift is measured from it, so an outlier just
-    // before the cable goes in does not shrink the lift and raise the level while
-    // charging. An outlier in the confirming reading still grows it: the level then
-    // holds a few points low until the cell catches up.
-    int baselineMillivolts = 0;
-    int peakMillivolts = 0;      // highest average while charging
-    int liftMillivolts = 0;      // charging's lift above the resting voltage
-    int shownMillivolts = 0;     // the voltage at the last version bump
-    int averageX16 = 0;          // running average of the readings, in 1/16 mV
-    int levelMillivolts = 0;     // the average that last set the level
-    bool stepped = false;        // a rise or charging was seen since boot
+    // The two readings before this one: each reading is the median of three, so
+    // that one wild reading (the board gave one 21 mV low) moves nothing, and a
+    // step shows a sample later, whole.
+    int earlier[2] = {};
+    bool earlierHost[2] = {};
+    bool host = false;      // the host flag, the majority of the same three
+    int averageX16 = 0;     // running average of the readings, in 1/16 mV
+    int liftMillivolts = 0; // while charging: what the cable lifted the reading by
+    int shownMillivolts = 0;  // the voltage at the last version bump
 };
 
 std::mutex gMutex;
@@ -96,99 +99,73 @@ State gState;
 std::atomic<uint32_t> gVersion{0};
 sys::TimerId gSampleTimer = 0;
 
-void startCharging(State& s, int millivolts, int lift) {
-    s.phase = Phase::Charging;
-    s.peakMillivolts = millivolts;
-    s.liftMillivolts = lift;
-}
-
-int average(const State& s) {
-    return (s.averageX16 + 8) / 16;
-}
-
-// Returns true when charging ended without a step: the charger stopped (or the
-// cable came out while the current was already small) and the cell is relaxing.
-bool updatePhase(State& s, int millivolts, int priorAverage, bool usbHost) {
-    const int previous = s.snapshot.millivolts;
-    switch (s.phase) {
-        case Phase::NotCharging:
-            // A cable put in now steps, and its lift is measured. Without a step the
-            // cable was in from boot: the host may enumerate after the first reading.
-            // A charge that stopped short of full (the charger's timer or a thermal
-            // stop) leaves VBUS in, so this holds only until the first step.
-            if (s.snapshot.valid && millivolts - previous >= kStepMillivolts) {
-                s.phase = Phase::Rising;
-                s.baselineMillivolts = priorAverage;
-            } else if (!s.stepped && ((usbHost && millivolts < kHostChargingMillivolts) ||
-                                      (!s.snapshot.valid && millivolts >= kChargerMillivolts))) {
-                startCharging(s, millivolts, kBootLiftMillivolts);
-            }
-            break;
-        case Phase::Rising:
-            // Still up a sample later: not a load letting go for a moment.
-            if (millivolts - s.baselineMillivolts >= kStepMillivolts) {
-                startCharging(s, millivolts, millivolts - s.baselineMillivolts);
-            } else {
-                s.phase = Phase::NotCharging;
-            }
-            break;
-        case Phase::Charging:
-            s.peakMillivolts = std::max(s.peakMillivolts, average(s));
-            if (previous - millivolts >= kStepMillivolts) {
-                s.phase = Phase::NotCharging;
-            } else if (s.peakMillivolts - average(s) >= kSettleMillivolts) {
-                s.phase = Phase::NotCharging;
-                return true;
-            }
-            break;
-    }
-    return false;
+int median(int a, int b, int c) {
+    return std::max(std::min(a, b), std::min(std::max(a, b), c));
 }
 
 // Returns whether what the snapshot shows changed.
-bool ingest(bool ok, int millivolts, bool usbHost) {
+bool ingest(bool ok, int raw, bool rawHost) {
     std::lock_guard lock(gMutex);
     State& s = gState;
     if (!ok) return false;
-    const Snapshot before = s.snapshot;
-    const int priorAverage = average(s);
-    s.averageX16 = before.valid ? s.averageX16 + ((millivolts * 16 - s.averageX16) >> kAverageShift) : millivolts * 16;
-    const Phase was = s.phase;
-    const bool stepped = s.stepped;
-    const bool settled = updatePhase(s, millivolts, priorAverage, usbHost);
-    if (s.phase != Phase::NotCharging) s.stepped = true;
-    // On the charger since boot: the level shown so far was read with the lift.
-    const bool bootCharge = !stepped && s.phase == Phase::Charging;
-    const bool unplugged = was == Phase::Charging && s.phase == Phase::NotCharging && !settled;
-    if (unplugged || (was != Phase::Charging && s.phase == Phase::Charging)) s.averageX16 = millivolts * 16;
     Snapshot& out = s.snapshot;
+    const Snapshot before = out;
+    if (!before.valid) {
+        s.earlier[0] = s.earlier[1] = raw;
+        s.earlierHost[0] = s.earlierHost[1] = rawHost;
+        s.averageX16 = raw * 16;
+    }
+    const int millivolts = median(s.earlier[0], s.earlier[1], raw);
+    const bool host = s.earlierHost[0] + s.earlierHost[1] + rawHost >= 2;
+    s.earlier[0] = s.earlier[1];
+    s.earlier[1] = raw;
+    s.earlierHost[0] = s.earlierHost[1];
+    s.earlierHost[1] = rawHost;
+    const bool hostCame = host && !s.host;  // also at boot on a host
+    s.host = host;
+
+    const int average = (s.averageX16 + 8) / 16;
+    bool restart = false;  // the average starts over: the cable moved the reading
+    bool reread = false;   // the level is read again, not held
+    if (!out.charging && millivolts - average >= kStepMillivolts && (host || millivolts >= kCableMillivolts)) {
+        out.charging = true;
+        s.liftMillivolts = millivolts - average;
+        restart = true;
+    } else if (!out.charging && (!before.valid || hostCame)) {
+        // No step to go by: booted on the cable, or a host that enumerated late or
+        // woke from suspend. In the charger's band it holds the cell; on a
+        // host, under the recharge threshold it must be charging. In between on a
+        // host, it may have stopped long ago or be charging a low cell: not shown.
+        out.charging = millivolts >= kChargingMillivolts || (host && millivolts < kRechargeMillivolts);
+        s.liftMillivolts = kChargeLiftMillivolts;
+        reread = true;
+    } else if (out.charging && (average - millivolts >= kEndMillivolts ||
+                                (average >= kChargingMillivolts && millivolts <= kFullMillivolts))) {
+        // The charger stopped, or the cable came out; the host flag and the level
+        // the reading lands at below tell which. A host that only suspends stops its
+        // packets and leaves the reading where it was.
+        out.charging = false;
+        restart = true;
+    }
+    s.averageX16 = restart ? millivolts * 16 : s.averageX16 + ((millivolts * 16 - s.averageX16) >> kAverageShift);
+
+    out.external = out.charging || host || millivolts >= kCableMillivolts;
+    const int lift = out.charging ? s.liftMillivolts : out.external ? kCableLiftMillivolts : 0;
+    const int level = percentFromMillivolts((s.averageX16 + 8) / 16 - lift);
+    // On the cable the cell only gains, off it it only loses: the lift shrinks as
+    // the charge current tapers, and a load lowers the reading for a while.
+    if (reread) {
+        out.percent = level;
+    } else {
+        out.percent = out.external ? std::max(out.percent, level) : std::min(out.percent, level);
+    }
     out.millivolts = millivolts;
-    out.charging = s.phase == Phase::Charging;
-    if (s.phase == Phase::Charging) {
-        // The resting voltage under the lift measured when the cable went in, never
-        // lower than before. Through the constant-voltage phase the reading holds still
-        // while the real lift shrinks, so the level stalls below the charge it gains:
-        // the voltage alone cannot say how much went in.
-        const int resting = percentFromMillivolts(average(s) - s.liftMillivolts);
-        out.percent = before.valid && !bootCharge ? std::max(before.percent, resting) : resting;
-    } else if (s.phase == Phase::NotCharging) {
-        // Charging ended by sinking: the cell relaxes from the charging voltage to its
-        // resting one, and the level stays where charging left it until the average
-        // falls below it. After an unplug step the level starts over from the reading.
-        if (settled) s.levelMillivolts = average(s);
-        const bool fresh = !before.valid || unplugged;
-        const int now = percentFromMillivolts(average(s));
-        if (fresh || now < before.percent || average(s) >= s.levelMillivolts + kRiseMillivolts) {
-            out.percent = now;
-            s.levelMillivolts = average(s);
-        }
-    }  // Rising: the level before the rise until it is confirmed either way
-    out.external = out.charging || average(s) >= kExternalMillivolts;
     out.valid = true;
     if (out.percent <= kLowEnterPercent) out.low = true;
     if (out.percent >= kLowExitPercent) out.low = false;
     const bool changed = !before.valid || before.percent != out.percent || before.charging != out.charging ||
-                         before.low != out.low || std::abs(millivolts - s.shownMillivolts) >= kShownMillivolts;
+                         before.external != out.external || before.low != out.low ||
+                         std::abs(millivolts - s.shownMillivolts) >= kShownMillivolts;
     if (changed) s.shownMillivolts = millivolts;
     return changed;
 }

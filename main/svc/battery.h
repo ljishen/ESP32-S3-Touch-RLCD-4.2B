@@ -9,11 +9,14 @@ struct Snapshot {
     bool valid = false;         // at least one reading succeeded
     int percent = 0;
     int millivolts = 0;
-    // The charger is pushing current into the cell (its CHG LED is on), inferred from
-    // the voltage. Once it stops, a full cell on USB reads like one on battery.
+    // The charger is pushing current into the cell (its CHG LED is on), inferred
+    // from the voltage: from a plug until the reading falls out of the charger's band.
     bool charging = false;
-    // Charging, or so full that it may be on USB with the charger stopped: also true
-    // while a full cell that was unplugged is above about 92 %.
+    // On the cable: charging, a USB host, or a reading only the cable gives (a full
+    // cell resting on it). On a charger without data a charge from below 4131 mV
+    // shows neither, nor does a charge stopped short of full, nor a full cell that
+    // has sunk below 4131 mV on the cable (not measured: it held 4137 mV and up
+    // for the 7 minutes recorded).
     bool external = false;
     bool low = false;           // <= 10 %, until it is back at >= 13 %
     bool lowPowerMode = false;  // the user's setting, or forced by `low`
@@ -27,7 +30,7 @@ uint32_t version();
 // Shortcut for services that only throttle themselves.
 bool lowPowerMode();
 
-// Resting-voltage discharge curve of the Li-ion cell, 0..100.
+// The level, 0..100, of a cell that reads this off the cable under the board's own load.
 int percentFromMillivolts(int millivolts);
 
 }  // namespace svc::battery

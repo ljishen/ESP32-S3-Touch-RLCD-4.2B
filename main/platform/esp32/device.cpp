@@ -50,7 +50,11 @@ constexpr int kClimateMeasureMs = 15;         // 12.1 ms at most
 constexpr adc_channel_t kBatteryChannel = ADC_CHANNEL_3;  // GPIO 4
 constexpr adc_atten_t kBatteryAttenuation = ADC_ATTEN_DB_12;
 constexpr int kBatteryDivider = 3;
-constexpr int kBatterySamples = 5;
+// The median of this many: one reading's spread is then about +-3 mV on the cable,
+// which svc::battery's 20 mV charge-end step needs. The median of five read
+// 4119..4212 mV over a charge whose 2 s medians held at 4158..4173 (the board
+// trace tests/fixtures/battery/plug_charge_unplug.csv, 16 of them every 2 s).
+constexpr int kBatterySamples = 80;
 
 // The system clock counts from 1970 at power-up; anything before this date
 // means nobody has set it.
