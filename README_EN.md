@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.png" width="180" alt="Mascot: a little robot whose face is a pixel screen"></p>
+
 # ESP32-S3-Touch-RLCD-4.2B
 
 [中文](README.md)

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.png" width="180" alt="吉祥物：脸是一块像素屏的小机器人"></p>
+
 # ESP32-S3-Touch-RLCD-4.2B
 
 [English](README_EN.md)
