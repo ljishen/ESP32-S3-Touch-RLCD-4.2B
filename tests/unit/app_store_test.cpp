@@ -672,9 +672,11 @@ TEST(store_app_keeps_an_app_page_through_its_route) {
 TEST(assistant_lists_installs_and_removes_store_apps) {
     Rig rig;
     svc::mcp::addDeviceTools();
-    auto call = [](const char* tool, const std::string& id = {}) {
+    auto call = [](const char* tool, const std::string& id = {}, bool preview = false) {
         core::Json params = core::Json::object().set("name", tool);
-        if (!id.empty()) params.set("arguments", core::Json::object().set("id", id));
+        core::Json args = core::Json::object().set("id", id);
+        if (preview) args.set("preview", true);
+        if (!id.empty()) params.set("arguments", args);
         core::Json request = core::Json::object();
         request.set("jsonrpc", "2.0").set("id", 1).set("method", "tools/call").set("params", params);
         const core::Json response = svc::mcp::handle(request);
@@ -702,6 +704,9 @@ TEST(assistant_lists_installs_and_removes_store_apps) {
     CHECK_EQ(call("self.store.show", "example.counter"), std::string("Opened"));
     sys::runPending();
     CHECK_EQ(shown, std::string("store app/example.counter"));
+    CHECK_EQ(call("self.store.show", "example.counter", true), std::string("Opened"));
+    sys::runPending();
+    CHECK_EQ(shown, std::string("store app/example.counter/preview"));
     CHECK(call("self.store.show", "example.nothing").starts_with("!The store has no app"));
 
     CHECK(call("self.store.remove", "example.counter").starts_with("Removing"));
@@ -841,7 +846,7 @@ TEST(store_app_page_previews_the_screenshots) {
     rig.run(600);
     CHECK_EQ(rig.nav.depth(), size_t{3});
     CHECK(rig.nav.top() != nullptr && rig.nav.top()->navBarHidden);
-    CHECK_EQ(app::store::route(rig.nav), std::string("app/example.counter"));  // the page under it
+    CHECK_EQ(app::store::route(rig.nav), std::string("app/example.counter/preview"));
     CHECK_EQ(rig.fetched(kCounterShots[0]), 1);
     CHECK_EQ(rig.fetched(kCounterShots[1]), 1);
     auto first = std::find(rig.requests.begin(), rig.requests.end(), kCounterShots[0]);
@@ -887,6 +892,32 @@ TEST(store_app_page_without_screenshots_has_no_preview) {
     rig.run(600);
     CHECK(rig.header() != nullptr && !rig.header()->content().description.empty());
     CHECK(!rig.has("Preview"));
+}
+
+// The preview's route opens the page and, once the details come, the preview
+// over it at the first screenshot; without screenshots the page stays.
+TEST(store_app_keeps_a_preview_through_its_route) {
+    Rig rig;
+    rig.release = "shots";
+    rig.open();
+    app::store::openRoute(rig.nav, "app/example.counter/preview");
+    rig.run(600);
+    CHECK_EQ(rig.nav.depth(), size_t{3});
+    CHECK_EQ(app::store::route(rig.nav), std::string("app/example.counter/preview"));
+    CHECK_EQ(differsFrom(rig, kCounterShots[0]), 0);
+    rig.nav.pop(false);
+    rig.run(600);
+    CHECK_EQ(rig.nav.depth(), size_t{2});  // the page does not open it again
+    app::store::openRoute(rig.nav, "app//preview");  // no id: left where it is
+    CHECK_EQ(rig.nav.depth(), size_t{2});
+
+    Rig plain;
+    plain.release = "details";
+    plain.open();
+    app::store::openRoute(plain.nav, "app/example.counter/preview");
+    plain.run(600);
+    CHECK_EQ(plain.nav.depth(), size_t{2});
+    CHECK_EQ(app::store::route(plain.nav), std::string("app/example.counter"));
 }
 
 // A preview closed while a screenshot is on its way leaves that one fetch; the

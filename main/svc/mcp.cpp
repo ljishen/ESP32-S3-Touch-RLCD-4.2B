@@ -396,7 +396,9 @@ Result storeShow(const Json& args) {
         open = gOpenApp;
     }
     if (!open) return {"The screen is not available", true};
-    sys::post([open, route = store::kAppPageRoute + id] { open("store", route); });
+    std::string route = store::kAppPageRoute + id;
+    if (args["preview"].isBool() && args["preview"].asBool()) route += store::kPreviewRoute;
+    sys::post([open, route = std::move(route)] { open("store", route); });
     return {"Opened"};
 }
 
@@ -518,8 +520,12 @@ void addDeviceTools() {
          "version and the installed version (null when not installed), then the apps installed from it that it no longer lists. It lists "
          "up to " + std::to_string(kStoreListPage) + " apps; when there are more, more_from is the from that lists the next ones.",
          schema({{"from", integer(0, static_cast<int>(store::kMaxCatalogApps))}}), storeList});
-    add({"self.store.show", "Show an app's page in the store app, by its id from self.store.list.",
-         schema({{"id", Json::object().set("type", "string")}}, {"id"}), storeShow});
+    add({"self.store.show",
+         "Show an app's page in the store app, by its id from self.store.list; with preview, its screenshots "
+         "full screen, when it has any.",
+         schema({{"id", Json::object().set("type", "string")}, {"preview", Json::object().set("type", "boolean")}},
+                {"id"}),
+         storeShow});
     add({"self.store.install",
          "Install an app from the store, or update it to the store's version, by its id from self.store.list.",
          schema({{"id", Json::object().set("type", "string")}}, {"id"}), storeInstall});

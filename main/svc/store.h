@@ -80,8 +80,10 @@ struct Snapshot {
 Snapshot snapshot();
 uint32_t version();
 
-// The Store app's route to an app's page is this, then the id.
+// The Store app's route to an app's page is this, then the id; and to the
+// page's preview of the screenshots, that then kPreviewRoute.
 inline constexpr char kAppPageRoute[] = "app/";
+inline constexpr char kPreviewRoute[] = "/preview";
 
 // Each starts in the background and returns at once; false while another runs. A
 // transfer (sys::transfer) lasts up to kGiveUpMs (store.cpp) without a new byte

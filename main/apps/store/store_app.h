@@ -11,7 +11,9 @@
 
 namespace app::store {
 
-// Routes: svc::store::kAppPageRoute + an id is that app's page. None is listed
+// Routes: svc::store::kAppPageRoute + an id is that app's page, and that +
+// svc::store::kPreviewRoute its preview, which opens once the page has the
+// details (on the page alone when they have no screenshots). None is listed
 // in AppInfo::routes, as the ids are the catalog's: the assistant shows a page
 // with self.store.show.
 std::unique_ptr<ui::Screen> makeRoot();

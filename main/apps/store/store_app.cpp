@@ -433,7 +433,9 @@ AppPage* gAppPage = nullptr;  // the one on screen, for route() and the details 
 // opens and freed when it closes.
 class AppPage : public StoreScreen {
 public:
-    explicit AppPage(std::string id) : StoreScreen({}, false), id_(std::move(id)) {
+    // `preview`: opens the preview over the page once its details come, if they
+    // have screenshots (the route to the preview).
+    AppPage(std::string id, bool preview) : StoreScreen({}, false), id_(std::move(id)), previewWanted_(preview) {
         gAppPage = this;
         list().setHeader(&header_, [this](int width) { return header_.heightFor(width); });
     }
@@ -447,6 +449,7 @@ public:
         // Open waits for the app table, which is read again after the store's
         // change; an installed app's glyph is the table's, freed when it is.
         if (openable() != openable_ || sys::appsVersion() != appsSeen_ || icons().version() != iconsSeen_) reload();
+        if (previewWanted_) openPreview();
         if (!listing_ || !canFetch(idle_)) return;
         icons().want(*listing_);
         if (details_.state == Details::State::Wanted && gPageFetch.expired()) {
@@ -534,6 +537,7 @@ private:
     };
 
     std::string id_;
+    bool previewWanted_;
     AppHeader header_;
     std::optional<st::Listing> listing_;  // as the page shows it
     Details details_;
@@ -543,6 +547,17 @@ private:
     uint32_t iconsSeen_ = 0;
 
     bool openable() const { return sys::findApp(id_.c_str()) != nullptr; }
+
+    // Once the listing's details are in, or known not to come: the preview over
+    // the page when they have screenshots, else the page stays.
+    void openPreview() {
+        bool waiting = details_.state == Details::State::Wanted || details_.state == Details::State::Fetching;
+        if (!listing_ || waiting || nav() == nullptr || nav()->top() != this || nav()->transitioning()) return;
+        previewWanted_ = false;
+        if (details_.state == Details::State::Ready && details_.data->screenshotCount() > 0) {
+            nav()->push(std::make_unique<PreviewScreen>(*listing_, details_.data), false);
+        }
+    }
 
     // Wants the details of the catalog's listing, again when the catalog has
     // other details for it, and drops them when it has none.
@@ -710,7 +725,7 @@ private:
                 .title = std::move(title),
                 .subtitle = std::move(detail),
                 .accessory = std::move(accessory),
-                .onTap = [this, id] { nav()->push(std::make_unique<AppPage>(id)); }};
+                .onTap = [this, id] { nav()->push(std::make_unique<AppPage>(id, false)); }};
     }
 
     void edit() {
@@ -745,16 +760,20 @@ std::unique_ptr<ui::Screen> makeRoot() { return std::make_unique<RootPage>(); }
 
 void openRoute(ui::NavStack& nav, const char* route) {
     std::string_view r = route;
-    if (!r.starts_with(st::kAppPageRoute) || r.size() == std::size(st::kAppPageRoute) - 1) return;
+    if (!r.starts_with(st::kAppPageRoute)) return;
+    r.remove_prefix(std::size(st::kAppPageRoute) - 1);
+    bool preview = r.ends_with(st::kPreviewRoute);
+    if (preview) r.remove_suffix(std::size(st::kPreviewRoute) - 1);
+    if (r.empty()) return;
     nav.popToRoot(false);
-    nav.push(std::make_unique<AppPage>(std::string(r.substr(std::size(st::kAppPageRoute) - 1))), false);
+    nav.push(std::make_unique<AppPage>(std::string(r), preview), false);
 }
 
-// The preview has no route of its own: it is the page under it that comes
-// back, as a picture in Photos gives the library.
 std::string route(const ui::NavStack& nav) {
-    bool showing = nav.top() != nullptr && (nav.top() == gAppPage || nav.top() == gPreview);
-    return gAppPage != nullptr && showing ? st::kAppPageRoute + gAppPage->id() : "";
+    if (gAppPage == nullptr || nav.top() == nullptr) return "";
+    if (nav.top() == gAppPage) return st::kAppPageRoute + gAppPage->id();
+    if (nav.top() == gPreview) return st::kAppPageRoute + gAppPage->id() + st::kPreviewRoute;
+    return "";
 }
 
 }  // namespace app::store
