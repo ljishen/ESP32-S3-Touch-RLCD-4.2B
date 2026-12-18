@@ -35,7 +35,9 @@
  *                          rlcd_answer, rlcd_timer and rlcd_visible), as the
  *                          device's interpreter (WAMR's
  *                          fast interpreter) counts them; a call into the
- *                          system counts as one
+ *                          system counts as one (but not the rlcd_build an
+ *                          rlcd_reload in a level-3 rlcd_frame or rlcd_touch
+ *                          asks for: RLCD_MIN_FRAME_INSTRUCTIONS)
  *   RLCD_MIN_MEMORY_PAGES  64 KiB pages of linear memory the module may declare
  *   RLCD_MIN_ROWS          rows on one screen, across its sections
  *   RLCD_MIN_SECTIONS      sections on one screen
@@ -66,7 +68,8 @@
 /* Level 3 adds six, on the same terms, all but the last for games:
  *
  *   RLCD_MIN_FRAME_INSTRUCTIONS  instructions in one call of rlcd_frame or
- *                                rlcd_touch
+ *                                rlcd_touch, or of the rlcd_build that an
+ *                                rlcd_reload in them asks for
  *   RLCD_MIN_DRAW_CALLS          drawing calls in one rlcd_frame
  *   RLCD_MIN_FRAME_DRAW_US       the system's drawing of one rlcd_frame, in
  *                                microseconds as RLCD_DRAW_NS_* count it
@@ -84,8 +87,9 @@
 
 /* Level 3's fixed rules: the canvas covers the whole screen, frames come on
  * the system's beat of RLCD_FRAME_MS (or every few beats, rlcd_frame_every),
- * a disc or ring is at most RLCD_MAX_RADIUS, and rlcd_save in rlcd_frame or rlcd_touch keeps one save at most every
- * RLCD_FRAME_SAVE_INTERVAL_MS (it returns 0 for the others). */
+ * a disc or ring is at most RLCD_MAX_RADIUS, and rlcd_save in rlcd_frame or
+ * rlcd_touch, or in the rlcd_build that an rlcd_reload in them asks for, keeps
+ * one save at most every RLCD_FRAME_SAVE_INTERVAL_MS (it returns 0 for the others). */
 #define RLCD_CANVAS_WIDTH 400
 #define RLCD_CANVAS_HEIGHT 300
 #define RLCD_FRAME_MS 31
@@ -273,6 +277,8 @@ int rlcd_banner_n(const char* title, int title_len, const char* message, int mes
  * gets. A pull up from the bottom edge (Home), in from the left (Back) or
  * down from the top-right corner (Control Center) is the system's.
  * rlcd_frame and rlcd_touch may navigate and ask questions as rlcd_event does.
+ * An rlcd_reload in them calls rlcd_build in place of the next frame, on a
+ * frame's terms: the drawing stays, and the frame after counts both beats.
  * The screen locks after the auto-lock time without a touch, as in any app.
  * With RLCD_CANVAS_GUARD_EXIT in `flags` the first pull from the bottom edge,
  * or from the left where there is a screen to go back to, only shows a hint

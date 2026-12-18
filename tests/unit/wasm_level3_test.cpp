@@ -3,6 +3,7 @@
 // stack: frames on the beat, its drawing, its touches.
 #include <stdlib.h>
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -13,6 +14,7 @@
 #include "core/l10n.h"
 #include "gfx/canvas.h"
 #include "platform/host/host.h"
+#include "svc/appdata.h"
 #include "svc/settings.h"
 #include "sys/runtime.h"
 #include "sys/ui_loop.h"
@@ -374,4 +376,53 @@ TEST(wasm_level3_zone_lookups_are_counted_per_call) {
     CHECK(app->event(0, 1, wasm::kMaxZoneCalls));  // counted anew
     CHECK(!app->event(0, 1, wasm::kMaxZoneCalls + 1));
     CHECK_EQ(app->error(), std::string("asks for the time zone more than 128 times in one call"));
+}
+
+// A frame may ask for rlcd_reload each time: the rebuild it asks for must not
+// add a whole call's budget, or a whole call's saves, to every beat.
+TEST(wasm_level3_canvas_rebuild_runs_on_a_frames_terms) {
+    std::string error;
+    std::unique_ptr<wasm::App> app = wasm::App::load(bytes("canvas_rebuild.wasm"), error);
+    CHECK(app != nullptr);
+    if (app == nullptr) return;
+    int saves = 0;
+    app->setServices({.save = [&](std::vector<uint8_t>) { return ++saves, true; }, .load = {}, .timer = {}, .banner = {}});
+    wasm::Page page;
+    CHECK_EQ(app->build(1, page), true);  // a first build has a whole call's budget
+    CHECK_EQ(app->error(), std::string());
+    CHECK_EQ(app->build(1, page, true), false);  // in a frame's place, a frame's budget
+    CHECK_EQ(app->error(), std::string("instruction limit exceeded"));
+
+    host::reset();
+    app = wasm::App::load(bytes("canvas_rebuild.wasm"), error);
+    CHECK(app != nullptr);
+    if (app == nullptr) return;
+    app->setServices({.save = [&](std::vector<uint8_t>) { return ++saves, true; }, .load = {}, .timer = {}, .banner = {}});
+    saves = 0;
+    CHECK(app->build(0, page) && app->build(0, page));
+    CHECK_EQ(saves, 2);  // first builds save as often as they like
+    CHECK(app->build(0, page, true) && app->build(0, page, true));
+    CHECK_EQ(saves, 3);  // in a frame's place: one in RLCD_FRAME_SAVE_INTERVAL_MS
+    host::advance(wasm::kFrameSaveIntervalMs);
+    CHECK(app->build(0, page, true));
+    CHECK_EQ(saves, 4);
+}
+
+TEST(wasm_level3_reload_from_a_frame_takes_the_next_frames_place) {
+    Rig rig("canvas_rebuild.wasm");
+    rig.run(2000);
+    std::vector<uint8_t> data;
+    CHECK(svc::appdata::load("example.canvas", data));
+    int32_t builds = 0;
+    if (data.size() == sizeof builds) std::memcpy(&builds, data.data(), sizeof builds);
+    // The first build, then the first rebuild a frame asked for, in the next
+    // frame's place; the next ones in the interval save nothing.
+    CHECK_EQ(builds, 2);
+    // Each rebuild takes the place of a frame: of the 64 beats in those 2 s
+    // about half drew a frame, not all.
+    rig.draw();
+    int frames = 0;
+    while (frames < 400 && rig.canvas.get(frames, 1)) ++frames;
+    if (frames < 28 || frames > 36)
+        test::fail(__FILE__, __LINE__, "frames drawn in 2 s of a reload each frame, expected 28 to 36: " + std::to_string(frames));
 }

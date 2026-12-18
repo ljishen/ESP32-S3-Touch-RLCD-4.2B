@@ -207,7 +207,7 @@ struct Natives {
     static int32_t save(wasm_exec_env_t env, const uint8_t* data, uint32_t len) {
         App& a = app(env);
         if (!storage(env) || len > kMaxSaveBytes || !a.services_.save) return 0;
-        bool framed = a.in_ == App::In::Frame || a.in_ == App::In::Touch;
+        bool framed = a.in_ == App::In::Frame || a.in_ == App::In::Touch || a.in_ == App::In::CanvasBuild;
         uint32_t now = hal::millis();
         if (framed && a.frameSaved_ && now - a.lastFrameSaveMs_ < kFrameSaveIntervalMs) return 0;
         std::vector<uint8_t> bytes(data, data + len);
@@ -691,12 +691,12 @@ bool App::call(In in, const char* name, uint32_t argc, uint32_t* argv, int budge
     return true;
 }
 
-bool App::build(int32_t screen, Page& out) {
+bool App::build(int32_t screen, Page& out, bool framed) {
     out = Page{};
     page_ = &out;
     rows_ = 0;
     uint32_t argv[1] = {static_cast<uint32_t>(screen)};
-    bool ok = call(In::Build, "rlcd_build", 1, argv);
+    bool ok = framed ? call(In::CanvasBuild, "rlcd_build", 1, argv, kFrameBudget) : call(In::Build, "rlcd_build", 1, argv);
     page_ = nullptr;
     if (!ok) out = Page{};
     return ok;

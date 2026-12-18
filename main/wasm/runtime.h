@@ -254,8 +254,9 @@ public:
     App(const App&) = delete;
     App& operator=(const App&) = delete;
 
-    // Asks the app to describe `screen` into `out`. False when the app has stopped.
-    bool build(int32_t screen, Page& out);
+    // Asks the app to describe `screen` into `out`; `framed`: in a frame's
+    // place, with a frame's budget and save limit. False when the app has stopped.
+    bool build(int32_t screen, Page& out, bool framed = false);
     // Reports a tap or a switch change. False when the app has stopped.
     bool event(int32_t screen, int32_t id, int32_t value);
     // Answers the open question (Input: `text` with choice its length, or -1).
@@ -292,7 +293,9 @@ public:
 private:
     App() = default;
     // Which export is running: what the imports may do depends on it.
-    enum class In : uint8_t { None, Build, Event, Answer, Timer, Visible, Frame, Touch };
+    // CanvasBuild: rlcd_build in a frame's place, for a reload a frame or touch
+    // asked for, which they can do each time: on their terms.
+    enum class In : uint8_t { None, Build, CanvasBuild, Event, Answer, Timer, Visible, Frame, Touch };
     bool call(In in, const char* name, uint32_t argc, uint32_t* argv, int budget = kCallBudget);
 
     WASMModuleCommon* module_ = nullptr;
@@ -333,7 +336,7 @@ private:
     std::unique_ptr<Sprites> sprites_;
     uint32_t spriteVersion_ = 0;
     uint32_t frames_ = 0;  // rlcd_frame calls so far
-    uint32_t lastFrameSaveMs_ = 0;  // the last save kept in rlcd_frame or rlcd_touch
+    uint32_t lastFrameSaveMs_ = 0;  // the last save kept in rlcd_frame, rlcd_touch or a CanvasBuild
     bool frameSaved_ = false;
     int32_t frameBeats_ = 1;
     uint32_t lastBannerMs_ = 0;

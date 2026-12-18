@@ -279,7 +279,8 @@ public:
         if (canvas_ != nullptr) canvas_->frame = bounds();
     }
     // After any call into the app: what it asked for. False when it stopped.
-    bool handle(bool ok);
+    // `framed`: the call was rlcd_frame or rlcd_touch.
+    bool handle(bool ok, bool framed = false);
     // Calls rlcd_timer after `ms` (0: on the next pass), replacing any pending one.
     static void armTimer(const std::shared_ptr<Session>& s, uint32_t ms);
     static void fireTimer(const std::shared_ptr<Session>& s);
@@ -301,7 +302,8 @@ public:
         }
         if (app == nullptr || app->stopped()) return;
         Page page;
-        if (!app->build(screen_, page)) return quit(*s_);
+        rebuildOwed_ = false;
+        if (!app->build(screen_, page, inFrameSlot_)) return quit(*s_);
         if (page.canvas) {
             guardExit_ = page.guardExit;
             if (hidBar_) sys::setExitGuard(guardExit_);  // rebuilt while it shows
@@ -328,6 +330,11 @@ private:
     std::optional<core::Point> pendingMove_;  // the last move not yet sent
     bool touching_ = false;    // the app has a touch's Down and not its end
     bool cancelOwed_ = false;  // the app has a touch the canvas lost
+    // A reload a frame or touch asked for runs in the next frame's place, on
+    // its terms (App::build): a frame that reloads each time still has one
+    // budget a beat, not two.
+    bool rebuildOwed_ = false;
+    bool inFrameSlot_ = false;  // the rebuild in a frame's place runs
     core::Point lastTouch_;    // of the app's touch, the last event it was given or is owed
 
     void makeCanvas() {
@@ -395,7 +402,7 @@ private:
             touching_ = false;
         }
         lastTouch_ = at;
-        handle(s_->app->touch(screen_, static_cast<int32_t>(phase), at.x, at.y));
+        handle(s_->app->touch(screen_, static_cast<int32_t>(phase), at.x, at.y), true);
     }
     // The Cancel owed for a touch the canvas lost, at its last point; before the
     // next frame or the next touch, whichever comes first. False when the app has stopped.
@@ -404,7 +411,7 @@ private:
         if (app == nullptr || app->stopped()) return false;
         if (!std::exchange(cancelOwed_, false)) return true;
         auto cancel = static_cast<int32_t>(TouchPhase::Cancel);
-        return handle(app->touch(screen_, cancel, lastTouch_.x, lastTouch_.y));
+        return handle(app->touch(screen_, cancel, lastTouch_.x, lastTouch_.y), true);
     }
     // False when the app has stopped.
     bool sendMove() {
@@ -412,7 +419,7 @@ private:
         if (app == nullptr || app->stopped()) return false;
         if (!pendingMove_) return true;
         core::Point at = *std::exchange(pendingMove_, std::nullopt);
-        return handle(app->touch(screen_, static_cast<int32_t>(TouchPhase::Move), at.x, at.y));
+        return handle(app->touch(screen_, static_cast<int32_t>(TouchPhase::Move), at.x, at.y), true);
     }
     void nextFrame(uint32_t delayMs) {
         frames_ = sys::after(delayMs, [this] {
@@ -426,16 +433,24 @@ private:
         if (nav() != nullptr && nav()->transitioning()) return nextFrame(sys::kFrameMs);
         if (!sendCancel() || !still() || !sendMove() || !still()) return;
         uint32_t start = hal::millis();
-        auto ms = static_cast<int32_t>(lastFrameMs_ == 0 ? 0 : start - lastFrameMs_);
-        lastFrameMs_ = start == 0 ? 1 : start;
-        bool ok = app->frame(screen_, ms, next_);
-        // A frame like the last draws nothing new: no present, and the panel may idle.
-        if (next_ != canvas_->drawing) {
-            std::swap(next_, canvas_->drawing);
-            canvas_->invalidate();
-            sys::keepActive();
+        if (rebuildOwed_) {
+            // The drawing stays; the next frame's ms counts this beat too.
+            inFrameSlot_ = true;
+            reload();
+            inFrameSlot_ = false;
+            if (app->stopped() || s_->shown != this || frames_ != 0) return;
+        } else {
+            auto ms = static_cast<int32_t>(lastFrameMs_ == 0 ? 0 : start - lastFrameMs_);
+            lastFrameMs_ = start == 0 ? 1 : start;
+            bool ok = app->frame(screen_, ms, next_);
+            // A frame like the last draws nothing new: no present, and the panel may idle.
+            if (next_ != canvas_->drawing) {
+                std::swap(next_, canvas_->drawing);
+                canvas_->invalidate();
+                sys::keepActive();
+            }
+            if (!handle(ok, true) || s_->shown != this || frames_ != 0) return;
         }
-        if (!handle(ok) || s_->shown != this || frames_ != 0) return;
         // On the beat the app asked for, counted from this frame's start.
         uint32_t period = sys::kFrameMs * static_cast<uint32_t>(app->frameBeats());
         uint32_t spent = hal::millis() - start;
@@ -495,14 +510,14 @@ private:
     void ask(const Question& q);
 };
 
-bool AppScreen::handle(bool ok) {
+bool AppScreen::handle(bool ok, bool framed) {
     App* app = s_->app.get();
     if (!ok) {
         quit(*s_);
         return false;
     }
     std::optional<Question> question = app->takeQuestion();
-    // Reloads are merged into one rebuild at the end: each rebuild has a full budget.
+    // Reloads are merged into one rebuild at the end: each rebuild has a budget of its own.
     bool rebuild = false;
     for (const Request& r : app->takeRequests()) {
         if (app->stopped()) return false;  // a Pop's rebuild of the screen below stopped the app
@@ -525,7 +540,8 @@ bool AppScreen::handle(bool ok) {
             break;
         }
     }
-    if (rebuild && !app->stopped()) reload();
+    if (rebuild && framed && canvas_ != nullptr) rebuildOwed_ = true;
+    else if (rebuild && !app->stopped()) reload();
     if (question && !app->stopped()) ask(*question);
     return !app->stopped();
 }
