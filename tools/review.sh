@@ -126,6 +126,12 @@ if [ $build = 1 ] && touched '^(main|components|third_party)/|^(sdk/rlcd\.h|sdkc
     run_check idf-build tools/idf.sh build
     run_check package tools/env.sh python3 tools/package_release.py
 fi
+# A committed module is what the tests and the store load: one whose source (or
+# sdk/rlcd.h, which all include) changed without a rebuild tests the old code.
+if touched '^sdk/|^tests/fixtures/wasm/|^tools/build_wasm\.sh$'; then
+    if command -v docker > /dev/null; then run_check wasm tools/build_wasm.sh --check
+    else record wasm SKIP "docker is not installed"; fi
+fi
 mapfile -t pys < <(printf '%s\n' "${files[@]}" | grep -E '\.py$' | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 if [ ${#pys[@]} -gt 0 ]; then
     run_check py-compile env PYTHONPYCACHEPREFIX="$out/pycache" python3 -m py_compile "${pys[@]}"
