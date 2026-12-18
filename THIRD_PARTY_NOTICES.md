@@ -64,7 +64,7 @@ These are Espressif components that the build downloads from the ESP Component R
 - Version 4.001, https://github.com/rsms/inter
 - Copyright (c) 2016 The Inter Project Authors
 - SIL Open Font License 1.1: `assets/fonts/OFL-Inter.txt`
-- In this repository: `assets/fonts/Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-Bold.ttf`, `InterDisplay-SemiBold.ttf` and `InterDisplay-Bold.ttf`, unmodified, and the bitmaps `tools/gen_fonts.py` rasterises from them into `main/gfx/assets/font_inter_*.cpp`.
+- In this repository: `assets/fonts/Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-Bold.ttf`, `InterDisplay-SemiBold.ttf` and `InterDisplay-Bold.ttf`, unmodified, and the bitmaps `tools/gen_fonts.py` rasterises from them into `main/gfx/assets/font_inter_*.cpp` and `sdk/examples/2048/gen_art.py` into `sdk/examples/2048/art.h` (digits of `InterDisplay-Bold.ttf`).
 
 ### Noto Sans CJK SC
 
@@ -80,7 +80,7 @@ These are Espressif components that the build downloads from the ESP Component R
 - Version 5.0.5, https://github.com/framework7io/framework7-icons
 - Copyright (c) 2016 Vladimir Kharlampidi
 - MIT License: `assets/icons/LICENSE`
-- In this repository: the SVG files in `assets/icons/`, unmodified, and the bitmaps `tools/gen_icons.py` rasterises from them into `main/gfx/assets/icons.cpp`.
+- In this repository: the SVG files in `assets/icons/`, unmodified, and the bitmaps `tools/gen_icons.py` rasterises from them into `main/gfx/assets/icons.cpp` and `sdk/examples/2048/gen_art.py` into `sdk/examples/2048/art.h` (`arrow_counterclockwise.svg`).
 
 ## Photos
 

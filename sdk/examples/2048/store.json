@@ -1,0 +1,5 @@
+{"subtitle": {"zh": "滑动合并，拼出 2048", "en": "Slide, merge, make 2048"}, "category": "games",
+ "description": {"zh": "滑动手指，所有方块一起移动，两个相同的数字相遇就合成它们的和。拼出 2048 就赢了，之后还能接着挑战更大的数。可以撤销一步；这一局和最高分随时保存，下次打开接着玩。接口级别 3 的示例：游戏自带的大号数字精灵、在每帧绘制预算内的动画，以及系统的提问。",
+                 "en": "Swipe and every tile moves; two equal numbers that meet merge into their sum. Make 2048 to win, then keep going for more. One move can be undone, and the game and your best score are kept, so you pick up where you left off. An example of API level 3: the game's own large digits as sprites, animation within each frame's drawing budget, and the system's questions."},
+ "whats_new": {"zh": "第一个版本。", "en": "The first version."},
+ "screenshots": ["shot-1.png", "shot-2.png"]}
