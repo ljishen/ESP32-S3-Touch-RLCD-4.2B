@@ -7,7 +7,7 @@ threading rule. When a rule here names a constant, the code is the source of tru
 
 ## Goals
 
-- No animation frame takes longer than its slot: `kFrameMs` (`sys/ui_loop.cpp`). A change to what is drawn or animated
+- No animation frame takes longer than its slot: `kFrameMs` (`sys/ui_loop.h`). A change to what is drawn or animated
   gives `worst_frame_us` from `perf` on the board.
 - Every line a change adds has a reason to be there; one that has none is a `nit`.
 
