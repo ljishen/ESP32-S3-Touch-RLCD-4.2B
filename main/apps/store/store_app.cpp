@@ -444,6 +444,14 @@ public:
     }
     const std::string& id() const { return id_; }
 
+    // The dispatcher asks this once, where a touch starts. The details may take
+    // minutes on a stalled link: a preview that came after the user had gone on
+    // with the page would open over what they are doing.
+    ui::View* hitTest(core::Point local) override {
+        previewWanted_ = false;
+        return StoreScreen::hitTest(local);
+    }
+
     void tick(uint32_t nowMs) override {
         StoreScreen::tick(nowMs);
         // Open waits for the app table, which is read again after the store's
@@ -474,6 +482,8 @@ public:
         const st::Installed* have = installedOf(s, id_);
         listing_.reset();
         if (listing != nullptr) listing_ = *listing;
+        // An app the catalog does not list has no screenshots to wait for.
+        if (listing == nullptr && s.haveCatalog) previewWanted_ = false;
         follow(listing);
 
         AppHeader::Content top;

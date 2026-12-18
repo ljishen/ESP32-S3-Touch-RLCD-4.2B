@@ -389,7 +389,8 @@ Result storeShow(const Json& args) {
     const std::string& id = args["id"].asString();
     const store::Snapshot s = store::snapshot();
     if (!s.haveCatalog) return {"Call self.store.list first", true};
-    if (s.catalog.find(id) == nullptr && storeInstalled(s, id) == nullptr) return {"The store has no app " + id, true};
+    const store::Listing* listing = s.catalog.find(id);
+    if (listing == nullptr && storeInstalled(s, id) == nullptr) return {"The store has no app " + id, true};
     std::function<void(const std::string&, const std::string&)> open;
     {
         std::lock_guard lock(gMutex);
@@ -397,9 +398,19 @@ Result storeShow(const Json& args) {
     }
     if (!open) return {"The screen is not available", true};
     std::string route = store::kAppPageRoute + id;
-    if (args["preview"].isBool() && args["preview"].asBool()) route += store::kPreviewRoute;
+    // What the page will do with the preview, as far as the catalog tells: the
+    // screenshots are listed in details.json, which the page fetches once open.
+    std::string reply = "Opened";
+    if (args["preview"].isBool() && args["preview"].asBool()) {
+        if (listing == nullptr || listing->details.size == 0) {
+            reply = "Opened the app's page: it has no screenshots";
+        } else {
+            route += store::kPreviewRoute;
+            reply = "Opened the app's page: its screenshots follow once they have loaded, if it has any";
+        }
+    }
     sys::post([open, route = std::move(route)] { open("store", route); });
-    return {"Opened"};
+    return {reply};
 }
 
 }  // namespace

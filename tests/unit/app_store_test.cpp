@@ -669,20 +669,22 @@ TEST(store_app_keeps_an_app_page_through_its_route) {
     CHECK_EQ(rig.nav.depth(), 2u);
 }
 
+// A tool's reply text, with "!" before an error's.
+static std::string call(const char* tool, const std::string& id = {}, bool preview = false) {
+    core::Json params = core::Json::object().set("name", tool);
+    core::Json args = core::Json::object().set("id", id);
+    if (preview) args.set("preview", true);
+    if (!id.empty()) params.set("arguments", args);
+    core::Json request = core::Json::object();
+    request.set("jsonrpc", "2.0").set("id", 1).set("method", "tools/call").set("params", params);
+    const core::Json response = svc::mcp::handle(request);
+    const core::Json& result = response["result"];
+    return (result["isError"].asBool() ? "!" : "") + result["content"][0]["text"].asString();
+}
+
 TEST(assistant_lists_installs_and_removes_store_apps) {
     Rig rig;
     svc::mcp::addDeviceTools();
-    auto call = [](const char* tool, const std::string& id = {}, bool preview = false) {
-        core::Json params = core::Json::object().set("name", tool);
-        core::Json args = core::Json::object().set("id", id);
-        if (preview) args.set("preview", true);
-        if (!id.empty()) params.set("arguments", args);
-        core::Json request = core::Json::object();
-        request.set("jsonrpc", "2.0").set("id", 1).set("method", "tools/call").set("params", params);
-        const core::Json response = svc::mcp::handle(request);
-        const core::Json& result = response["result"];
-        return (result["isError"].asBool() ? "!" : "") + result["content"][0]["text"].asString();
-    };
     CHECK(call("self.store.install", "example.counter").starts_with("!Call self.store.list"));
     rig.online = false;
     CHECK(call("self.store.list").starts_with("!The store's list is being fetched"));
@@ -704,9 +706,10 @@ TEST(assistant_lists_installs_and_removes_store_apps) {
     CHECK_EQ(call("self.store.show", "example.counter"), std::string("Opened"));
     sys::runPending();
     CHECK_EQ(shown, std::string("store app/example.counter"));
-    CHECK_EQ(call("self.store.show", "example.counter", true), std::string("Opened"));
+    // This catalog lists no details for it, so no screenshots: the page, and the reply says so.
+    CHECK(call("self.store.show", "example.counter", true).find("no screenshots") != std::string::npos);
     sys::runPending();
-    CHECK_EQ(shown, std::string("store app/example.counter/preview"));
+    CHECK_EQ(shown, std::string("store app/example.counter"));
     CHECK(call("self.store.show", "example.nothing").starts_with("!The store has no app"));
 
     CHECK(call("self.store.remove", "example.counter").starts_with("Removing"));
@@ -918,6 +921,42 @@ TEST(store_app_keeps_a_preview_through_its_route) {
     plain.run(600);
     CHECK_EQ(plain.nav.depth(), size_t{2});
     CHECK_EQ(app::store::route(plain.nav), std::string("app/example.counter"));
+}
+
+// The assistant is told what a preview it asked for will do: the catalog says
+// whether the app has details, and only they say whether it has screenshots.
+TEST(assistant_show_with_preview_says_the_screenshots_follow) {
+    Rig rig;
+    rig.release = "shots";
+    svc::mcp::addDeviceTools();
+    rig.run(2000);  // joined
+    call("self.store.list");
+    std::string shown;
+    svc::mcp::addScreenTool({}, 0, [&](const std::string& app, const std::string& route) { shown = app + " " + route; });
+    CHECK(call("self.store.show", "example.counter", true).find("screenshots follow") != std::string::npos);
+    sys::runPending();
+    CHECK_EQ(shown, std::string("store app/example.counter/preview"));
+}
+
+// The details can take minutes on a stalled link. A touch on the page in
+// between means the user has gone on with it: the preview no longer opens.
+TEST(store_app_preview_route_gives_way_to_a_touch_on_the_page) {
+    Rig rig;
+    rig.release = "shots";
+    rig.open();
+    host::holdWorkers(true);
+    app::store::openRoute(rig.nav, "app/example.counter/preview");
+    rig.run(100);
+    CHECK_EQ(host::heldWorkers(), size_t{1});  // the details, on their way
+    rig.stage.tap(200, 280);  // below the page's rows
+    host::runHeldWorker();
+    host::holdWorkers(false);
+    rig.run(600);
+    CHECK_EQ(rig.nav.depth(), size_t{2});
+    CHECK(rig.has("Preview"));  // the details came, and the row opens it as ever
+    CHECK(rig.tap("Preview"));
+    rig.run(600);
+    CHECK_EQ(rig.nav.depth(), size_t{3});
 }
 
 // A preview closed while a screenshot is on its way leaves that one fetch; the
