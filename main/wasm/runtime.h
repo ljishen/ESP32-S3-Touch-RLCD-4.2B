@@ -124,7 +124,7 @@ inline constexpr size_t kMaxDrawCalls = 512;  // per frame
 // two thirds of a beat. Without it 512 full-screen lines took the board 505 ms
 // a frame, all that time without a touch or a gesture.
 inline constexpr uint64_t kFrameDrawBudgetNs = 20'000'000;
-inline constexpr int32_t kMaxFrameBeats = 32;
+inline constexpr int32_t kMaxFrameBeats = RLCD_MAX_FRAME_BEATS;
 inline constexpr int32_t kTextSizes = 3;      // RLCD_TEXT_SMALL to RLCD_TEXT_TITLE
 // rlcd_save in rlcd_frame or rlcd_touch, which come at the frame rate: a game
 // that saved each one would keep a worker and the flash writing without end.

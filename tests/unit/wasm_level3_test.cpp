@@ -96,6 +96,8 @@ TEST(wasm_level3_canvas_rules_stop_the_app) {
     CHECK_EQ(breaks(3), std::string("unknown colour"));
     CHECK_EQ(breaks(4), std::string("unknown text size"));
     CHECK_EQ(breaks(5), "frame_every takes 1 to " + std::to_string(wasm::kMaxFrameBeats) + " beats");
+    CHECK_EQ(breaks(18), "frame_every takes 1 to " + std::to_string(wasm::kMaxFrameBeats) + " beats");
+    CHECK_EQ(breaks(19), std::string());
     CHECK_EQ(breaks(6), std::string("unknown canvas flags"));
     CHECK_EQ(breaks(7), "radius over " + std::to_string(wasm::kMaxRadius));
     CHECK_EQ(breaks(8), std::string("sprite 3 is not set"));

@@ -7,8 +7,10 @@
  * sprite 0 again after drawing it, 13 draws 20 lines from top to bottom, over
  * RLCD_MIN_FRAME_DRAW_US as RLCD_DRAW_NS_* count them, 15 the same 20 lines
  * left of the canvas, 17 draws a 1 x 128 sprite RLCD_MIN_DRAW_CALLS times,
- * counted by its rows. Screens 0, 14 (19 such lines, under it) and 16 (120
- * empty full-height fills) are well-behaved canvases. */
+ * counted by its rows, 18 asks for a frame every RLCD_MAX_FRAME_BEATS + 1
+ * beats. Screens 0, 14 (19 such lines, under it), 16 (120 empty full-height
+ * fills) and 19 (a frame every RLCD_MAX_FRAME_BEATS beats) are well-behaved
+ * canvases. */
 #include "rlcd.h"
 
 RLCD_EXPORT("rlcd_build") void rlcd_build(int screen) {
@@ -24,6 +26,8 @@ RLCD_EXPORT("rlcd_frame") void rlcd_frame(int screen, int ms) {
     if (screen == 3) rlcd_disc(10, 10, 5, 2);
     if (screen == 4) rlcd_text(0, 0, "x", 3, RLCD_INK);
     if (screen == 5) rlcd_frame_every(0);
+    if (screen == 18) rlcd_frame_every(RLCD_MAX_FRAME_BEATS + 1);
+    if (screen == 19) rlcd_frame_every(RLCD_MAX_FRAME_BEATS);
     if (screen == 7) rlcd_disc(0, 0, RLCD_MAX_RADIUS + 1, RLCD_INK);
     static const unsigned char bits[(RLCD_MIN_SPRITE_SIZE + 1 + 7) / 8];
     if (screen == 8) rlcd_sprite(3, 0, 0, RLCD_INK);

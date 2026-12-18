@@ -86,14 +86,16 @@
 #define RLCD_MIN_ZONE_CALLS 128
 
 /* Level 3's fixed rules: the canvas covers the whole screen, frames come on
- * the system's beat of RLCD_FRAME_MS (or every few beats, rlcd_frame_every),
- * a disc or ring is at most RLCD_MAX_RADIUS, and rlcd_save in rlcd_frame or
- * rlcd_touch, or in the rlcd_build that an rlcd_reload in them asks for, keeps
- * one save at most every RLCD_FRAME_SAVE_INTERVAL_MS (it returns 0 for the others). */
+ * the system's beat of RLCD_FRAME_MS (or every 1 to RLCD_MAX_FRAME_BEATS beats,
+ * rlcd_frame_every), a disc or ring is at most RLCD_MAX_RADIUS, and rlcd_save
+ * in rlcd_frame or rlcd_touch, or in the rlcd_build that an rlcd_reload in
+ * them asks for, keeps one save at most every RLCD_FRAME_SAVE_INTERVAL_MS (it
+ * returns 0 for the others). */
 #define RLCD_CANVAS_WIDTH 400
 #define RLCD_CANVAS_HEIGHT 300
 #define RLCD_FRAME_MS 31
 #define RLCD_FRAME_SAVE_INTERVAL_MS 5000
+#define RLCD_MAX_FRAME_BEATS 32
 #define RLCD_MAX_RADIUS 4096
 
 /* What the system counts for drawing a call, measured on the device (each
@@ -292,8 +294,8 @@ enum { RLCD_PAPER = 0, RLCD_INK = 1 };                                  /* colou
  * Chinese characters. */
 enum { RLCD_TEXT_SMALL = 0, RLCD_TEXT_BODY = 1, RLCD_TEXT_TITLE = 2 };
 RLCD_IMPORT("rlcd_ui_v3", "canvas") void rlcd_canvas(int flags);
-/* Frames every `beats` beats of RLCD_FRAME_MS, 1 to 32 (default 1): a slow game
- * draws fewer and spends less battery. */
+/* Frames every `beats` beats of RLCD_FRAME_MS, 1 to RLCD_MAX_FRAME_BEATS
+ * (default 1): a slow game draws fewer and spends less battery. */
 RLCD_IMPORT("rlcd_ui_v3", "frame_every") void rlcd_frame_every(int beats);
 RLCD_IMPORT("rlcd_ui_v3", "fill") void rlcd_fill(int x, int y, int w, int h, int color);
 RLCD_IMPORT("rlcd_ui_v3", "frame_rect") void rlcd_frame_rect(int x, int y, int w, int h, int color);
