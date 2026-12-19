@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-set(PROJECT_VER "v1.1.1")
+set(PROJECT_VER "v1.1.2")
 # Build only what main depends on; every other IDF component is left out.
 set(COMPONENTS main)
 
