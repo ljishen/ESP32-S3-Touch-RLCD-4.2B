@@ -303,6 +303,23 @@ def test_home_all_apps(sim):
     expect(sim, scene="app", app="settings")
     sim.key("home")
     sim.advance(600)
+    # The list comes back where it was left, from an app and from the grid:
+    # row 3 is still 设置, not 商店 as at the top.
+    sim.tap(*all_apps_row(3))
+    sim.advance(600)
+    expect(sim, scene="app", app="settings")
+    sim.key("home")
+    sim.advance(600)
+    sim.swipe(80, 120, 320, 120, 200)
+    sim.advance(600)
+    expect(sim, homePage=0, homeAllApps=False)
+    sim.swipe(320, 120, 80, 120, 200)
+    sim.advance(600)
+    sim.tap(*all_apps_row(3))
+    sim.advance(600)
+    expect(sim, scene="app", app="settings")
+    sim.key("home")
+    sim.advance(600)
     sim.swipe(200, 250, 200, 60, 120)  # to the end of the list
     sim.advance(1500)
     shot(sim, "all_apps_end")
@@ -319,6 +336,8 @@ def test_home_all_apps(sim):
     sim.advance(600)
     sim.swipe(320, 120, 80, 120, 200)
     sim.advance(600)
+    sim.swipe(200, 60, 200, 250, 120)  # still at the end, as left: back to the top
+    sim.advance(1500)
     shot(sim, "all_apps_en")
     sim.tap(*all_apps_row(2))
     sim.advance(600)

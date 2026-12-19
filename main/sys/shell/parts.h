@@ -193,6 +193,10 @@ private:
     };
     struct List;
     std::unique_ptr<List> list_;
+    // The list's scroll position outlives the list, so that the page comes back
+    // where it was left, from an app or from the grid.
+    int offset_ = 0;
+    bool restore_ = false;  // the list is new: its first layout scrolls to offset_
     core::Language language_ = core::language();
 };
 

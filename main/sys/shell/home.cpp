@@ -335,10 +335,13 @@ HomeAllApps::~HomeAllApps() = default;
 void HomeAllApps::setLive(bool live) {
     if (live == (list_ != nullptr)) return;
     if (!live) {
+        // A list gone before its first layout never had offset_ applied.
+        if (!restore_) offset_ = std::max(0, list_->scroll.offset());
         list_.reset();
         return;
     }
     list_ = std::make_unique<List>();
+    restore_ = true;
     add(&list_->scroll);
     ui::ListView& list = list_->list;
     list.attach(list_->scroll);
@@ -376,7 +379,14 @@ void HomeAllApps::reload() {
 }
 
 void HomeAllApps::layout() {
-    if (list_ != nullptr) list_->scroll.frame = {0, m::kStatusBarHeight, frame.w, frame.h - m::kStatusBarHeight};
+    if (list_ == nullptr) return;
+    list_->scroll.frame = {0, m::kStatusBarHeight, frame.w, frame.h - m::kStatusBarHeight};
+    if (restore_) {
+        restore_ = false;
+        // scrollTo clamps to the content's length, which the list sets as it is laid out.
+        list_->scroll.layoutIfNeeded();
+        list_->scroll.scrollTo(offset_);
+    }
 }
 
 void HomeAllApps::tick(uint32_t) {
