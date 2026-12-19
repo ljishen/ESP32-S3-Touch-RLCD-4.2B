@@ -6,6 +6,7 @@
 #include "apps/settings/format.h"
 #include "apps/settings/pages.h"
 #include "core/l10n.h"
+#include "gfx/logo.h"
 #include "hal/device.h"
 #include "hal/storage.h"
 #include "svc/audio.h"
@@ -63,9 +64,17 @@ public:
     }
 };
 
+class LogoHeader : public ui::View {
+public:
+    static int height() { return gfx::kLogo.height + 2 * m::kSectionGap; }
+    void draw(gfx::Canvas& c) override { c.drawBitmap(gfx::kLogo, (frame.w - gfx::kLogo.width) / 2, m::kSectionGap); }
+};
+
 class AboutPage : public Page {
 public:
-    AboutPage() : Page(L("关于本机", "About")) {}
+    AboutPage() : Page(L("关于本机", "About")) {
+        list().setHeader(&logo_, [](int) { return LogoHeader::height(); });
+    }
 
     uint32_t stamp() const override { return svc::network::version(); }
 
@@ -88,6 +97,8 @@ public:
         }
         b.row(link(nullptr, L("开源许可", "Licences"), "", [] { return std::make_unique<LicencesPage>(); }));
     }
+private:
+    LogoHeader logo_;
 };
 
 // --- Software Update ------------------------------------------------------------
