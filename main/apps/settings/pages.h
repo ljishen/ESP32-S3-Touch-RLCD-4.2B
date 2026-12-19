@@ -82,9 +82,13 @@ void presentDateSheet(std::string title, const core::DateTime& date,
 // Combines counters into one stamp. Version counters only grow, so their sum is a
 // fine stamp; svc::clock::minuteTick() also moves backwards (the clock is set an
 // hour ahead, then a minute back), and a sum would let that cancel a version bump.
+// Scaled by about 2^32/phi, whose small multiples stay far from 0 mod 2^32: `a`
+// moving a little never matches `b` moving a little.
 constexpr uint32_t mixStamp(uint32_t a, uint32_t b) {
-    return (a ^ (b + 0x9e3779b9u)) * 16777619u;
+    return a * 2654435761u + b;
 }
+// One version on and one minute back: an xor of the two cancelled out here.
+static_assert(mixStamp(2, 8) != mixStamp(3, 7));
 
 // "开" / "On".
 const char* onOff(bool on);
