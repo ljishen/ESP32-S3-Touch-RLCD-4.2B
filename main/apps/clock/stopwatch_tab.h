@@ -38,7 +38,9 @@ private:
     svc::alarms::Stopwatch watch_;
     LapStats stats_;
     uint32_t version_ = 0;
-    ui::Ticker live_;      // keeps frames coming while the stopwatch runs
+    // Keeps the panel in its Active mode while the stopwatch runs; each pass
+    // draws (tick() invalidates), and a pass that draws keeps the loop's beat.
+    ui::Ticker live_;
     ui::Animated readoutY_;  // the readout is centred until there are laps to show
     ui::ScrollView scroll_;
     LapList laps_{*this};

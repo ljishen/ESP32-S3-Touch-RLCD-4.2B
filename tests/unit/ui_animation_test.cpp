@@ -189,3 +189,42 @@ TEST(ui_press_highlight_lingers_after_release) {
     press.cancel();
     CHECK(!press.active());
 }
+
+TEST(ui_deadline_runs_once_when_due_without_drawing) {
+    ui::Deadline due;
+    int ran = 0;
+    due.onDue = [&] { ++ran; };
+    CHECK_EQ(ui::animator::untilDueMs(hal::millis()), UINT32_MAX);
+    due.at(hal::millis() + 100);
+    CHECK(ui::animator::scheduled());
+    CHECK(!ui::animator::active());  // a pending deadline is not a running animation
+    CHECK_EQ(ui::animator::untilDueMs(hal::millis()), 100u);
+    ui::clearScreenInvalid();
+    run(80);
+    CHECK_EQ(ran, 0);
+    CHECK_EQ(ui::animator::untilDueMs(hal::millis()), 20u);
+    run(20);
+    CHECK_EQ(ran, 1);
+    CHECK(!ui::screenInvalid());  // onDue invalidates what it changes, if anything
+    CHECK(!due.pending());
+    CHECK(!ui::animator::scheduled());
+    run(200);
+    CHECK_EQ(ran, 1);
+
+    // Set again from its own callback: a repeat.
+    due.onDue = [&] {
+        if (++ran < 4) due.at(hal::millis() + 40);
+    };
+    due.at(hal::millis() + 40);
+    run(400);
+    CHECK_EQ(ran, 4);
+
+    // Destroyed while pending: never runs, and nothing is left scheduled.
+    auto gone = std::make_unique<ui::Deadline>();
+    gone->onDue = [&] { ++ran; };
+    gone->at(hal::millis() + 20);
+    gone.reset();
+    run(100);
+    CHECK_EQ(ran, 4);
+    CHECK(!ui::animator::scheduled());
+}

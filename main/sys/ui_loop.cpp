@@ -129,7 +129,9 @@ bool runFrame() {
     if (l.root != nullptr) l.root->tickTree(now);
     // Not a redraw alone: the minute changing on StandBy may show a little late.
     bool keep = std::exchange(l.keepActive, false);
-    if (input || ui::animator::active() || l.dispatcher.touching() || keep) markActive(l, now);
+    if (input || ui::animator::active() || ui::animator::scheduled() || l.dispatcher.touching() || keep) {
+        markActive(l, now);
+    }
 
     if (!ui::screenInvalid()) return false;
     gfx::Canvas& canvas = screenCanvas();
@@ -167,7 +169,7 @@ void run() {
     markActive(l, hal::millis());
     for (;;) {
         uint32_t frameStart = hal::millis();
-        runFrame();
+        bool drew = runFrame();
         uint32_t now = hal::millis();
         // A pass as long as a beat (a game whose frames and touches overrun it)
         // would find its next timer due and never block, also not in waitForUi
@@ -177,11 +179,13 @@ void run() {
             hal::sleep(1);
             now = hal::millis();
         }
-        if (uiActive()) {
-            markActive(l, now);
+        if (uiActive() || drew) {
+            if (uiActive()) markActive(l, now);
             // Frames on a steady beat: a wake from a service, the microphone
             // level or a post waits for the next frame instead of drawing one
             // early, which made motion uneven. Input waits at most one frame.
+            // A view that redraws on every pass (a running stopwatch) is held
+            // to the beat too, however often other wakes come.
             while (now - frameStart < kFrameMs) {
                 hal::waitForUi(kFrameMs - (now - frameStart));
                 now = hal::millis();
@@ -189,7 +193,7 @@ void run() {
             continue;
         }
         uint32_t idleFor = now - l.lastActive;
-        uint32_t wait = nextTimerDelayMs();
+        uint32_t wait = std::min(nextTimerDelayMs(), ui::animator::untilDueMs(now));
         if (l.fast && idleFor >= kIdleHysteresisMs) {
             l.fast = false;
             hal::display::setMode(hal::display::Mode::Idle);

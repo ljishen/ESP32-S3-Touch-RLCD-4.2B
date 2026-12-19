@@ -1,6 +1,7 @@
 // A repeating timer for controls. ui sits below sys, so it cannot use sys::every;
-// a Ticker rides on an Animated instead, which also keeps the UI loop producing
-// frames while it runs and follows the virtual clock in tests.
+// a Ticker rides on a Deadline instead, which the UI loop sleeps until and which
+// follows the virtual clock in tests. It does not redraw: onTick invalidates what
+// it changes.
 #pragma once
 
 #include <cstdint>
@@ -17,8 +18,8 @@ public:
 
     // Calls onTick every periodMs, or once after it when `repeat` is false.
     void start(uint32_t periodMs, bool repeat = true);
-    void stop() { phase_.stop(); }
-    bool running() const { return phase_.running(); }
+    void stop() { due_.cancel(); }
+    bool running() const { return due_.pending(); }
 
     // For indicators that should run only while on screen: call from View::tick().
     // Starts the ticker if needed; it stops by itself once a whole period passes
@@ -26,7 +27,7 @@ public:
     void runWhileTicked(uint32_t periodMs);
 
 private:
-    Animated phase_;
+    Deadline due_;
     uint32_t period_ = 0;
     bool repeat_ = true;
     bool watched_ = false;  // stops unless runWhileTicked() keeps being called

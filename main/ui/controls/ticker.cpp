@@ -1,17 +1,18 @@
 #include "ui/controls/ticker.h"
 
+#include "hal/hal.h"
+
 namespace ui {
 
 void Ticker::arm() {
-    phase_.set(0);
-    phase_.animateTo(1, Curve::Linear, period_);
+    due_.at(hal::millis() + period_);
 }
 
 void Ticker::start(uint32_t periodMs, bool repeat) {
     period_ = periodMs;
     repeat_ = repeat;
     watched_ = false;
-    phase_.onFinish = [this] {
+    due_.onDue = [this] {
         if (watched_ && !seen_) return;
         seen_ = false;
         if (repeat_) arm();

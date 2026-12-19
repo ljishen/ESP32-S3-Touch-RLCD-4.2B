@@ -2,6 +2,8 @@
 // as the time runs out, with Cancel and Pause / Resume either side of the tab bar.
 #pragma once
 
+#include <string>
+
 #include "apps/clock/widgets.h"
 #include "svc/alarms.h"
 #include "sys/console.h"
@@ -28,7 +30,14 @@ private:
     std::vector<uint32_t> presets_;
     uint32_t alarmsVersion_ = 0;
     uint32_t settingsVersion_ = 0;
-    ui::Ticker live_;  // keeps frames coming while the timer runs
+    ui::Ticker live_;  // wakes the UI loop each frame while the timer runs
+    // What the running timer shows; drawn again only when it changes.
+    struct Face {
+        std::string countdown;
+        int ringPixels = -1;  // length of the ring left, along the circle
+        bool operator==(const Face&) const = default;
+    };
+    Face face_;
     ui::DurationPicker picker_;
     ui::Button presetButtons_[3] = {ui::Button{"", ui::Button::Style::Outlined},
                                     ui::Button{"", ui::Button::Style::Outlined},
@@ -38,6 +47,8 @@ private:
 
     // The wheels show while there is nothing to count down.
     bool setting() const;
+    float ringLeft() const;  // the part of the ring still inked, 0..1
+    int ringPixels() const;
     void reload();
     void syncStart();
 };

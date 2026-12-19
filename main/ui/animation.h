@@ -98,12 +98,47 @@ private:
     Animated hold_;
 };
 
+// A callback at a set time, run on the UI thread by animator::step. Unlike an
+// Animated it neither invalidates the screen nor counts as active(): the UI loop
+// sleeps until it is due, and onDue invalidates what it changes. While one is
+// pending the loop keeps the panel in its Active mode, as for an animation: what
+// it changes is on screen, and Idle shows a frame up to a second late.
+// Not copyable; destroying it cancels it.
+class Deadline {
+public:
+    Deadline() = default;
+    ~Deadline();
+    Deadline(const Deadline&) = delete;
+    Deadline& operator=(const Deadline&) = delete;
+
+    // Runs onDue at the first step at or after dueMs (hal::millis() time),
+    // in place of any time set before.
+    void at(uint32_t dueMs);
+    void cancel() { pending_ = false; }
+    bool pending() const { return pending_; }
+
+    // May set a new time or destroy this object.
+    std::function<void()> onDue;
+
+private:
+    friend struct AnimatorAccess;
+    uint32_t dueMs_ = 0;
+    bool pending_ = false;
+    bool registered_ = false;
+};
+
 namespace animator {
-// Advances every running animation to nowMs (hal::millis()). Returns true if any
-// was running, in which case the screen has been invalidated.
+// Advances every running animation to nowMs (hal::millis()), then runs the
+// Deadlines due by then. Returns true if an animation was running, in which case
+// the screen has been invalidated.
 bool step(uint32_t nowMs);
 // True while at least one animation is running: the UI loop must keep its frame rate.
 bool active();
+// True while a Deadline is pending: the UI loop keeps the panel Active.
+bool scheduled();
+// Milliseconds from nowMs to the earliest pending Deadline (0 when overdue), or
+// UINT32_MAX when none is pending.
+uint32_t untilDueMs(uint32_t nowMs);
 }  // namespace animator
 
 }  // namespace ui

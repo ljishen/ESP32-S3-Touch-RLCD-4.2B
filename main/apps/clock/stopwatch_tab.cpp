@@ -5,6 +5,7 @@
 #include "core/l10n.h"
 #include "gfx/icons.h"
 #include "gfx/typography.h"
+#include "sys/ui_loop.h"
 #include "ui/controls/draw_util.h"
 #include "ui/motion.h"
 
@@ -65,8 +66,9 @@ void StopwatchTab::tick(uint32_t) {
         reload(true);
     } else if (watch_.running) {
         watch_.elapsedMs = svc::alarms::snapshot().stopwatch.elapsedMs;
+        invalidate();  // the hundredths change every frame
     }
-    if (watch_.running) live_.runWhileTicked(20);
+    if (watch_.running) live_.runWhileTicked(sys::kFrameMs);
 }
 
 void StopwatchTab::draw(gfx::Canvas& c) {

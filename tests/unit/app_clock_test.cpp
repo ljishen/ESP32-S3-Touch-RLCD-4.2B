@@ -163,12 +163,22 @@ TEST(clock_timer_tab_draws_only_while_running) {
     framesDrawn(tab, 5);
     CHECK_EQ(framesDrawn(tab, 50), 0);
 
-    alarms::timer::start(60);
-    CHECK_EQ(framesDrawn(tab, 50), 50);
+    // An hour's ring loses a pixel every six seconds: in a second (50 frames) the
+    // countdown changes once and the ring at most once.
+    alarms::timer::start(3600);
+    framesDrawn(tab, 5);
+    int drawn = framesDrawn(tab, 50);
+    CHECK(drawn >= 1 && drawn <= 2);
     alarms::timer::pause();
     framesDrawn(tab, 5);
     CHECK_EQ(framesDrawn(tab, 50), 0);
     alarms::timer::resume();
+    framesDrawn(tab, 5);
+    drawn = framesDrawn(tab, 50);
+    CHECK(drawn >= 1 && drawn <= 2);
+    // Two seconds' ring loses six pixels a frame: every frame draws.
+    alarms::timer::start(2);
+    framesDrawn(tab, 5);
     CHECK_EQ(framesDrawn(tab, 50), 50);
     alarms::timer::cancel();
     framesDrawn(tab, 5);
@@ -182,13 +192,13 @@ TEST(clock_live_ticker_stops_when_the_tab_is_not_shown) {
     tab.layoutIfNeeded();
     alarms::stopwatch::start();
     framesDrawn(tab, 10);
-    CHECK(ui::animator::active());
+    CHECK(ui::animator::scheduled());
     // Left for Home with the stopwatch running: nothing ticks the tab any more.
     for (int i = 0; i < 10; ++i) {
         runFor(20);
         ui::animator::step(hal::millis());
     }
-    CHECK(!ui::animator::active());
+    CHECK(!ui::animator::scheduled());
     alarms::stopwatch::reset();
 }
 

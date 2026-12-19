@@ -19,6 +19,17 @@ std::vector<Animated*>& liveList() {
     return list;
 }
 
+// Deadlines that have been set, nulled like liveList's slots when destroyed.
+std::vector<Deadline*>& deadlineList() {
+    static std::vector<Deadline*> list;
+    return list;
+}
+
+// Signed, so that a time set just before hal::millis() wraps still counts as due.
+int32_t overdueMs(uint32_t dueMs, uint32_t nowMs) {
+    return static_cast<int32_t>(nowMs - dueMs);
+}
+
 // A decay stops when it is slower than this, in units per second.
 constexpr float kDecayRestSpeed = 6.0f;
 
@@ -214,6 +225,27 @@ struct AnimatorAccess {
         }
     }
 
+    static int32_t overdue(const Deadline& d, uint32_t nowMs) { return overdueMs(d.dueMs_, nowMs); }
+
+    // By index and up to the live size, as for animations: onDue may set
+    // Deadlines (its own included) or destroy them.
+    static void runDeadlines(uint32_t nowMs) {
+        auto& list = deadlineList();
+        for (size_t i = 0; i < list.size(); ++i) {
+            Deadline* d = list[i];
+            if (d == nullptr || !d->pending_ || overdueMs(d->dueMs_, nowMs) < 0) continue;
+            d->pending_ = false;
+            if (auto due = d->onDue) due();
+        }
+        for (Deadline*& d : list) {
+            if (d != nullptr && !d->pending_) {
+                d->registered_ = false;
+                d = nullptr;
+            }
+        }
+        list.erase(std::remove(list.begin(), list.end(), nullptr), list.end());
+    }
+
     static void compact() {
         auto& list = liveList();
         for (Animated*& a : list) {
@@ -245,6 +277,22 @@ void PressHighlight::cancel() {
     invalidateScreen();
 }
 
+Deadline::~Deadline() {
+    if (!registered_) return;
+    auto& list = deadlineList();
+    auto it = std::find(list.begin(), list.end(), this);
+    if (it != list.end()) *it = nullptr;
+}
+
+void Deadline::at(uint32_t dueMs) {
+    dueMs_ = dueMs;
+    pending_ = true;
+    if (!registered_) {
+        registered_ = true;
+        deadlineList().push_back(this);
+    }
+}
+
 namespace animator {
 
 bool step(uint32_t nowMs) {
@@ -258,6 +306,7 @@ bool step(uint32_t nowMs) {
     }
     AnimatorAccess::compact();
     if (any) invalidateScreen();
+    AnimatorAccess::runDeadlines(nowMs);
     return any;
 }
 
@@ -266,6 +315,23 @@ bool active() {
         if (a != nullptr && a->running()) return true;
     }
     return false;
+}
+
+bool scheduled() {
+    for (const Deadline* d : deadlineList()) {
+        if (d != nullptr && d->pending()) return true;
+    }
+    return false;
+}
+
+uint32_t untilDueMs(uint32_t nowMs) {
+    uint32_t wait = UINT32_MAX;
+    for (const Deadline* d : deadlineList()) {
+        if (d == nullptr || !d->pending()) continue;
+        int32_t overdue = AnimatorAccess::overdue(*d, nowMs);
+        wait = std::min(wait, overdue >= 0 ? 0u : static_cast<uint32_t>(-overdue));
+    }
+    return wait;
 }
 
 }  // namespace animator

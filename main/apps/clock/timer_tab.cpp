@@ -1,7 +1,9 @@
 #include "apps/clock/timer_tab.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
+#include <utility>
 
 #include "apps/clock/format.h"
 #include "core/datetime.h"
@@ -10,6 +12,7 @@
 #include "gfx/typography.h"
 #include "svc/clock.h"
 #include "svc/settings.h"
+#include "sys/ui_loop.h"
 #include "ui/controls/draw_util.h"
 
 namespace app::clock {
@@ -26,6 +29,11 @@ constexpr int kPresetGap = 10;
 constexpr int kRingTop = 10;
 constexpr int kRingSize = 198;
 constexpr float kRingThickness = 8;
+constexpr float kPi = 3.14159265f;
+
+constexpr float ringRadius() {
+    return (kRingSize - kRingThickness) / 2.0f;
+}
 
 const char* stateName(TimerState state) {
     switch (state) {
@@ -97,8 +105,23 @@ void TimerTab::tick(uint32_t) {
         reload();
     } else if (timer_.state == TimerState::Running) {
         timer_.remainingMs = svc::alarms::snapshot().timer.remainingMs;
+        // Most frames would draw the same picture: a long timer moves the ring
+        // by a pixel every few seconds, and the countdown changes once a second.
+        Face face{timerText(timer_.remainingMs), ringPixels()};
+        if (face != face_) {
+            face_ = std::move(face);
+            invalidate();
+        }
     }
-    if (timer_.state == TimerState::Running) live_.runWhileTicked(20);
+    if (timer_.state == TimerState::Running) live_.runWhileTicked(sys::kFrameMs);
+}
+
+float TimerTab::ringLeft() const {
+    return std::min(1.0f, timer_.remainingMs / (timer_.durationSeconds * 1000.0f));
+}
+
+int TimerTab::ringPixels() const {
+    return static_cast<int>(std::lround(ringLeft() * 2 * kPi * ringRadius()));
 }
 
 void TimerTab::draw(gfx::Canvas& c) {
@@ -106,11 +129,11 @@ void TimerTab::draw(gfx::Canvas& c) {
     if (setting()) return;
 
     float cx = frame.w / 2.0f, cy = kRingTop + kRingSize / 2.0f;
-    float radius = (kRingSize - kRingThickness) / 2.0f;
+    float radius = ringRadius();
     // A dotted circle for the whole duration; what is left of it is ink, and
     // shrinks clockwise towards 12 o'clock.
     c.strokeCircle(cx, cy, radius + 0.5f, gfx::Paint::tone(m::kHairlineTone), 1);
-    float left = std::min(1.0f, timer_.remainingMs / (timer_.durationSeconds * 1000.0f));
+    float left = ringLeft();
     if (left > 0) c.arc(cx, cy, radius, kRingThickness, 360.0f * (1 - left), 360.0f * left);
 
     int inner = kRingSize - 2 * static_cast<int>(kRingThickness) - 24;

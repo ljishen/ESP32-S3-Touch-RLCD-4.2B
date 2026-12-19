@@ -214,7 +214,7 @@ TEST(ui_controls_text_field_cursor_blinks_at_1_hz_while_shown) {
     // Hidden, the field stops asking for frames.
     field.hidden = true;
     s.rest(1200);
-    CHECK(!ui::animator::active());
+    CHECK(!ui::animator::scheduled());
     field.hidden = false;
     field.focused = false;
     s.rest(100);

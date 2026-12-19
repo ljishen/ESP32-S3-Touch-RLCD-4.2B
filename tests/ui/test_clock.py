@@ -489,7 +489,9 @@ def test_timer_run(sim):
     expect(sim, timer_state="running", timer_seconds=90)
     sim.advance(200)
     shot(sim, "32_timer_started")
-    assert frames_during(sim, 1000) >= 45, "a running timer draws every frame"
+    # The 90 s ring loses about 6.6 px a second, and the countdown changes once.
+    drawn = frames_during(sim, 1000)
+    assert 5 <= drawn <= 10, f"a running timer draws when its ring or countdown changes, not every frame: {drawn}"
     sim.advance(28800)
     between(sim, "timer_ms", 59000, 60200)
     shot(sim, "33_timer_one_third_gone")
