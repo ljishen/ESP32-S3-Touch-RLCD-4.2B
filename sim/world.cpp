@@ -249,6 +249,7 @@ void install(const Options& options) {
     if (options.fresh) return;
 
     hal::kv::setInt("settings", "setup_done", 1);
+    for (const auto& [key, value] : options.settings) hal::kv::setInt("settings", key.c_str(), value);
     hal::kv::setString("wifi", "known", R"([{"ssid":"Home","password":"secret12"}])");
     if (!options.unbound) {
         hal::kv::setString("xiaozhi", "ws_url", "wss://voice.example/xiaozhi/v1/");

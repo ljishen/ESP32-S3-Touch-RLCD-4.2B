@@ -16,7 +16,8 @@
 // new device (setup flow); --unbound makes the assistant ask for a binding code;
 // --storage DIR keeps "/data" and "/sd" in DIR (DIR/data, DIR/sd) instead of a
 // temp directory that is removed on exit, so a test can put files on the card,
-// or installed apps in DIR/data/apps.
+// or installed apps in DIR/data/apps; --setting KEY=NUMBER stores a numeric
+// setting before boot, as on a device restarted with it (not with --fresh).
 // After each command it plays the time the command asked for ("OK <ms>") and then,
 // unless settle is off, runs until nothing animates (bounded).
 #include <algorithm>
@@ -100,6 +101,17 @@ private:
     int lines_ = 0;
 };
 
+bool parseSetting(std::string_view text, std::vector<std::pair<std::string, int64_t>>& out) {
+    size_t equals = text.find('=');
+    int value = 0;
+    if (equals == std::string_view::npos || equals == 0 ||
+        !sys::console::parseInt(text.substr(equals + 1), value)) {
+        return false;
+    }
+    out.emplace_back(std::string(text.substr(0, equals)), value);
+    return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -118,8 +130,10 @@ int main(int argc, char** argv) {
             options.unbound = true;
         } else if (flag == "--storage" && i + 1 < argc) {
             host::setStorageRoot(argv[++i]);
+        } else if (flag == "--setting" && i + 1 < argc && parseSetting(argv[i + 1], options.settings)) {
+            ++i;
         } else {
-            std::fprintf(stderr, "usage: sim [--demo] [--fresh] [--unbound] [--storage DIR]\n");
+            std::fprintf(stderr, "usage: sim [--demo] [--fresh] [--unbound] [--storage DIR] [--setting KEY=NUMBER]...\n");
             return 2;
         }
     }

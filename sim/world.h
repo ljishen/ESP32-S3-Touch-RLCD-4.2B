@@ -2,7 +2,10 @@
 // battery, a room, Wi-Fi networks, the weather service and the assistant service.
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace world {
 
@@ -10,6 +13,8 @@ struct Options {
     bool fresh = false;    // first boot: setup not done, no network known
     bool unbound = false;  // the assistant service answers with a binding code
     std::string fixtures;  // directory holding the recorded HTTP replies
+    // Numeric settings stored before boot, as a device restarted with them would have.
+    std::vector<std::pair<std::string, int64_t>> settings;
 };
 
 // Call after hal::init() and before sys::boot().

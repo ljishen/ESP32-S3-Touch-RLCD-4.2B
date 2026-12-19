@@ -980,7 +980,9 @@ ui::Screen* appScreen() {
 }
 
 uint32_t lastInputMs() {
-    return gShell->lastInput();
+    // StandBy asks while the shell is being built (it may open on the analog face),
+    // before gShell is set: the shell starts counting from its creation.
+    return gShell != nullptr ? gShell->lastInput() : hal::millis();
 }
 
 void finishSetup() {

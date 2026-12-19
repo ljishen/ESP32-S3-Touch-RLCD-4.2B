@@ -1480,6 +1480,12 @@ def test_setup_skip(sim):
 # --- Idle ------------------------------------------------------------------------------
 
 
+def test_boot_on_analog_face(sim):
+    # The analog face asks when the last touch was while the shell is being built.
+    expect(sim, scene="standby", standbyPage=1, standbyFace=1)
+    shot(sim, "boot_analog")
+
+
 def test_idle(sim):
     sim.request("set autolock 0")
     sim.advance(3000)  # the page dots leave
@@ -1554,6 +1560,7 @@ TESTS = [
     (test_setup, ("--fresh",)),
     (test_setup_skip, ("--fresh",)),
     (test_idle, ()),
+    (test_boot_on_analog_face, ("--setting", "sb_page=1", "--setting", "sb_face=1")),
 ]
 
 
