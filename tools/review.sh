@@ -212,7 +212,7 @@ fi
 
 board="not needed"
 touched '^(main|components|third_party)/|^(sdk/rlcd\.h|sdkconfig\.defaults|partitions\.csv|dependencies\.lock)$' &&
-    board="needed: tools/idf.sh -p /dev/ttyACM0 app-flash, then tools/env.sh python tests/board/test_board.py"
+    board="needed: step 4 of .claude/skills/commit/SKILL.md"
 echo
 echo "Board verification: $board"
 
