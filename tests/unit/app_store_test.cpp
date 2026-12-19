@@ -238,7 +238,7 @@ TEST(store_app_removal_takes_the_app_off_home) {
     rig.run(1000);
     CHECK(sys::findApp("example.counter") != nullptr);
     int page = 0, slot = 0;
-    CHECK(home.layout().find("example.counter", page, slot));
+    CHECK(home.homeLayout().find("example.counter", page, slot));
 
     CHECK(rig.tap("Remove App"));
     CHECK_EQ(rig.modals.count(), 1u);
@@ -249,7 +249,7 @@ TEST(store_app_removal_takes_the_app_off_home) {
     rig.run(1000);
     CHECK(st::installed().empty());
     CHECK(sys::findApp("example.counter") == nullptr);
-    CHECK(!home.layout().find("example.counter", page, slot));
+    CHECK(!home.homeLayout().find("example.counter", page, slot));
     std::ifstream saved(rig.root + "/data/home.json");
     std::stringstream text;
     text << saved.rdbuf();

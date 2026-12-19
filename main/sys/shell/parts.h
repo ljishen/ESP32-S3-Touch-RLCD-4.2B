@@ -207,7 +207,7 @@ public:
     HomeView();
     // After the app table changed: brings the layout in line and saves it.
     void reload();
-    const HomeLayout& layout() const { return layout_; }
+    const HomeLayout& homeLayout() const { return layout_; }
     // Where the zoom of an app's card starts and ends, in screen coordinates: its
     // icon when it is in the dock or on the page showing, else the middle of the screen.
     core::Rect iconRect(const AppInfo& app) const;

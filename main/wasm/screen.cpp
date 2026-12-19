@@ -339,7 +339,7 @@ private:
 
     void makeCanvas() {
         if (canvas_ != nullptr) return;
-        canvas_ = std::make_unique<CanvasView>([this](TouchPhase phase, core::Point at) { touch(phase, at); },
+        canvas_ = std::make_unique<CanvasView>([this](TouchPhase phase, core::Point at) { canvasTouch(phase, at); },
                                                *s_->app);
         add(canvas_.get());
         navBarHidden = true;
@@ -383,7 +383,7 @@ private:
     // it shows. Moves wait for the next frame, or the next touch, and only the
     // last is sent: a pass of the UI loop takes up to 32 samples, and each call
     // has a frame's budget.
-    void touch(TouchPhase phase, core::Point at) {
+    void canvasTouch(TouchPhase phase, core::Point at) {
         if (phase == TouchPhase::Down) {
             if (!still() || !sendCancel() || !still()) return;
             touching_ = true;

@@ -61,7 +61,7 @@ public:
     void appsChanged();
     const char* foreground() const { return !locked_ && front_ == Front::App && app_ != nullptr ? app_->id : ""; }
     ui::ModalHost& modals() { return modals_; }
-    const shell::HomeLayout& homeLayout() const { return home_.layout(); }
+    const shell::HomeLayout& homeLayout() const { return home_.homeLayout(); }
     void onHomeLayoutChanged(std::function<void()> changed) { home_.onLayoutChanged = std::move(changed); }
     void setChromeHidden(bool hidden);
     void setStatusBarHidden(bool hidden);
