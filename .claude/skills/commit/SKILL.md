@@ -1,6 +1,6 @@
 ---
 name: commit
-description: This project's commit procedure, from "commit this" to a pushed tag. Covers tools/review.sh, the Opus review, board verification, the commit message and releases. Use when the user asks to commit, release, tag or push. It replaces the "Reviewing code before a commit" section of the global CLAUDE.md for this repo; the global rules still apply wherever this file says nothing.
+description: This project's commit procedure, from "commit this" to a pushed tag. Covers tools/review.sh, the review by the other vendor's model, board verification, the commit message and releases. Use when the user asks to commit, release, tag or push. It replaces the "Reviewing before a push" section of the global rules for this repo; the global rules still apply wherever this file says nothing.
 ---
 
 # Commit
@@ -26,17 +26,19 @@ Run `tools/review.sh -m "<purpose: the symptom and why the change fixes it>"`, w
 
 ## 3. Review
 
-Run one Agent call with `model: "opus"` and `effort: "high"`. The prompt:
+The other vendor's model reviews: Codex when Claude Code made the change, Claude Opus when Codex did. Run it with the command under "Running the reviewer" in your global rules, from the root of this checkout; `tools/review.sh` writes the brief and does not review. If the reviewer cannot run, ask the user. For Claude, append the diff to the prompt. The prompt:
 
 ```
-Run /code-review <level> on <`git diff HEAD` and every untracked file the brief lists | the range>. Read build/review/brief.md
-(purpose, checks and results, guards, deferred items) and REVIEW.md first.
-Tag each finding important, nit or pre_existing, with file and line.
+You are the reviewer: review by yourself, start no other agent, change nothing.
+Read build/review/brief.md (purpose, checks and results, guards, deferred items) and REVIEW.md first.
+Review <`git diff HEAD` and every untracked file the brief lists | the range>.
+Tag each finding important, nit or pre_existing, with file, line and the case where it goes wrong.
+Your last line is REVIEW COMPLETE if you read the whole change, otherwise REVIEW INCOMPLETE: and the reason.
 ```
 
 Settle the findings as the global rules say. This project adds:
 
-- Rounds: 1 at the brief's level; when a fix changed logic, 2 one level lower on the fixes only (high, then medium, then low). At most 3 rounds for core code and 2 for the rest, then stop uncommitted and propose a split.
+- Rounds: 1 on the whole change; when a fix changed logic, another on the fixes only. At most 3 rounds for core code (level `high`) and 2 for the rest, then stop uncommitted and propose a split.
 - After each round of fixes, run `tools/review.sh` again and give the next reviewer the new brief.
 - A finding the user defers goes to `docs/review-deferred.md`, one line each, so `tools/review.sh` can find it again:
   `` - `path/to/file.cpp`:LINE <finding> (tag, YYYY-MM-DD, deferred by the user) ``
