@@ -47,10 +47,7 @@ Settle the findings as the global rules say. This project adds:
 
 Do this when the brief says `Board verification: needed`. Do it after the last review fix, so the board runs the code you commit.
 
-1. `tools/idf.sh build`, then `tools/idf.sh -p /dev/ttyACM0 erase-otadata` and `tools/idf.sh -p /dev/ttyACM0 app-flash`. `app-flash` writes only `ota_0`; after an OTA update the board may boot `ota_1`, and so the old image, until otadata is erased. Erasing otadata keeps NVS and the settings.
-2. `tools/env.sh python tests/board/test_board.py`: every step must pass. Add `--alarm` when alarms, ringing or audio changed. To repeat one step, name it (`... test_board.py memory`).
-3. Exercise the changed behaviour itself: the real XiaoZhi service for assistant changes, a 120 s play per stream for radio changes, a broken network for OTA changes. Note the numbers (times, bytes, heap and stack headroom from `stat`).
-4. When a fix after this touches `main/`, repeat items 1 and 2.
+Follow the [verify-board skill](../verify-board/SKILL.md) from the start; every step must pass. When a fix after this touches `main/`, run it again.
 
 When `/dev/ttyACM0` is missing, tell the user and ask whether to commit without board verification. Say so in the commit body if they agree.
 
