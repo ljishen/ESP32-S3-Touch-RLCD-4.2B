@@ -1,11 +1,11 @@
 ---
 name: commit
-description: This project's commit procedure, from "commit this" to a pushed tag. Covers tools/review.sh, the review by the other vendor's model, board verification, the commit message and releases. Use when the user asks to commit, release, tag or push. It replaces the "Reviewing before a push" section of the global rules for this repo; the global rules still apply wherever this file says nothing.
+description: This project's commit procedure, from "commit this" to a pushed tag. Covers tools/review.sh, the review by the other vendor's model, board verification, the commit message and releases. Use when a change is ready to commit, or the user asks to release, tag or push. It replaces the "Reviewing before a push" section of the global rules for this repo; the global rules still apply wherever this file says nothing.
 ---
 
 # Commit
 
-Commit only when the user asks. Push only when the user asks.
+Commit a requested change without asking once its checks, review and board verification pass. Push only when the user asks.
 
 History on `main` is linear, with no merge commits and no pull requests. Commit on a local branch made from `main` (`git switch -c <area>-<topic>`), so `main` only moves when the user asks to push. To push: `git switch main && git merge --ff-only <branch> && git push origin main`, then delete the branch.
 
@@ -30,6 +30,7 @@ The other vendor's model reviews: Codex when Claude Code made the change, Claude
 
 ```
 You are the reviewer: review by yourself, start no other agent, change nothing.
+Ask for no new comment; want a wrong one deleted or shortened.
 Read build/review/brief.md (purpose, checks and results, guards, deferred items) and REVIEW.md first.
 Review <`git diff HEAD` and every untracked file the brief lists | the range>.
 Tag each finding important, nit or pre_existing, with file, line and the case where it goes wrong.
@@ -40,9 +41,8 @@ Settle the findings as the global rules say. This project adds:
 
 - Rounds: 1 on the whole change; when a fix changed logic, another on the fixes only. At most 3 rounds for core code (level `high`) and 2 for the rest, then stop uncommitted and propose a split.
 - After each round of fixes, run `tools/review.sh` again and give the next reviewer the new brief.
-- A finding the user defers goes to `docs/review-deferred.md`, one line each, so `tools/review.sh` can find it again:
-  `` - `path/to/file.cpp`:LINE <finding> (tag, YYYY-MM-DD, deferred by the user) ``
-  Delete the line in the commit that fixes it.
+- A postponed finding goes to `docs/review-deferred.md`, one line each:
+  `` - `path/to/file.cpp`:LINE <finding> (tag, YYYY-MM-DD, deferred by the user | the agent) ``
 
 ## 4. Verify on the board
 

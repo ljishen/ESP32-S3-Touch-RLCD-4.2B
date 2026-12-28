@@ -1,6 +1,6 @@
 # Deferred review findings
 
-Findings the user chose to fix later, one line each, so `tools/review.sh` can list them for the files a change touches. Delete a line in the commit that fixes it.
+Findings to fix later, one line each, so `tools/review.sh` can list them for the files a change touches. Delete a line in the commit that fixes it.
 
 
 - `main/svc/battery.cpp`:147 Charging below 4131 mV on a charger or power bank without USB data is never shown, and neither is external power: a heavy load stopping on battery steps the reading as much as a plug, and the board has no other signal of VBUS. Booted already charging below the charger's band (4155 mV) on a USB host with a reading of 4000..4154 mV, charging is not shown that session either, since a charger stopped long ago reads the same. The 4000 mV recharge threshold and the 66 mV lift a boot mid-charge is read with are estimates: no charge from low has been recorded (important, 2026-12-16; narrowed for USB hosts and widened for chargers without data 2026-12-18; a charger put back a few minutes after an unplug from full shows since the plug step went from 40 to 30 mV, but not within the first minute, when the rise can be 24-30 mV, 2026-12-18)
