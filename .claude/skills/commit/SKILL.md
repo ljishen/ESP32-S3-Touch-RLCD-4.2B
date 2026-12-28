@@ -13,7 +13,6 @@ History on `main` is linear, with no merge commits and no pull requests. Commit 
 
 - Remove probe code added for diagnosis: extra console commands, traffic and timing logs, `TODO-PROBE` blocks. When you add probe code, mark it `TODO-PROBE` so step 2 finds it.
 - A change of `partitions.csv` or an NVS key or format needs the user's explicit yes: devices in the field keep their table and their settings. Ask before going on.
-- Keep one change per commit. Split unrelated work before review.
 
 ## 2. Check
 
