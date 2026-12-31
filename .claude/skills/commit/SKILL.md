@@ -1,13 +1,11 @@
 ---
 name: commit
-description: This project's commit procedure, from "commit this" to a pushed tag. Covers tools/review.sh, the review by the other vendor's model, board verification, the commit message and releases. Use when a change is ready to commit, or the user asks to release, tag or push. It replaces the "Reviewing before a push" section of the global rules for this repo; the global rules still apply wherever this file says nothing.
+description: Use for commits, pushes, tags and releases in this firmware project. Covers cross-vendor review and board verification.
 ---
 
 # Commit
 
-Commit a requested change without asking once its checks, review and board verification pass. Push only when the user asks.
-
-History on `main` is linear, with no merge commits and no pull requests. Commit on a local branch made from `main` (`git switch -c <area>-<topic>`), so `main` only moves when the user asks to push. To push: `git switch main && git merge --ff-only <branch> && git push origin main`, then delete the branch.
+Commit on a branch from `main` once the required checks, review and board verification pass. Only push when asked. Fast-forward `main`, push to `origin` without a pull request and clean up the branch after the push.
 
 ## 1. Clean up
 
@@ -16,44 +14,34 @@ History on `main` is linear, with no merge commits and no pull requests. Commit 
 
 ## 2. Check
 
-Run `tools/review.sh -m "<purpose: the symptom and why the change fixes it>"`, with a range (`tools/review.sh HEAD~3..HEAD`) when a series of commits makes the change. It prints the review level, runs the checks the change needs in the build container, runs the guards and writes `build/review/brief.md`.
+Run `tools/review.sh -m "<symptom and why the fix works>"`. For a series, append the full range, e.g. `HEAD~3..HEAD`. The script writes `build/review/brief.md` and sets the review level for this project.
 
-- Fix every FAIL before review. Read the check's log in `build/review/` and do not paste it whole.
-- A WARN goes to the reviewer as it is. The `partitions` guard fails until the user has said yes (step 1); then rerun with `--allow-partitions`.
-- `--quick` and `--no-build` are for re-runs while you are fixing. The last run before the commit has neither flag.
-- Level `none`: no review; go to step 5. Instruction files (`CLAUDE.md`, `REVIEW.md`, `.claude/`) get a check that every path, command and name they mention still exists.
+- Fix every FAIL before review. Read the log in `build/review/` without pasting it in full. Pass WARNs to the reviewer unchanged.
+- Use `--allow-partitions` only after the approval in step 1. Omit `--quick` and `--no-build` on the final run.
+- Check every path, command and name in changed instruction files. At level `none`, skip independent review and go to step 5.
 
 ## 3. Review
 
-The other vendor's model reviews: Codex when Claude Code made the change, Claude Opus when Codex did. Run it with the command under "Running the reviewer" in your global rules, from the root of this checkout; `tools/review.sh` writes the brief and does not review. If the reviewer cannot run, ask the user. For Claude, append the diff to the prompt. The prompt:
+`tools/review.sh` only prepares the review. Run the other vendor's reviewer from the checkout root. If it cannot run or finish, ask the user.
 
-```
-You are the reviewer: review by yourself, start no other agent, change nothing.
-Ask for no new comment; want a wrong one deleted or shortened.
-Read build/review/brief.md (purpose, checks and results, guards, deferred items) and REVIEW.md first.
-Review <`git diff HEAD` and every untracked file the brief lists | the range>.
-Tag each finding important, nit or pre_existing, with file, line and the case where it goes wrong.
-Your last line is REVIEW COMPLETE if you read the whole change, otherwise REVIEW INCOMPLETE: and the reason.
-```
+- For Claude Code changes, use the Codex command in Claude Code's global “Running the reviewer” section.
+- For Codex changes, pipe the prompt and diff to `claude -p --model opus --safe-mode --no-session-persistence --tools Read,Grep,Glob`. Include each commit's patch for a series.
 
-Settle the findings as the global rules say. This project adds:
+Use the global `review-before-push` skill for the prompt and handling findings. Have the reviewer read `build/review/brief.md` and `REVIEW.md` first and inspect every untracked file listed in the brief.
 
-- Rounds: 1 on the whole change; when a fix changed logic, another on the fixes only. At most 3 rounds for core code (level `high`) and 2 for the rest, then stop uncommitted and propose a split.
-- After each round of fixes, run `tools/review.sh` again and give the next reviewer the new brief.
+- After fixes, rerun `tools/review.sh` and supply the fresh brief for any follow-up. Recheck only the fixes and any regrouped patches. If blocking findings remain after three rounds for `high` or two for other levels, stop before committing and propose a split.
 - A postponed finding goes to `docs/review-deferred.md`, one line each:
   `` - `path/to/file.cpp`:LINE <finding> (tag, YYYY-MM-DD, deferred by the user | the agent) ``
 
 ## 4. Verify on the board
 
-Do this when the brief says `Board verification: needed`. Do it after the last review fix, so the board runs the code you commit.
-
-Follow the [verify-board skill](../verify-board/SKILL.md) from the start; every step must pass. When a fix after this touches `main/`, run it again.
+When the brief says `Board verification: needed`, run the [verify-board skill](../verify-board/SKILL.md) after the last review fix. Every step must pass. Repeat it if a later fix touches `main/`.
 
 When `/dev/ttyACM0` is missing, tell the user and ask whether to commit without board verification. Say so in the commit body if they agree.
 
 ## 5. Commit
 
-Study `git log` for the form; in short:
+Follow the style in `git log`.
 
 - Subject: `Area: what changed for the user`, under about 72 characters. The area is an app, a service or a subsystem (`Radio`, `Software Update`, `Assistant`, `CI`, `Build`).
 - Body, wrapped at 72: the symptom the user saw, the cause, the fix, then how it was tested on the board, with numbers. Name types and files where a reader needs them. Group a large change under short headings with `-` lists.
@@ -61,11 +49,11 @@ Study `git log` for the form; in short:
 
 ## 6. Release (only when the user asks for one)
 
-1. Bump `PROJECT_VER` in `CMakeLists.txt` (the one place the version lives) to `vX.Y.Z`. Grep the repo for the old version string and update anything that is not history.
+1. Set `PROJECT_VER` in `CMakeLists.txt` to `vX.Y.Z`. Leave published release records and compatibility baselines at their actual versions.
 2. Run `tools/review.sh` before committing (its `version` guard checks the format and that the tag is new), then commit with subject `vX.Y.Z: <the user-visible changes since the last tag, comma separated>`.
 3. `git tag -a vX.Y.Z -m vX.Y.Z` on that commit.
-4. When the user asks to push: fast-forward `main` to the branch as above (the tag stays on the same commit), then `git push origin main vX.Y.Z`, then `gh run watch` the CI run. The release job fails when the tag does not match `latest.json`. Report the release URL.
+4. When asked to push, fast-forward `main`, run `git push origin main vX.Y.Z` and follow CI with `gh run watch`. The tag must match `dist/latest.json`. Report the release URL.
 
 ## 7. Report
 
-Tell the user: the review rounds and how each blocking finding was settled, the findings listed rather than fixed, the board results, and checks that failed in files outside the commit (do not fix those).
+Follow `review-before-push` for reporting and failures outside the change. Include the board results.
