@@ -5,7 +5,7 @@
 #
 # RANGE is what `git diff` takes (HEAD~3..HEAD, main..topic). Without it the
 # change is everything not yet committed: staged, unstaged and untracked.
-# The script sorts the changed files into docs, scripts-tests-config and core,
+# The script sorts files into docs, instructions, scripts-tests-config and core,
 # prints the review level the rules ask for, runs only the checks the change
 # needs (in the build container, through tools/env.sh), runs the mechanical
 # guards below, and writes the brief (default build/review/brief.md). Each
@@ -51,11 +51,18 @@ mkdir -p "$out" "$(dirname "$brief")"
 # --- The change -------------------------------------------------------------
 diff_args=(HEAD)
 [ -n "$range" ] && diff_args=("$range")
-mapfile -t files < <(
-    git diff --name-only "${diff_args[@]}"
-    [ -z "$range" ] && git ls-files --others --exclude-standard
-)
-mapfile -t untracked < <([ -z "$range" ] && git ls-files --others --exclude-standard)
+paths=$(git diff --name-only --no-renames "${diff_args[@]}")
+untracked=()
+extra=
+if [ -z "$range" ]; then
+    mapfile -t untracked < <(git ls-files --others --exclude-standard)
+    extra=$(git diff --cached --name-only --no-renames)
+elif [[ $range == *..* ]]; then
+    extra=$(git log --right-only --format= --name-only --no-renames --diff-merges=first-parent "$range" --)
+fi
+# Guards check the final change. Review also covers intermediate patches.
+mapfile -t files < <(printf '%s\n' "$paths" "${untracked[@]}" | sed '/^$/d')
+mapfile -t review_files < <(printf '%s\n' "${files[@]}" "$extra" | sed '/^$/d' | sort -u)
 
 # Added lines as "path<TAB>line<TAB>text", for the guards. Untracked files count whole.
 added=$out/added.txt
@@ -71,9 +78,10 @@ added=$out/added.txt
 
 # --- Classification ---------------------------------------------------------
 declare -a docs=() instr=() medium=() core=()
-for f in "${files[@]}"; do
+for f in "${review_files[@]}"; do
     case $f in
-        CLAUDE.md|AGENTS.md|REVIEW.md|docs/ARCHITECTURE.md|.claude/*|*/CLAUDE.md) instr+=("$f") ;;
+        CLAUDE.md|*/CLAUDE.md|AGENTS.md|*/AGENTS.md|AGENTS.override.md|*/AGENTS.override.md|\
+        REVIEW.md|docs/ARCHITECTURE.md|.claude/*|*/.claude/*|.agents/*|*/.agents/*|.codex/*|*/.codex/*) instr+=("$f") ;;
         main/*|components/*|third_party/*|sdk/rlcd.h|sdkconfig.defaults|partitions.csv|CMakeLists.txt|dependencies.lock) core+=("$f") ;;
         tools/*|sim/*|tests/*|.github/*|.gitignore|*.sh|*.py|*.cpp|*.c|*.h|*.yml|*.json|*Makefile) medium+=("$f") ;;
         *.md|docs/*|assets/*|LICENSE|*.png|*.jpg|*.svg|*.pdf|*.csv|*.log|*.txt) docs+=("$f") ;;
@@ -81,7 +89,7 @@ for f in "${files[@]}"; do
     esac
 done
 if [ ${#core[@]} -gt 0 ]; then level=high
-elif [ ${#medium[@]} -gt 0 ]; then level=medium
+elif (( ${#medium[@]} + ${#instr[@]} )); then level=medium
 else level=none; fi
 
 touched() { # touched REGEX: does any changed file match?
@@ -110,7 +118,7 @@ run_check() { # run_check NAME COMMAND...
 }
 ncpu=$(nproc)
 
-echo "Files: ${#files[@]} (core ${#core[@]}, scripts-tests-config ${#medium[@]}, docs ${#docs[@]}, instructions ${#instr[@]})"
+echo "Files: ${#review_files[@]} (core ${#core[@]}, scripts-tests-config ${#medium[@]}, docs ${#docs[@]}, instructions ${#instr[@]})"
 echo "Review level: $level"
 echo
 # sdk/: the firmware and the unit tests include sdk/rlcd.h, and the unit and
@@ -226,7 +234,7 @@ list() { if [ $# -gt 0 ]; then printf -- '- %s\n' "$@"; else echo "- (none)"; fi
     echo
     echo "## Change"
     if [ -n "$range" ]; then echo "Range \`$range\`: read it with \`git diff $range\`."
-    else echo "Uncommitted: read it with \`git diff HEAD\` and the untracked files below."; fi
+    else echo "Uncommitted: read it with \`git diff HEAD\` and the untracked files below. Check staged and unstaged patches separately too."; fi
     echo
     echo '```'
     git diff --stat "${diff_args[@]}"
@@ -236,7 +244,7 @@ list() { if [ $# -gt 0 ]; then printf -- '- %s\n' "$@"; else echo "- (none)"; fi
     echo "## Level: $level"
     echo "Core (high):"; list "${core[@]}"
     echo "Scripts, tests, config (medium):"; list "${medium[@]}"
-    echo "Instructions (check that every reference still holds):"; list "${instr[@]}"
+    echo "Instructions (medium, check that every reference still holds):"; list "${instr[@]}"
     echo "Docs (no review):"; list "${docs[@]}"
     echo
     echo "## Checks"
