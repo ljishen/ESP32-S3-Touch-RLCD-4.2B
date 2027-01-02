@@ -8,10 +8,10 @@
 # The script sorts files into docs, instructions, scripts-tests-config and core,
 # prints the review level the rules ask for, runs only the checks the change
 # needs (in the build container, through tools/env.sh), runs the mechanical
-# guards below, and writes the brief (default build/review/brief.md). Each
-# check's output is in build/review/<check>.log.
+# guards below, and writes brief.md and <check>.log in build/review/ by default.
+# Use -o to override the brief path only.
 #
-#   --quick     skip the sanitizer run and the UI scenarios
+#   --quick     skip sanitizers and UI scenarios. Put logs, brief and unit builds in build/review/quick/
 #   --no-build  skip the firmware build (the size guard then reads the last build)
 #   --allow-partitions  the user agreed to a partitions.csv change (otherwise it fails)
 #
@@ -27,7 +27,7 @@ cd "$root"
 # and the checks below would not find those files.
 git() { command git -c core.quotePath=false "$@"; }
 out=build/review
-brief=$out/brief.md
+brief=
 purpose="(purpose: one paragraph, what the change is for and the symptom it fixes)"
 quick=0 build=1 allow_partitions=0 range=""
 image_limit_pct=90
@@ -46,6 +46,12 @@ while [ $# -gt 0 ]; do
         *) range=$1; shift ;;
     esac
 done
+unit_build=()
+if [ "$quick" = 1 ]; then
+    out=$out/quick
+    unit_build=("BUILD=\$(ROOT)/$out/host")
+fi
+brief=${brief:-$out/brief.md}
 mkdir -p "$out" "$(dirname "$brief")"
 
 # --- The change -------------------------------------------------------------
@@ -124,7 +130,7 @@ echo
 # sdk/: the firmware and the unit tests include sdk/rlcd.h, and the unit and
 # UI tests load the examples' files.
 if touched '^(main|sim|sdk|tests/unit|tests/fixtures|third_party)/|^tools/(env|idf)\.sh$'; then
-    run_check unit tools/env.sh make -C sim -j"$ncpu" test
+    run_check unit tools/env.sh make -C sim -j"$ncpu" "${unit_build[@]}" test
     [ $quick = 0 ] && run_check unit-asan tools/env.sh make -C sim -j"$ncpu" test-asan
 fi
 if [ $quick = 0 ] && touched '^(main|sim|sdk|tests/ui|tests/fixtures|third_party)/|^tools/(simctl|devctl|env|idf)\.(py|sh)$'; then
