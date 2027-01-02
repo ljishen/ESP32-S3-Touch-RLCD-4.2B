@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Use for commits, pushes, tags and releases in this firmware project. Covers cross-vendor review and board verification.
+description: Use for commits, pushes, tags and releases in this firmware project. Covers independent review and board verification.
 ---
 
 # Commit
@@ -22,14 +22,9 @@ Run `tools/review.sh -m "<symptom and why the fix works>"`. For a series, append
 
 ## 3. Review
 
-`tools/review.sh` only prepares the review. Run the other vendor's reviewer from the checkout root. If it cannot run or finish, ask the user.
+`tools/review.sh` prepares the brief. Use the global `review-before-push` skill for the independent reviewer, prompt and handling findings. Have the reviewer read `build/review/brief.md` and `REVIEW.md` first and inspect every untracked file listed in the brief.
 
-- For Claude Code changes, use the Codex command in Claude Code's global “Running the reviewer” section.
-- For Codex changes, pipe the prompt and diff to `claude -p --model opus --safe-mode --no-session-persistence --tools Read,Grep,Glob`. Include each commit's patch for a series.
-
-Use the global `review-before-push` skill for the prompt and handling findings. Have the reviewer read `build/review/brief.md` and `REVIEW.md` first and inspect every untracked file listed in the brief.
-
-- After fixes, rerun `tools/review.sh` and supply the fresh brief for any follow-up. Recheck only the fixes and any regrouped patches. If blocking findings remain after three rounds for `high` or two for other levels, stop before committing and propose a split.
+- After fixes, rerun `tools/review.sh` and supply the fresh brief for any follow-up. If blocking findings remain after three rounds for `high` or two for other levels, stop before committing and propose a split.
 - A postponed finding goes to `docs/review-deferred.md`, one line each:
   `` - `path/to/file.cpp`:LINE <finding> (tag, YYYY-MM-DD, deferred by the user | the agent) ``
 
