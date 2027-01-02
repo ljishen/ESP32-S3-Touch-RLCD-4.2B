@@ -23,7 +23,7 @@ Confirm the board and port. Use the same port for `ESPPORT`, flashing and testin
 
 1. Export `ESPPORT` with the confirmed port. Run `tools/idf.sh build`, then `tools/idf.sh -p "$ESPPORT" erase-otadata` and `tools/idf.sh -p "$ESPPORT" app-flash`. `app-flash` writes only `ota_0`. After an OTA update the board may boot the old image in `ota_1` until otadata is erased. Erasing otadata leaves the settings partition intact.
 2. Run `tools/env.sh python tests/board/test_board.py`. Every step must pass. Add `--alarm` when alarms, ringing or audio changed. To repeat one step, name it (`... test_board.py memory`).
-3. Exercise the changed behaviour with the real XiaoZhi service for assistant changes, 120 s of playback per stream for radio changes or a broken network for OTA changes. For upgrade and migration evidence also follow [REVIEW.md](../../../REVIEW.md#evidence-a-change-needs). Note the numbers (times, bytes, heap and stack headroom from `stat`).
+3. Follow the [evidence requirements](../../../REVIEW.md#evidence-a-change-needs) for each change, including upgrades and migrations. For radio changes, play each stream for the specified duration and verify the playback queue never runs dry. Test assistant changes with the real XiaoZhi service and OTA changes with a broken network. Note the numbers (times, bytes, heap and stack headroom from `stat`).
 4. Look at the captures in `build/board/shots/`, and report each step's result with the numbers from item 3. A step that was not run is reported as not run.
 
 If the confirmed port is missing, report that board verification is still pending.
