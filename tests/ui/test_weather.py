@@ -5,11 +5,10 @@
 
 The simulator answers Open-Meteo's requests with the recorded replies in
 tests/fixtures (Shanghai by IP, taken 2026-12-08 21:00), and its `internet down|up`
-and the Control Center's Wi-Fi tile take the network away. Each test asserts on the
+and the Control Center's Wi-Fi tile take the network away. The suite asserts on the
 app's fields in `state` (prefix wx_) and writes captures to
-build/host/shots/weather/. The states with no data at all (first load, no network,
-service down) cannot be held in the simulator, which always boots with a forecast;
-tests/unit/app_weather_test.cpp drives and captures those.
+build/host/shots/weather/. The unit tests in tests/unit/app_weather_test.cpp
+capture the offline, loading, failed and stale states separately.
 """
 import os
 import sys
@@ -306,7 +305,7 @@ def test_english(sim):
 
 
 def main():
-    # The unit test's captures of the states without data (state_*.png) stay.
+    # Keep the unit test captures (state_*.png).
     for name in os.listdir(SHOTS) if os.path.isdir(SHOTS) else []:
         if not name.startswith("state_"):
             os.remove(os.path.join(SHOTS, name))

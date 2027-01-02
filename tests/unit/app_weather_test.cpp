@@ -1,7 +1,5 @@
-// The Weather app: what it derives from a forecast, and the screens driven on a
-// navigation stack without the shell. The states with no forecast at all (first
-// load, no network, service down) cannot be held in the simulator, so they are
-// driven and captured here, into build/host/shots/weather/state_*.png.
+// Weather model and navigation tests without the shell.
+// Screenshots go to ./shots/weather/state_*.png in the test working directory.
 #include <cmath>
 #include <filesystem>
 #include <fstream>
