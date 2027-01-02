@@ -130,7 +130,7 @@ Everything outside [main/platform/esp32](main/platform/esp32) is portable C++20 
 - **UI toolkit (`ui`)**: retained `View` tree redrawn in full when dirty so the display driver can diff and flush changed columns, with navigation stacks, momentum scrolling, sheets and an on-screen keyboard.
 - **Threads and services (`sys` / `svc`)**: only the UI thread touches view state; thread-safe services run background work and HTTP transfers on workers, bump a version counter and call `hal::wakeUi()`.
 - **Debug console**: device serial and simulator stdin share one protocol for screenshots, touch injection and state inspection, wrapped by an identical Python API in `tools/board.py` and `tools/simctl.py`.
-- **Verification**: 614 C++ unit test cases (`tests/unit`), 169 simulator UI scenario tests (`tests/ui`), an on-device end-to-end test (`tests/board/test_board.py`), AddressSanitizer/UBSan builds and GitHub Actions CI.
+- **Verification**: 615 C++ unit test cases (`tests/unit`), 171 simulator UI scenarios (`tests/ui`, 170 test functions and one inline scenario), an on-device end-to-end test (`tests/board/test_board.py`), AddressSanitizer/UBSan builds and GitHub Actions CI.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module boundaries and console commands, and [docs/DESIGN.md](docs/DESIGN.md) for pixel metrics and motion curves.
 

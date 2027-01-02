@@ -130,7 +130,7 @@ RLCD_EXPORT("rlcd_event") void rlcd_event(int screen, int id, int value) {
 - **控件库（`ui`）**：保留视图树，任意节点变脏即重绘整帧再由驱动列差分刷屏；提供导航栈、动量滚动、上拉表单与全屏软键盘。
 - **线程与服务（`sys` / `svc`）**：全部 UI 状态仅由单一 UI 线程读写；后台服务线程安全，耗时与网络操作在工作线程完成后递增版本号并调用 `hal::wakeUi()`。
 - **调试控制台**：设备串口与模拟器标准输入共用同一套控制台命令（截图、触摸注入、状态查询），`tools/board.py` 与 `tools/simctl.py` 暴露完全一致的 Python API。
-- **测试体系**：614 个 C++ 单元测试用例（`tests/unit`）、169 个模拟器 UI 场景测试（`tests/ui`）、板上端到端测试（`tests/board/test_board.py`），配合 AddressSanitizer / UBSan 与同容器环境 GitHub Actions CI。
+- **测试体系**：615 个 C++ 单元测试用例（`tests/unit`）、171 个模拟器 UI 场景测试（`tests/ui`，170 个测试函数和 1 个内联场景）、板上端到端测试（`tests/board/test_board.py`），配合 AddressSanitizer / UBSan 与同容器环境 GitHub Actions CI。
 
 模块划分与控制台命令见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，像素度量与动效规范见 [docs/DESIGN.md](docs/DESIGN.md)。
 
