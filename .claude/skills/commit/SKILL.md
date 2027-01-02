@@ -32,7 +32,7 @@ Run `tools/review.sh -m "<symptom and why the fix works>"`. For a series, append
 
 When the brief says `Board verification: needed`, run the [verify-board skill](../verify-board/SKILL.md) after the last review fix. Every step must pass. Repeat it if a later fix touches `main/`.
 
-When `/dev/ttyACM0` is missing, tell the user and ask whether to commit without board verification. Say so in the commit body if they agree.
+When board verification is required but the confirmed port is unavailable, tell the user and ask whether to commit without board verification. Say so in the commit body if they agree.
 
 ## 5. Commit
 
